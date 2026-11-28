@@ -125,7 +125,7 @@ def test_missing_previous_cannot_rollback(install):
 @pytest.mark.parametrize('approved',[False,True])
 def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
     from PySide6.QtWidgets import QApplication, QPushButton, QDialog
-    from PySide6.QtCore import QTimer, QCoreApplication, QEvent
+    from PySide6.QtCore import QCoreApplication, QEvent
     from desktop.app import Window
     from desktop.update_dialog import open_updates
     app=QApplication.instance() or QApplication([])
@@ -134,6 +134,7 @@ def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
     monkeypatch.setenv('JARVIS_INSTALL_ROOT',str(install))
     monkeypatch.setattr('desktop.update_dialog.QFileDialog.getOpenFileName',lambda *a:(str(path),''))
     monkeypatch.setattr('desktop.app.QMessageBox.warning',lambda *a:None)
+    monkeypatch.setattr(QDialog, 'exec', lambda _: pytest.fail('Update review must not enter a nested event loop'))
     window.confirm=lambda _:approved
     errors=[]
     def interact(dialog):
@@ -144,22 +145,12 @@ def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
             buttons['Approve selected update for next startup'].click()
         except BaseException as e: errors.append(e)
         finally: dialog.accept()
-    real_exec = QDialog.exec
-    def execute_owned_dialog(dialog):
-        # Other UI tests can leave queued callbacks/modal widgets. Drive only
-        # this dialog, with a timer whose lifetime is bounded by its owner.
-        assert dialog.parent() is window
-        timer = QTimer(dialog)
-        timer.setSingleShot(True)
-        timer.timeout.connect(lambda: interact(dialog))
-        timer.start(0)
-        try:
-            return real_exec(dialog)
-        finally:
-            timer.stop()
-    monkeypatch.setattr(QDialog, 'exec', execute_owned_dialog)
     try:
-        open_updates(window)
+        dialog = open_updates(window)
+        assert dialog.parent() is window
+        assert dialog.isVisible()
+        assert dialog.isModal()
+        interact(dialog)
         if errors: raise errors[0]
         assert read_state(install)['active']==(digest if approved else 'base')
         assert bool(list((tmp_path/'data').glob('history-before-update-*.sqlite3')))==approved
