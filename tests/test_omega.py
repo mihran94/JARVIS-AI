@@ -19,6 +19,20 @@ def launch(path):
     return app, window, window.omega
 
 
+def test_hidden_floating_assistant_is_destroyed_with_main_window(tmp_path):
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    app, window, ui = launch(tmp_path)
+    floating = ui.floating
+    assert floating.parentWidget() is window
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    assert not shiboken6.isValid(floating)
+
+
 def test_modes_return_to_same_window_and_keep_saved_preferences(tmp_path):
     app, window, ui = launch(tmp_path)
     try:
