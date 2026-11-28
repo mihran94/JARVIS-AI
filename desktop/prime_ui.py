@@ -607,6 +607,7 @@ class PrimeAssistant(QWidget):
         self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.caption.hide()
         layout.addWidget(self.caption)
+        self.last_heard = ''
         self.heard = QPlainTextEdit()
         self.heard.setReadOnly(True)
         self.heard.setAccessibleName('Heard')
@@ -676,9 +677,29 @@ class PrimeAssistant(QWidget):
             self.refresh_greeting()
 
     def show_heard(self, text):
+        self.last_heard = text
         self.heard.setPlainText('Heard  ·  ' + text)
         self.heard.show()
-        self.caption.setText(text)
+        self.caption.setText(self.caption_excerpt(text))
+        self.refresh_caption()
+
+    def clear_voice_preview(self):
+        self.last_heard = ''
+        self.show_live_reply('')
+
+    @staticmethod
+    def caption_excerpt(text):
+        return text if len(text) <= 180 else '…' + text[-179:]
+
+    def show_live_reply(self, text):
+        reply = 'JARVIS · ' + self.caption_excerpt(text) if text else ''
+        self.caption.setText(reply)
+        heard = 'Heard  ·  ' + self.last_heard if self.last_heard else ''
+        self.heard.setPlainText('\n'.join(line for line in (heard, reply) if line))
+        self.heard.setVisible(bool(heard or reply))
+        if reply:
+            bar = self.heard.verticalScrollBar()
+            bar.setValue(bar.maximum())
         self.refresh_caption()
 
     def refresh_caption(self):

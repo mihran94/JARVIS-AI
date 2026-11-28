@@ -90,6 +90,9 @@ def test_microphone_waits_after_the_speaker_finishes():
     live.set_state('speaking')
     live.flush_audio()
     assert live.state == 'speaking'
+    assert not live.speaker_tail.isActive()
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
     assert live.speaker_tail.isActive()
     live.speaker_tail.stop()
     live.speaker_tail.timeout.emit()
@@ -204,3 +207,32 @@ def test_noise_reduction_preserves_nearby_voice_after_quiet_background():
     voice = np.full(320, 1200, dtype=np.int16)
     reducer.filter(voice, 16000)
     assert np.array_equal(reducer.filter(voice, 16000), voice)
+
+
+def test_short_reply_buffers_briefly_then_plays_every_sample(monkeypatch):
+    from types import SimpleNamespace
+    from desktop import live_voice
+
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    writes = []
+    live.output = SimpleNamespace(write=lambda chunk: writes.append(chunk) or len(chunk))
+    live.player = SimpleNamespace(state=lambda: QAudio.State.IdleState, bytesFree=lambda: 10000)
+    fmt = QAudioFormat()
+    fmt.setSampleRate(24000)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    live.output_format = fmt
+    clock = [1.]
+    monkeypatch.setattr(live_voice, 'monotonic', lambda: clock[0])
+    chunk = struct.pack('<h', 101) * 240
+    live.queue_audio(chunk)
+    live.queue_audio(chunk)
+    assert writes == []
+    clock[0] += 0.101
+    live.flush_audio()
+    assert writes == [chunk * 2]
+    live.queue_audio(chunk)
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
+    assert writes == [chunk * 2, chunk]

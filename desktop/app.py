@@ -1586,14 +1586,16 @@ class Window(QMainWindow):
         self.voice_panel.stop_continuous()
         self.open_section('JARVIS Chat')
         guide = self.conversation_guidance()
-        guide += (' This is a spoken conversation. Keep replies brief. The desktop handles '
+        guide += (' This is a spoken conversation. Keep replies brief. '
                   'Listen to the complete Tamil/Tanglish request including corrections. '
-                  'Answer in friendly conversational Tamil with useful English terms. '
+                  'Follow the selected reply language. For Tamil or Tanglish, use natural spoken Tamil '
+                  'and keep app names and useful technical terms in English. Use the latest correction '
+                  'when the speaker changes a name, time or requested action mid-sentence. '
                   'Avoid repeating greetings or asking how to help after every turn. '
                   'Ask one short clarification only when an essential detail is missing. '
                   'When identifying an object, name it first and state the visible detail that supports it. '
                   'If the object is unclear, say so and ask for a closer view. '
-                  'explicit local commands separately. For a requested PC action, tell the '
+                  'The desktop handles explicit local commands separately. For a requested PC action, tell the '
                   'user to check for an approval in the app. Never claim the action ran. '
                   'The desktop can control supported apps with mouse and keyboard. '
                   'For "take control", acknowledge readiness and ask what task to do; '
@@ -1620,6 +1622,7 @@ class Window(QMainWindow):
             self.live_voice.state_changed.connect(self.on_live_voice_state)
             self.live_voice.turn_finished.connect(self.save_live_voice_turn)
             self.live_voice.heard_changed.connect(self.on_live_heard)
+            self.live_voice.reply_changed.connect(self.prime_chat.assistant.show_live_reply)
             self.live_voice.audio_level.connect(self.voice_panel.audio_level.emit)
             self.live_voice.output_level.connect(self.prime_chat.assistant.set_output_level)
         return self.live_voice
@@ -1679,6 +1682,7 @@ class Window(QMainWindow):
         self.voice_panel.refresh()
         self.refresh_prime_state()
         if state == 'idle':
+            self.prime_chat.assistant.show_live_reply('')
             self.restore_startup_microphone()
 
     def save_live_voice_turn(self, spoken, reply):
@@ -4449,6 +4453,7 @@ class Window(QMainWindow):
             if self.chat_launch is not None:
                 self.finish_chat_launch(False)
             self.selected_app_window = None
+            self.prime_chat.assistant.clear_voice_preview()
             self.session = session
             self.store.set('session', session)
             self.render_chat()
@@ -7189,6 +7194,7 @@ class Window(QMainWindow):
         if self.chat_launch is not None:
             self.finish_chat_launch(False)
         self.selected_app_window = None
+        self.prime_chat.assistant.clear_voice_preview()
         self.session = uuid.uuid4().hex
         self.store.set('session', self.session)
         self.clear_attachments()
@@ -7200,6 +7206,9 @@ class Window(QMainWindow):
         if self.worker is not None:
             return
         if self.confirm(Action('delete_conversation', self.session)):
+            if self.live_voice is not None:
+                self.live_voice.stop()
+            self.prime_chat.assistant.clear_voice_preview()
             self.clear_desktop_result()
             self.clear_suggested_plan()
             self.conversation_plan.cancel('Conversation deleted.')
