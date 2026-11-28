@@ -846,3 +846,31 @@ def test_live_reply_caption_is_plain_text_and_only_completed_turn_enters_chat(tm
         assert assistant.caption.text() == ''
     finally:
         window.close()
+
+
+@pytest.mark.parametrize('width', [1362, 760])
+def test_mission_approval_is_visible_and_clickable_in_the_current_chat(tmp_path, width):
+    from security.policy import Action
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    app, window = make_window(tmp_path)
+    try:
+        window.resize(width, 822)
+        current = window.pages.currentWidget()
+        window.propose_action('native-review', Action('mission_tool', 'launch_app(app=Calculator)'), {})
+        app.processEvents()
+        card = window.automation_panel.cards()[0]
+        assert window.pages.currentWidget() is current
+        assert window.prime_chat.conversation.parentWidget().isAncestorOf(card)
+        assert card.run_button.isVisibleTo(window)
+        point = card.run_button.mapTo(window, card.run_button.rect().center())
+        assert window.rect().contains(point)
+        assert window.childAt(point) is card.run_button
+        window.automation_panel.remove('native-review')
+        app.processEvents()
+        assert window.automation_panel.cards() == []
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()

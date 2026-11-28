@@ -3248,7 +3248,12 @@ class Window(QMainWindow):
                                   detail=action.target, digest=action.digest,
                                   editable=editable)
         proposed.ident = ident
-        panel.propose(proposed)
+        card = panel.propose(proposed)
+        chat = getattr(self, 'prime_chat', None)
+        if chat is not None and hasattr(chat, 'approval_cards'):
+            panel.proposal_layout.removeWidget(card)
+            chat.approval_cards.addWidget(card)
+            card.show()
         hud = getattr(self, 'hud', None)
         if hud is not None:
             hud.strip.set_approval('Approval needed: ' + action.kind)
