@@ -168,3 +168,32 @@ def test_completed_audio_turn_delivers_both_transcripts_once(monkeypatch):
     assert struct.unpack('<8h', playback_pcm(raw, 48000, 2)) == (
         -100, -100, 550, 550, 1200, 1200, 1200, 1200,
     )
+
+
+def test_short_reply_buffers_briefly_then_plays_every_sample(monkeypatch):
+    from types import SimpleNamespace
+    from desktop import live_voice
+
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    writes = []
+    live.output = SimpleNamespace(write=lambda chunk: writes.append(chunk) or len(chunk))
+    live.player = SimpleNamespace(state=lambda: QAudio.State.IdleState, bytesFree=lambda: 10000)
+    fmt = QAudioFormat()
+    fmt.setSampleRate(24000)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    live.output_format = fmt
+    clock = [1.]
+    monkeypatch.setattr(live_voice, 'monotonic', lambda: clock[0])
+    chunk = struct.pack('<h', 101) * 240
+    live.queue_audio(chunk)
+    live.queue_audio(chunk)
+    assert writes == []
+    clock[0] += 0.101
+    live.flush_audio()
+    assert writes == [chunk * 2]
+    live.queue_audio(chunk)
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
+    assert writes == [chunk * 2, chunk]

@@ -6,7 +6,7 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import numpy as np
-from PySide6.QtMultimedia import QAudioFormat
+from PySide6.QtMultimedia import QAudio, QAudioFormat
 from PySide6.QtWidgets import QApplication
 
 from desktop.audio_echo import PlaybackEchoFilter
@@ -79,6 +79,16 @@ def test_delayed_input_transcript_preserves_reply_audio_and_text():
     assert live.state == 'speaking'
     assert live.pending == b'queued audio'
     live.receive(json.dumps({'serverContent': {'turnComplete': True}}))
+    assert turns == []
+    live.finish_playback()
+    assert turns == []
+    live.pending.clear()
+    live.player.state = lambda: QAudio.State.ActiveState
+    live.finish_playback()
+    assert turns == []
+    live.player.state = lambda: QAudio.State.IdleState
+    live.finish_playback()
+    live.finish_playback()
     assert turns == [('open Calculator please', 'old response')]
 
 
@@ -111,3 +121,18 @@ def test_replacement_command_survives_late_interruption_marker():
     ):
         live.receive(json.dumps({'serverContent': packet}))
     assert turns == [('Notepad திற', 'சரி')]
+
+
+def test_interrupt_after_server_completion_discards_queued_command():
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.set_state('speaking')
+    turns = []
+    live.turn_finished.connect(lambda *turn: turns.append(turn))
+    live.receive(json.dumps({'serverContent': {
+        'inputTranscription': {'text': 'open Calculator'}, 'turnComplete': True}}))
+    live.interrupt()
+    live.finish_playback()
+    assert not live.completed_turns
+    assert not turns
