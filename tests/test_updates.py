@@ -124,8 +124,8 @@ def test_missing_previous_cannot_rollback(install):
 
 @pytest.mark.parametrize('approved',[False,True])
 def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
-    from PySide6.QtWidgets import QApplication, QPushButton
-    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QPushButton, QDialog
+    from PySide6.QtCore import QTimer, QCoreApplication, QEvent
     from desktop.app import Window
     from desktop.update_dialog import open_updates
     app=QApplication.instance() or QApplication([])
@@ -136,8 +136,7 @@ def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
     monkeypatch.setattr('desktop.app.QMessageBox.warning',lambda *a:None)
     window.confirm=lambda _:approved
     errors=[]
-    def interact():
-        dialog=app.activeModalWidget()
+    def interact(dialog):
         try:
             buttons={b.text():b for b in dialog.findChildren(QPushButton)}
             buttons['Select GitHub ZIP'].click()
@@ -145,13 +144,30 @@ def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
             buttons['Approve selected update for next startup'].click()
         except BaseException as e: errors.append(e)
         finally: dialog.accept()
-    QTimer.singleShot(0,interact)
-    open_updates(window)
-    if errors: raise errors[0]
-    assert read_state(install)['active']==(digest if approved else 'base')
-    assert bool(list((tmp_path/'data').glob('history-before-update-*.sqlite3')))==approved
-    window.close()
-    window.deleteLater()
+    real_exec = QDialog.exec
+    def execute_owned_dialog(dialog):
+        # Other UI tests can leave queued callbacks/modal widgets. Drive only
+        # this dialog, with a timer whose lifetime is bounded by its owner.
+        assert dialog.parent() is window
+        timer = QTimer(dialog)
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: interact(dialog))
+        timer.start(0)
+        try:
+            return real_exec(dialog)
+        finally:
+            timer.stop()
+    monkeypatch.setattr(QDialog, 'exec', execute_owned_dialog)
+    try:
+        open_updates(window)
+        if errors: raise errors[0]
+        assert read_state(install)['active']==(digest if approved else 'base')
+        assert bool(list((tmp_path/'data').glob('history-before-update-*.sqlite3')))==approved
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
 
 
 def test_launcher_uses_retained_environment(install,tmp_path,monkeypatch):
