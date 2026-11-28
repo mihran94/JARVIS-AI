@@ -282,3 +282,72 @@ def test_notepad_scroll_from_mission_control(window, monkeypatch, decision, stat
         assert 'Scroll dispatched' in str(panel.timeline.entries())
     if decision == 'retarget':
         assert 'No scroll was sent' in str(panel.timeline.entries())
+
+
+def test_emergency_stop_returns_during_approved_scroll_and_resume_does_not_replay(window, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from automation import app_control
+    from security.policy import Action, Denied, Stopped
+
+    entered, release, queued = Event(), Event(), Event()
+    target = {'process_id': 42, 'title': 'Emergency Stop test - Notepad'}
+    identity = ('Editor', '15', '10/20/42/5')
+    args = {**target, 'name': identity[0], 'automation_id': identity[1],
+            'scroll_target': identity[2], 'direction': 'down'}
+    calls = []
+
+    def inspect(pid, title, *, scroll_targets):
+        scroll_targets.add((pid, title, *identity))
+        return 'Observed the test document'
+
+    def scroll(**kwargs):
+        kwargs['checkpoint']()
+        calls.append('scroll')
+        entered.set()
+        if not release.wait(10):
+            calls.append('provider timed out')
+        return 'Synthetic provider returned'
+
+    monkeypatch.setattr(app_control, 'see_controls', inspect)
+    monkeypatch.setattr(app_control, 'scroll_control', scroll)
+    connect(window, [tool_call('inspect_app_controls', target), tool_call('scroll_app_control', args),
+                     final('Unexpected success')])
+    window.mission_controller.start('Scroll the test document once.')
+    assert answer_proposal(window) is not None
+    policy = window.policy
+    staged = Action('mission_tool', 'Second approved action')
+
+    def dispatch_queued():
+        token = policy.approve(staged, lambda _: True)
+        queued.set()
+        return policy.execute(staged, token, lambda: calls.append('stale dispatch'))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            assert wait_for(entered.is_set)
+            pending = pool.submit(dispatch_queued)
+            assert queued.wait(3)
+            assert not pending.done()
+            window.prime_shell.stop_button.click()
+            assert policy.stopped
+            assert policy.invalidated == 1
+            assert window.mission_controller.worker.isInterruptionRequested()
+            assert 'outcome is unknown' in window.statusBar().currentMessage()
+            with pytest.raises(Stopped):
+                policy.approve(staged, lambda _: True)
+            window.resume_button.click()
+            assert not policy.stopped
+            assert calls == ['scroll']
+        finally:
+            release.set()
+        with pytest.raises(Denied):
+            pending.result(timeout=3)
+    assert wait_for(lambda: window.mission_panel.status.text() == 'CANCELLED')
+    assert calls == ['scroll']
+    assert 'may already have changed' in str(window.mission_panel.timeline.entries())
+    receipt, = [row for row in window.store.tasks() if row['kind'] == 'mission_tool']
+    assert receipt['status'] == 'outcome unknown'
+    assert receipt['detail'] == 'Mission tool: scroll_app_control'
+    journal, = [row for row in window.store.tasks() if row['kind'] == 'mission']
+    assert 'Check before retrying: step 2, scroll_app_control' in journal['detail']

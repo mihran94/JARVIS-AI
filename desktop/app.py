@@ -7617,6 +7617,10 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        mission_in_flight = self.policy.stop()
+        controller = getattr(self, 'mission_controller', None)
+        if controller is not None:
+            controller.cancel()
         if getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()
         self.keep_desktop_control.setChecked(False)
@@ -7628,16 +7632,12 @@ class Window(QMainWindow):
         self.camera_toggle.setChecked(False)
         self.prime_chat.youtube.stop()
         self.prime_chat.web_panel.stop()
-        self.policy.stop()
         self.startup_microphone.setChecked(False)
         if self.live_voice is not None:
             self.live_voice.stop()
         self.browser.stop()
         if self.coding_mission_worker is not None:
             self.coding_mission_worker.cancel()
-        controller = getattr(self, 'mission_controller', None)
-        if controller is not None:
-            controller.cancel()
         if self.research_dialog:
             self.research_dialog.cancel()
         self.clear_desktop_result()
@@ -7674,7 +7674,12 @@ class Window(QMainWindow):
         self.review_pc_action_button.setEnabled(False)
         ident = self.store.task('emergency_stop', 'All outstanding approvals invalidated')
         self.store.finish(ident, 'completed')
-        self.statusBar().showMessage('STOPPED. No new actions. In-flight network reads may need up to 30 seconds.')
+        message = 'STOPPED. No new actions.'
+        if mission_in_flight:
+            message += ' A mission action was in flight. Its outcome is unknown. Check the app before continuing.'
+        else:
+            message += ' In-flight network reads may need up to 30 seconds.'
+        self.statusBar().showMessage(message)
         self.refresh_history()
 
     def resume(self):

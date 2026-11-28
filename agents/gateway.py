@@ -1,4 +1,4 @@
-from security.policy import Denied, Stopped
+from security.policy import Denied, OutcomeUnknown, Stopped
 
 
 class Gateway:
@@ -19,6 +19,9 @@ class Gateway:
             return result
         except Denied:
             self.store.finish(ident, 'denied')
+            raise
+        except OutcomeUnknown:
+            self.store.finish(ident, 'outcome unknown')
             raise
         except Stopped:
             self.store.finish(ident, 'cancelled')
