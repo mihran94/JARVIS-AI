@@ -35,7 +35,7 @@ import json
 import time
 import uuid
 
-from core.mission_tools import ToolError
+from core.mission_tools import ToolError, ToolOutcomeError
 from security.policy import Action, Denied, Stopped
 
 #: How many steps one mission may take.
@@ -250,6 +250,8 @@ def system_instructions(registry, *, compact=False) -> str:
         'After an app click or navigation key, choose the expected visible or focused control '
         'and call verify_app_control for the same process and exact window title. '
         'Inspect controls first if needed. Stop with a skip if the outcome cannot be observed.\n'
+        '* For a vertical scroll, inspect_app_controls must show a Notepad scroll_target. '
+        'Use that exact target for one increment. Report an observed boundary as a boundary.\n'
         '* If any step was skipped, clearly explain what remains unfinished.\n'
         '* If the goal needs no tool, answer straight away.\n'
         '\n'
@@ -318,6 +320,7 @@ class MissionJournal:
 
     def __init__(self, store, *, continue_from=None):
         self.store = store
+        self.continued = continue_from is not None
         self.task_id = (store.continue_mission(continue_from) if continue_from is not None
                         else store.task('mission', 'Mission started'))
         self.last_response = None
@@ -341,6 +344,11 @@ class MissionJournal:
         if self.pending_action:
             step, name = self.pending_action
             parts.append(f'Check before retrying: step {step}, {name}')
+        # The atomic continuation carries the earlier checkpoint forward.
+        # Keep it if the successor ends or is interrupted without new evidence.
+        if not parts and self.continued and status != 'completed':
+            self.store.finish(self.task_id, status)
+            return
         self.store.finish(self.task_id, status, ' · '.join(parts) or 'No tool response recorded')
 
 
@@ -575,7 +583,9 @@ class AgentRuntime:
                     result = self.gateway.run(
                         Action('mission_tool', summary, arguments=json.dumps(
                             arguments, ensure_ascii=False, default=str)),
-                        ask, run_approved)
+                        ask, run_approved,
+                        completion_status='dispatched' if tool.needs_window_readback else 'completed',
+                        history_detail=f'Mission tool: {tool.name}')
                 text = str(result)
             except MissionError as error:
                 detail = f'{error} {_UNVERIFIED_CHANGE}' if write_started else str(error)
@@ -589,6 +599,8 @@ class AgentRuntime:
                 detail = (_UNVERIFIED_CHANGE if write_started
                           else 'The mission was cancelled before the next step.')
                 return self._stop(mission, 'Mission cancelled', detail)
+            except ToolOutcomeError as problem:
+                return self._fail(mission, f'{tool.name} stopped', str(problem))
             except ToolError as problem:
                 # A write can fail while reading its result, after the change.
                 # Do not ask the planner to repeat a write we cannot verify.

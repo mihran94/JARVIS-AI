@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import os
+from pathlib import Path
 import time
 
 import psutil
@@ -103,7 +104,47 @@ def focus_selected(pid, title):
         activate_window(pid, title=title)
 
 
-def see_controls(pid, title):
+def _windows_notepad(pid):
+    """Accept only the system executable or Microsoft's installed Notepad package."""
+    from automation.windows import APPS, system_app_directory
+
+    if _application(pid).casefold() != APPS['Notepad']:
+        return False
+    executable = Path(psutil.Process(pid).exe()).resolve(strict=True)
+    system = system_app_directory()
+    if executable in (system / APPS['Notepad'], system.parent / APPS['Notepad']):
+        return True
+    programs = os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles')
+    if not programs:
+        return False
+    packages = Path(programs) / 'WindowsApps'
+    try:
+        parts = executable.relative_to(packages).parts
+    except ValueError:
+        return False
+    return (len(parts) == 3 and parts[0].casefold().startswith('microsoft.windowsnotepad_')
+            and parts[0].casefold().endswith('_8wekyb3d8bbwe')
+            and [part.casefold() for part in parts[1:]] == ['notepad', 'notepad.exe'])
+
+
+def _editor_identity(control, entry):
+    """Bind the published document to the actual focused native editor and window."""
+    _, automation_id, kind = entry
+    if kind != 'Document' and (kind, automation_id) != ('Edit', '15'):
+        return None
+    current = control.Current
+    editor = current.NativeWindowHandle
+    if (not editor or not current.HasKeyboardFocus or win_controls.focused_editor() != editor
+            or str(current.ClassName).casefold() not in win_controls.EDIT_CLASSES):
+        return None
+    runtime = tuple(control.GetRuntimeId() or ())
+    window = win_controls.foreground_window()
+    if runtime and window:
+        return '/'.join(map(str, (window, editor, *runtime)))
+    return None
+
+
+def see_controls(pid, title, *, scroll_targets=None):
     """Return action labels and IDs without reading editable values."""
     with _foreground_app(pid, title) as (controls, check):
         results = []
@@ -111,7 +152,18 @@ def see_controls(pid, title):
             entry = _usable(control, pid)
             if entry and entry[2] in INVOKE_TYPES | EDIT_TYPES | SCROLL_TYPES | SELECT_TYPES and (entry[0] or entry[1]):
                 name, automation_id, kind = entry
-                results.append(f'{kind} {name[:100]!r} (id={automation_id[:100]!r})')
+                row = f'{kind} {name[:100]!r} (id={automation_id[:100]!r})'
+                if kind == 'Document' or (kind, automation_id) == ('Edit', '15'):
+                    try:
+                        identity = _editor_identity(control, entry) if _windows_notepad(pid) else None
+                    except Exception:
+                        identity = None  # Optional capability during read-only inspection.
+                    if identity:
+                        if scroll_targets is not None:
+                            scroll_targets.add((pid, title, name, automation_id, identity))
+                        results.insert(0, f'{row} scroll_target={identity}')
+                        continue
+                results.append(row)
         check()
     return '\n'.join(results[:50]) or 'No supported controls were published by this window.'
 
@@ -171,36 +223,68 @@ def verify_control(pid, title, name, automation_id='', *, expected, checkpoint=l
         return f'Windows observed {label!r} {expected}.'
 
 
-def scroll_control(pid, title, name, automation_id='', *, direction, checkpoint=lambda: None):
-    """Scroll one increment and verify movement in the requested direction."""
-    from System.Windows.Automation import ScrollAmount, ScrollPattern
+class ScrollUnverified(InputRefused):
+    """The provider was called, but movement could not be confirmed."""
 
-    if direction not in ('up', 'down'):
-        raise InputRefused('Choose up or down.')
-    with _selected_control(pid, title, name, automation_id, SCROLL_TYPES, checkpoint) as (
-            control, label, guard):
-        pattern = control.GetCurrentPattern(ScrollPattern.Pattern)
-        guard()
-        snapshot = pattern.Current
-        if not snapshot.VerticallyScrollable:
-            raise InputRefused('This control does not expose a vertical scroll range.')
-        before = float(snapshot.VerticalScrollPercent)
-        if not 0 <= before <= 100:
-            raise InputRefused('Windows did not report a valid scroll position.')
+
+def scroll_control(pid, title, name, automation_id='', *, direction, scroll_target,
+                   checkpoint=lambda: None):
+    """Request one vertical increment from the exact inspected Notepad editor."""
+    if direction not in ('up', 'down') or not scroll_target or not _windows_notepad(pid):
+        raise InputRefused('Choose an inspected Windows Notepad document and direction.')
+    checkpoint()
+    focus_selected(pid, title)
+    with _selected_control(pid, title, name, automation_id, {'Document', 'Edit'},
+                           lambda: None, restore_focus=False) as (control, label, guard):
+        from System.Windows.Automation import ScrollAmount, ScrollPattern
+
+        def same_editor():
+            guard()
+            entry = _usable(control, pid)
+            if not entry or _editor_identity(control, entry) != scroll_target:
+                raise InputRefused('The focused Notepad editor differs from the inspected target.')
+
+        def position():
+            snapshot = pattern.Current
+            if not snapshot.VerticallyScrollable:
+                raise InputRefused('The editor has no readable vertical scroll range.')
+            percent = float(snapshot.VerticalScrollPercent)
+            if not 0 <= percent <= 100:
+                raise InputRefused('The vertical position is unavailable.')
+            return percent
+
+        same_editor()
+        try:
+            pattern = control.GetCurrentPattern(ScrollPattern.Pattern)
+            before = position()
+        except Exception as error:
+            raise InputRefused('Vertical scroll verification is unavailable for this editor.') from error
+        same_editor()
+        checkpoint()
         down = direction == 'down'
-        if (down and before == 100) or (not down and before == 0):
-            raise InputRefused(f'{label!r} is already at the requested edge.')
+        if before == (100 if down else 0):
+            return f'Already at the requested boundary ({before:g}%). No scroll was sent.'
         amount = ScrollAmount.SmallIncrement if down else ScrollAmount.SmallDecrement
-        guard()
-        pattern.Scroll(ScrollAmount.NoAmount, amount)
+        try:
+            pattern.Scroll(ScrollAmount.NoAmount, amount)
+        except Exception as error:
+            raise ScrollUnverified('Windows did not confirm dispatch. Movement is unknown.') from error
         deadline = time.monotonic() + 0.7
         while True:
-            guard()
-            after = float(pattern.Current.VerticalScrollPercent)
-            if 0 <= after <= 100 and (after > before if down else after < before):
+            checkpoint()
+            try:
+                same_editor()
+                after = position()
+                same_editor()
+            except Exception as error:
+                raise ScrollUnverified('Scroll dispatched. Same-editor verification unavailable.') from error
+            checkpoint()
+            moved = after > before if down else after < before
+            if moved:
                 return f'Windows verified that {label!r} scrolled {direction}, from {before:g}% to {after:g}%.'
             if time.monotonic() >= deadline:
-                raise InputRefused('Windows did not verify the scroll movement. Check the app before retrying.')
+                raise ScrollUnverified('Scroll dispatched. Windows did not verify movement '
+                                       'in the requested direction.')
             time.sleep(0.05)
 
 

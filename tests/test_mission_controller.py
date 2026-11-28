@@ -238,3 +238,47 @@ def test_review_interrupted_mission_runs_only_remaining_goal(window, monkeypatch
     assert next(row for row in store.tasks() if row['id'] == old)['status'] == 'continued'
     with pytest.raises(ValueError):
         store.continue_mission(old)
+
+
+@pytest.mark.parametrize('decision,status,dispatches', [
+    ('approve', 'COMPLETE', 1), ('dismiss', 'FAILED', 0), ('retarget', 'FAILED', 0),
+    ('unverified', 'FAILED', 1)])
+def test_notepad_scroll_from_mission_control(window, monkeypatch, decision, status, dispatches):
+    from automation import app_control
+    from unittest.mock import Mock
+
+    target = {'process_id': 42, 'title': 'Local note - Notepad'}
+    args = {**target, 'name': 'Editor', 'automation_id': '15',
+            'scroll_target': '10/20/42/5', 'direction': 'down'}
+
+    def inspect(pid, title, *, scroll_targets):
+        scroll_targets.add((pid, title, 'Editor', '15', '10/20/42/5'))
+        return "Document 'Editor' (id='15') scroll_target=10/20/42/5"
+
+    scroll = Mock(return_value='Windows verified the editor scrolled down, from 20% to 30%.')
+    if decision == 'unverified':
+        scroll.side_effect = app_control.ScrollUnverified('Scroll dispatched. Same-editor verification unavailable.')
+    monkeypatch.setattr(app_control, 'see_controls', inspect)
+    monkeypatch.setattr(app_control, 'scroll_control', scroll)
+    connect(window, [tool_call('inspect_app_controls', target), tool_call('scroll_app_control', args),
+                     final('The editor moved down.')])
+    window.set_desktop_control(True)
+    panel = window.mission_panel
+    panel.goal.setText('Scroll the local Notepad editor down one increment.')
+    panel.run_button.click()
+    assert wait_for(lambda: bool(window.automation_panel.cards()))
+    assert not scroll.called
+    proposed = answer_proposal(window, approve=decision != 'dismiss',
+                               edit={'scroll_target': '10/20/42/6'} if decision == 'retarget' else None)
+    assert proposed.editable == args
+    assert wait_for(lambda: panel.status.text() == status)
+    assert scroll.call_count == dispatches
+    if dispatches:
+        called = scroll.call_args.kwargs
+        assert {k: v for k, v in called.items() if k != 'checkpoint'} == {
+            'pid': 42, 'title': args['title'], 'name': 'Editor', 'automation_id': '15',
+            'direction': 'down', 'scroll_target': args['scroll_target']}
+    if decision == 'unverified':
+        assert 'Scroll dispatched' in str(panel.timeline.entries())
+    if decision == 'retarget':
+        assert 'No scroll was sent' in str(panel.timeline.entries())
