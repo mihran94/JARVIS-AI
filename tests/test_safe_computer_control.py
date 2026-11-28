@@ -291,17 +291,21 @@ def test_verified_scroll_checks_actual_position_and_never_replays(monkeypatch):
     control = SimpleNamespace(GetCurrentPattern=lambda _: pattern)
 
     @contextmanager
-    def selected(*_args):
+    def selected(*_args, **_kwargs):
         yield control, 'Project panel', lambda: None
 
     monkeypatch.setattr(app_control, '_selected_control', selected)
-    assert 'from 25% to 40%' in app_control.scroll_control(7, 'App', 'Project panel', direction='down')
+    monkeypatch.setattr(app_control, '_windows_notepad', lambda pid: pid == 7)
+    monkeypatch.setattr(app_control, 'focus_selected', lambda *_: None)
+    monkeypatch.setattr(app_control, '_usable', lambda *_: ('Document', '15', 'Edit'))
+    monkeypatch.setattr(app_control, '_editor_identity', lambda *_: '5/6/7')
+    assert 'from 25% to 40%' in app_control.scroll_control(7, 'App', 'Project panel', direction='down', scroll_target='5/6/7')
     assert calls == [(0, 1)]
     can_move = False
     ticks = iter((0.0, 1.0))
     monkeypatch.setattr(app_control, 'time', SimpleNamespace(monotonic=lambda: next(ticks)))
     with pytest.raises(app_control.InputRefused, match='did not verify'):
-        app_control.scroll_control(7, 'App', 'Project panel', direction='down')
+        app_control.scroll_control(7, 'App', 'Project panel', direction='down', scroll_target='5/6/7')
     assert calls == [(0, 1), (0, 1)]
 
 

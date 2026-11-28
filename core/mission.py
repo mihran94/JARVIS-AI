@@ -35,7 +35,7 @@ import json
 import time
 import uuid
 
-from core.mission_tools import ToolError
+from core.mission_tools import ToolError, ToolOutcomeError
 from security.policy import Action, Denied, Stopped
 
 #: How many steps one mission may take.
@@ -250,6 +250,8 @@ def system_instructions(registry, *, compact=False) -> str:
         'After an app click or navigation key, choose the expected visible or focused control '
         'and call verify_app_control for the same process and exact window title. '
         'Inspect controls first if needed. Stop with a skip if the outcome cannot be observed.\n'
+        '* For a vertical scroll, inspect_app_controls must show a Notepad scroll_target. '
+        'Use that exact target for one increment. Report an observed boundary as a boundary.\n'
         '* If any step was skipped, clearly explain what remains unfinished.\n'
         '* If the goal needs no tool, answer straight away.\n'
         '\n'
@@ -597,6 +599,8 @@ class AgentRuntime:
                 detail = (_UNVERIFIED_CHANGE if write_started
                           else 'The mission was cancelled before the next step.')
                 return self._stop(mission, 'Mission cancelled', detail)
+            except ToolOutcomeError as problem:
+                return self._fail(mission, f'{tool.name} stopped', str(problem))
             except ToolError as problem:
                 # A write can fail while reading its result, after the change.
                 # Do not ask the planner to repeat a write we cannot verify.
