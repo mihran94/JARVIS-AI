@@ -14,7 +14,7 @@
 #
 #     python iphone-pwa/icons/restore-icons.py
 #
-# 702 files
+# 703 files
 811427777ef27750dc4a2b86240a03943355a35c020d18347b744316119736e7  .gitattributes
 d26faca3a8885396fa0aac85ff9c11be5c83eb2c95a4d9c2959c642bead72543  .github/workflows/android-integration.yml
 08a3cef7437a7b015f04dd505103f96fce5c896b7e7cae7f7aabfd6d1f5276e1  .github/workflows/import-upstream-sources.yml
@@ -541,6 +541,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  security/__ini
 9b4166e13aa649e692e711505a3109cc598564a109fa14cb610ab9f44602ea19  security/policy.py
 9cefdadaa7fff0a09f73e6c7d385a2977f7b082eed1f916c4c264d9a6e3523f4  security/vault.py
 86455f66d4e77cd07390993b4c2b025e2cdd0a28738bdfd06a136d657a9920af  setup.cmd
+cf76b8bd4943a7a79ad24103107f4b790ee781b21dc4f474f07ec575e93d2099  tests/conftest.py
 a9cd80a89f5fda5a862e38d02a6f7f645fab08e050063cbebe85679d291cc0b9  tests/document_fixtures.py
 7336bfaa4b0f96391df187d465ddbdf3be3d8842e2aa1308eb63c1ae85aa2eed  tests/test_added_providers.py
 3f958eda5085bdd8df2ed9dcd309219510a4353de552f108bc56d2787f263f92  tests/test_after_effects_render.py
