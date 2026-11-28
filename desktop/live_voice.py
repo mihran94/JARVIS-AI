@@ -84,6 +84,7 @@ class LiveVoice(QObject):
     status = Signal(str)
     turn_finished = Signal(str, str)
     heard_changed = Signal(str)
+    reply_changed = Signal(str)
     audio_level = Signal(int)
     output_level = Signal(int)
 
@@ -331,6 +332,10 @@ class LiveVoice(QObject):
                         self.heard_changed.emit(self.transcript[0].strip())
                         if not self.active or self.socket is not socket:
                             return
+                    elif index == 1 and fragment and not self.readout:
+                        self.reply_changed.emit(self.transcript[1].strip())
+                        if not self.active or self.socket is not socket:
+                            return
             if not self.ignore_reply and not cutoff:
                 for part in content.get('modelTurn', {}).get('parts', []):
                     data = part.get('inlineData', {})
@@ -448,6 +453,7 @@ class LiveVoice(QObject):
         if self.output is None:
             self.stop('Live Voice could not reopen the speaker.')
             return
+        self.reply_changed.emit('')
         self.set_state('listening')
 
 
