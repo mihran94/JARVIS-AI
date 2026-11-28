@@ -9,6 +9,13 @@ class Stopped(RuntimeError):
     pass
 
 
+class OutcomeUnknown(Stopped):
+    """Stop invalidated the result of an already admitted mission call."""
+
+    def __init__(self):
+        super().__init__('Action outcome unknown. Inspect the app before requesting another action.')
+
+
 class Denied(RuntimeError):
     pass
 
@@ -72,6 +79,10 @@ MAX_DECISIONS = 200
 class Policy:
     def __init__(self, mode=ApprovalMode.ASK):
         self._lock = RLock()
+        # Always acquire dispatch before state when both are needed. Stop only
+        # takes the state lock. Nested final publications can re-enter dispatch.
+        self._dispatch = RLock()
+        self._active_missions = 0
         self._mode = ApprovalMode.from_setting(mode)
         self._generation = 0
         self._stopped = False
@@ -114,7 +125,7 @@ class Policy:
                 raise Stopped('Operation cancelled by emergency stop.')
 
     def run_if_current(self, ticket, operation):
-        with self._lock:
+        with self._dispatch, self._lock:
             self.check(ticket)
             return operation()
 
@@ -129,6 +140,7 @@ class Policy:
                 self._record(grant[1].kind, grant[1].target, 'stopped',
                              'an emergency stop threw this approval away')
             self._grants.clear()
+            return self._active_missions > 0
 
     def _record(self, kind, target, outcome, detail=''):
         """Keep one decision, and forget the oldest when there are too many."""
@@ -194,30 +206,48 @@ class Policy:
             self._grants[token] = (ticket, action, None)
             return token
 
+    def _consume_grant(self, action, token):
+        grant = self._grants.pop(token, None)
+        if grant is None or grant[1] != action:
+            # A grant that an emergency stop threw away is not a
+            # refusal: the owner never said no.
+            outcome = 'stopped' if self._stopped else 'refused'
+            detail = ('an emergency stop threw this approval away'
+                      if self._stopped
+                      else 'the one-use approval was missing or did not match')
+            self._record(action.kind, action.target, outcome, detail)
+            raise Denied('Missing or mismatched one-use approval.')
+        try:
+            self.check(grant[0])
+        except Stopped:
+            self._record(action.kind, action.target, 'stopped',
+                         'an emergency stop was active')
+            raise
+        automatic_mode = grant[2]
+        if automatic_mode is not None and self.requires_confirmation(action):
+            self._record(action.kind, action.target, 'refused',
+                         'the approval mode changed before execution')
+            raise Denied('Approval mode changed. Request the action again.')
+        detail = f'automatically approved in {automatic_mode.value} mode' if automatic_mode else ''
+        self._record(action.kind, action.target, 'allowed', detail)
+        return grant[0]
+
     def execute(self, action, token, operation):
-        # Serialize short mutations with stop: nothing new starts after stop.
-        with self._lock:
-            grant = self._grants.pop(token, None)
-            if grant is None or grant[1] != action:
-                # A grant that an emergency stop threw away is not a
-                # refusal: the owner never said no.
-                outcome = 'stopped' if self._stopped else 'refused'
-                detail = ('an emergency stop threw this approval away'
-                          if self._stopped
-                          else 'the one-use approval was missing or did not match')
-                self._record(action.kind, action.target, outcome, detail)
-                raise Denied('Missing or mismatched one-use approval.')
+        with self._dispatch:
+            with self._lock:
+                ticket = self._consume_grant(action, token)
+                if action.kind != 'mission_tool':
+                    # Existing short commits (including browser enqueue) retain
+                    # their atomicity with Stop. Only mission providers opt out.
+                    return operation()
+                self._active_missions += 1
+
+            # The grant is spent and the call admitted. Native calls cannot be
+            # recalled. Mission tools still perform their own final checkpoints.
             try:
-                self.check(grant[0])
-            except Stopped:
-                self._record(action.kind, action.target, 'stopped',
-                             'an emergency stop was active')
-                raise
-            automatic_mode = grant[2]
-            if automatic_mode is not None and self.requires_confirmation(action):
-                self._record(action.kind, action.target, 'refused',
-                             'the approval mode changed before execution')
-                raise Denied('Approval mode changed. Request the action again.')
-            detail = f'automatically approved in {automatic_mode.value} mode' if automatic_mode else ''
-            self._record(action.kind, action.target, 'allowed', detail)
-            return operation()
+                return operation()
+            finally:
+                with self._lock:
+                    self._active_missions -= 1
+                    if ticket != self._generation:
+                        raise OutcomeUnknown() from None
