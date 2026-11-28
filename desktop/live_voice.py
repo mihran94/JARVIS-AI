@@ -95,7 +95,8 @@ class LiveVoice(QObject):
         self.echo_filter = PlaybackEchoFilter()
         self.transcript = ['', '']
         self.ignore_reply = False
-        self.awaiting_interrupt_ack = False
+        self.reply_complete = False
+        self.overlapping_input = ''
         self.muted = False
         self.readout = ''
         self.readout_finished = False
@@ -300,19 +301,23 @@ class LiveVoice(QObject):
             content = packet.get('serverContent', {})
             interrupted = bool(content.get('interrupted'))
             new_speech = bool(content.get('inputTranscription', {}).get('text', '').strip())
-            acknowledged = interrupted and self.awaiting_interrupt_ack
-            cutoff = interrupted or (new_speech and self.state == 'speaking')
-            if cutoff and not acknowledged:
+            # Input transcripts may arrive after the first reply audio chunk.
+            # Only an explicit interruption cancels queued playback.
+            cutoff = interrupted
+            previous_overlap = self.overlapping_input
+            if new_speech and self.state == 'speaking' and not interrupted:
+                fragment = content['inputTranscription']['text']
+                self.overlapping_input = (previous_overlap + fragment)[:16000]
+            if interrupted:
                 self.transcript = ['', '']
                 self.ignore_reply = True
                 self.interrupt()
                 if not self.active or self.socket is not socket:
                     return
-            if interrupted:
-                self.awaiting_interrupt_ack = False
-            elif cutoff:
-                self.awaiting_interrupt_ack = True
-            if new_speech:
+                if previous_overlap:
+                    self.transcript[0] = previous_overlap
+                self.overlapping_input = ''
+            if new_speech or (interrupted and previous_overlap):
                 self.ignore_reply = False
             for index, field in enumerate(('inputTranscription', 'outputTranscription')):
                 if index == 0 or (not self.ignore_reply and not cutoff):
@@ -329,8 +334,9 @@ class LiveVoice(QObject):
                         self.queue_audio(base64.b64decode(data['data'], validate=True))
                         if not self.active or self.socket is not socket:
                             return
-            if content.get('turnComplete') and not (cutoff and (new_speech or acknowledged)):
-                self.awaiting_interrupt_ack = False
+            if content.get('turnComplete') and not (cutoff and (new_speech or previous_overlap)):
+                self.overlapping_input = ''
+                self.reply_complete = True
                 completed = self.transcript
                 self.transcript = ['', '']
                 self.ignore_reply = False
@@ -348,6 +354,7 @@ class LiveVoice(QObject):
         if self.output is None:
             return
         self.speaker_tail.stop()
+        self.reply_complete = False
         if self.readout:
             self.connection_timer.start(12000)
         self.pending.extend(playback_pcm(raw, self.output_format.sampleRate(),
@@ -380,7 +387,7 @@ class LiveVoice(QObject):
         elif self.readout:
             if self.readout_finished and self.player.state() == QAudio.State.IdleState:
                 self.stop('Gemini finished reading aloud.')
-        elif (self.state == 'speaking' and self.player.state() == QAudio.State.IdleState
+        elif (self.reply_complete and self.state == 'speaking' and self.player.state() == QAudio.State.IdleState
               and not self.speaker_tail.isActive()):
             self.output_level.emit(0)
             # Windows can finish playback before the speaker echo has reached the mic.
@@ -394,6 +401,7 @@ class LiveVoice(QObject):
             return
         self.transcript = ['', '']
         self.ignore_reply = True
+        self.overlapping_input = ''
         self.speaker_tail.stop()
         self.pending.clear()
         self.output_level.emit(0)
@@ -428,7 +436,8 @@ class LiveVoice(QObject):
         self.echo_filter.clear()
         self.transcript = ['', '']
         self.ignore_reply = False
-        self.awaiting_interrupt_ack = False
+        self.reply_complete = False
+        self.overlapping_input = ''
         self.readout = ''
         self.readout_finished = False
         if socket is not None:

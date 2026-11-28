@@ -90,6 +90,9 @@ def test_microphone_waits_after_the_speaker_finishes():
     live.set_state('speaking')
     live.flush_audio()
     assert live.state == 'speaking'
+    assert not live.speaker_tail.isActive()
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
     assert live.speaker_tail.isActive()
     live.speaker_tail.stop()
     live.speaker_tail.timeout.emit()

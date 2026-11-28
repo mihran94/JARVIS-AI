@@ -40,7 +40,7 @@ def test_user_speech_clears_buffered_reply_and_next_reply_is_not_discarded(monke
     })()
     live.pending.extend(b'old reply')
     live.set_state('speaking')
-    live.receive(json.dumps({'serverContent': {'inputTranscription': {'text': 'ஜார்விஸ், கேளு'}}}))
+    live.receive(json.dumps({'serverContent': {'interrupted': True, 'inputTranscription': {'text': 'ஜார்விஸ், கேளு'}}}))
     assert events == ['reset']
     assert not live.pending
     assert live.state == 'listening'
@@ -66,6 +66,35 @@ def test_playback_copy_is_suppressed_but_new_speech_passes_through():
     assert np.array_equal(echo.filter(mixed, 2000), mixed)
 
 
+def test_delayed_input_transcript_preserves_reply_audio_and_text():
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.transcript = ['open Calculator', 'old response']
+    live.set_state('speaking')
+    turns = []
+    live.turn_finished.connect(lambda question, reply: turns.append((question, reply)))
+    live.pending.extend(b'queued audio')
+    live.receive(json.dumps({'serverContent': {'inputTranscription': {'text': ' please'}}}))
+    assert live.state == 'speaking'
+    assert live.pending == b'queued audio'
+    live.receive(json.dumps({'serverContent': {'turnComplete': True}}))
+    assert turns == [('open Calculator please', 'old response')]
+
+
+def test_stopped_reply_cannot_dispatch_the_abandoned_command():
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.transcript = ['open Calculator', 'old response']
+    live.set_state('speaking')
+    turns = []
+    live.turn_finished.connect(lambda *turn: turns.append(turn))
+    live.interrupt()
+    live.receive('{"serverContent":{"outputTranscription":{"text":"late text"},"turnComplete":true}}')
+    assert turns == []
+
+
 def test_replacement_command_survives_late_interruption_marker():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
@@ -82,16 +111,3 @@ def test_replacement_command_survives_late_interruption_marker():
     ):
         live.receive(json.dumps({'serverContent': packet}))
     assert turns == [('Notepad திற', 'சரி')]
-
-
-def test_stopped_reply_cannot_dispatch_the_abandoned_command():
-    app = QApplication.instance() or QApplication([])
-    live = LiveVoice()
-    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
-    live.transcript = ['open Calculator', 'old response']
-    live.set_state('speaking')
-    turns = []
-    live.turn_finished.connect(lambda *turn: turns.append(turn))
-    live.interrupt()
-    live.receive('{"serverContent":{"outputTranscription":{"text":"late text"},"turnComplete":true}}')
-    assert turns == []
