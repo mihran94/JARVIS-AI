@@ -21,4 +21,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      # Keep Qt's native stderr visible if its event loop aborts: fd capture
+      # otherwise loses the diagnostic that precedes Python's fatal stack.
+      - run: python -m pytest -q --capture=tee-sys
