@@ -95,6 +95,7 @@ class LiveVoice(QObject):
     reply_changed = Signal(str)
     audio_level = Signal(int)
     output_level = Signal(int)
+    diagnostics = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -115,6 +116,9 @@ class LiveVoice(QObject):
         self.muted = False
         self.readout = ''
         self.readout_finished = False
+        self.input_audio_bytes = 0
+        self.received_audio_bytes = 0
+        self.written_audio_bytes = 0
         self.frame_provider = None
         self.look_request = None
         self.look_timer = QTimer(self, singleShot=True, interval=200)
@@ -143,6 +147,16 @@ class LiveVoice(QObject):
             self.muted = muted
             if self.player is not None:
                 self.player.setVolume(0.0 if muted else 1.0)
+
+    def report_audio(self, event):
+        # Counts only: never retain microphone samples, transcripts or keys.
+        self.diagnostics.emit({
+            'event': event, 'state': self.state, 'muted': self.muted,
+            'input_bytes': self.input_audio_bytes,
+            'received_bytes': self.received_audio_bytes,
+            'written_bytes': self.written_audio_bytes,
+            'pending_bytes': len(self.pending), 'speaker_open': self.output is not None,
+        })
 
     def start(self, key, guidance, *, tamil_tanglish=False, preferred_name='', readout='',
               microphone=None, output_device=None):
@@ -279,6 +293,7 @@ class LiveVoice(QObject):
             self.stop('Live Voice connection is too slow to keep up with microphone audio.')
             return
         rate = self.input_format.sampleRate()
+        self.input_audio_bytes += samples.nbytes
         self.send({'realtimeInput': {'audio': {
             'mimeType': f'audio/pcm;rate={rate}',
             'data': base64.b64encode(samples.tobytes()).decode('ascii'),
@@ -326,6 +341,7 @@ class LiveVoice(QObject):
                 fragment = content['inputTranscription']['text']
                 self.overlapping_input = (previous_overlap + fragment)[:16000]
             if interrupted:
+                self.report_audio('interrupted')
                 self.transcript = ['', '']
                 self.ignore_reply = True
                 self.interrupt()
@@ -338,9 +354,12 @@ class LiveVoice(QObject):
                 self.ignore_reply = False
             for index, field in enumerate(('inputTranscription', 'outputTranscription')):
                 if index == 0 or (not self.ignore_reply and not cutoff):
+                    first_input = index == 0 and not self.transcript[0]
                     fragment = content.get(field, {}).get('text', '')
                     self.transcript[index] = (self.transcript[index] + fragment)[:16000]
                     if index == 0 and fragment:
+                        if first_input:
+                            self.report_audio('input_heard')
                         self.heard_changed.emit(self.transcript[0].strip())
                         if not self.active or self.socket is not socket:
                             return
@@ -352,7 +371,9 @@ class LiveVoice(QObject):
                 for part in content.get('modelTurn', {}).get('parts', []):
                     data = part.get('inlineData', {})
                     if data.get('mimeType', '').startswith('audio/pcm'):
-                        self.queue_audio(base64.b64decode(data['data'], validate=True))
+                        raw_audio = base64.b64decode(data['data'], validate=True)
+                        self.received_audio_bytes += len(raw_audio)
+                        self.queue_audio(raw_audio)
                         if not self.active or self.socket is not socket:
                             return
             if content.get('generationComplete') and not self.ignore_reply and not cutoff:
@@ -361,9 +382,11 @@ class LiveVoice(QObject):
                 # Speaking state without dispatching an unfinished command.
                 self.reply_complete = True
                 self.flush_audio()
+                self.report_audio('generation_complete')
             if content.get('turnComplete') and not (cutoff and (new_speech or previous_overlap)):
                 self.overlapping_input = ''
                 self.reply_complete = True
+                self.report_audio('turn_complete')
                 completed = self.transcript
                 self.transcript = ['', '']
                 self.ignore_reply = False
@@ -418,6 +441,7 @@ class LiveVoice(QObject):
                 if written < 0:
                     self.stop('Live Voice could not write to the speaker.')
                 else:
+                    self.written_audio_bytes += written
                     played = microphone_pcm(chunk[:written], self.output_format.channelCount(),
                                             self.output_format.sampleFormat())
                     if len(played):
@@ -481,6 +505,7 @@ class LiveVoice(QObject):
         self.look_request = None
         if not self.active:
             return
+        self.report_audio('stopped')
         self.connection_timer.stop()
         self.play_timer.stop()
         self.video_timer.stop()

@@ -1627,6 +1627,7 @@ class Window(QMainWindow):
             self.live_voice.reply_changed.connect(self.prime_chat.assistant.show_live_reply)
             self.live_voice.audio_level.connect(self.voice_panel.audio_level.emit)
             self.live_voice.output_level.connect(self.prime_chat.assistant.set_output_level)
+            self.live_voice.diagnostics.connect(lambda counts: self.store.set('voice:last_live_audio', counts))
         return self.live_voice
 
     def on_live_heard(self, text):
