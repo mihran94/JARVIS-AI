@@ -93,3 +93,23 @@ def test_tamil_headlines_are_attributed_and_bounded_without_inventing_a_summary(
     assert text.count('Publisher: வவுனியா செய்தித் தலைப்பு') == 3
     assert len(text) < 600
     assert not tamil_headline_text([Headline('forex', 'source', 'English headline', '')])
+
+
+def test_weekend_forex_keeps_friday_reports_but_rejects_old_weekday_news():
+    friday = 'Fri, 27 Nov 2026 18:00:00 GMT'
+    row = Headline('forex', 'source', 'Gold and USD', 'https://example.com', friday)
+    assert fresh(row, datetime(2026, 11, 29, 22, tzinfo=timezone.utc))
+    assert not fresh(row, datetime(2026, 11, 30, 22, tzinfo=timezone.utc))
+
+
+def test_failed_primary_forex_uses_alternate_feed():
+    now = datetime(2026, 11, 29, 22, tzinfo=timezone.utc)
+    visited = []
+    def respond(request):
+        visited.append(request.url.host)
+        if request.url.host == 'www.fxstreet.com':
+            return httpx.Response(503)
+        return httpx.Response(200, text='<rss><channel><item><title>Gold and USD react</title><pubDate>Fri, 27 Nov 2026 18:00:00 GMT</pubDate><link>https://investinglive.com/story/</link></item></channel></rss>')
+    rows, missing = fetch_updates('forex', lambda: None, httpx.MockTransport(respond), now=now)
+    assert visited == ['www.fxstreet.com', 'investinglive.com']
+    assert not missing and rows[0].publisher == 'investingLive'
