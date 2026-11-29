@@ -21,23 +21,6 @@ def test_live_voice_requests_audio_and_transcripts_without_action_tools():
     assert 'Tanglish' in config['systemInstruction']['parts'][0]['text']
 
 
-def test_explicit_web_search_adds_only_google_search_and_returns_safe_sources():
-    app = QApplication.instance() or QApplication([])
-    config = setup_message('Friendly Tamil.', web_search=True)['setup']
-    assert config['tools'] == [{'googleSearch': {}}]
-    assert 'Vavuniya' in config['systemInstruction']['parts'][0]['text']
-    live = LiveVoice()
-    live.set_state('listening')
-    sources = []
-    live.web_sources.connect(sources.append)
-    live.receive(json.dumps({'serverContent': {'groundingMetadata': {'groundingChunks': [
-        {'web': {'title': 'Publisher', 'uri': 'https://example.com/news'}},
-        {'web': {'uri': 'javascript:alert(1)'}}, {'web': None}, {'web': {'uri': 42}},
-    ]}}}))
-    assert sources == [[{'title': 'Publisher', 'url': 'https://example.com/news'}]]
-    assert live.state == 'listening'
-
-
 def test_server_session_expiry_requests_reconnect_without_replaying_a_command():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()

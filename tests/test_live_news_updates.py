@@ -55,6 +55,10 @@ def test_spoken_news_query_preserves_tamil_combining_letters_and_avoids_ui_comma
     assert news_query_argument('open news panel') is None
     assert news_query_argument('ஒரு quick break எடுக்கலாமா?') is None
     assert news_query_argument('update pannu add Vavuniya news search') is None
+    assert news_query_argument('news வேண்டாம்') is None
+    assert news_query_argument('stop news updates') is None
+    assert news_query_argument('“Vavuniya news sollu”') is None
+    assert news_query_argument('Sri Lanka no-confidence vote news') == 'Sri Lanka no-confidence vote'
 
 
 def test_topic_search_sends_only_the_public_query_and_keeps_attribution():

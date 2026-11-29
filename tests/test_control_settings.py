@@ -111,6 +111,7 @@ def test_news_uses_the_existing_gemini_session_and_not_weather(window, monkeypat
                                                             transcript=['', ''], send=sent.append))
     assert window.read_news_briefing('Verified headline')
     assert 'Verified headline' in sent[0]['clientContent']['turns'][0]['parts'][0]['text']
+    assert sent[0]['clientContent']['turns'][0]['parts'][0]['text'].startswith('CURRENT_NEWS')
     window.policy.stop()
     assert not window.read_news_briefing('Must not speak')
     assert len(sent) == 1

@@ -1,9 +1,11 @@
 # Voice recovery and current news
 
-Gemini Live remains the online conversation voice. Its setup can opt in to
-Google Search for current public facts, including local Sri Lankan news.
-Returned web sources appear in Terminal. Search is a read-only tool; no PC
-action tools are granted to the model. Provider quota and network failures are
+Gemini Live remains the online conversation voice. The app retrieves current
+public-news sources and supplies the verified bulletin to the voice session.
+The model briefly acknowledges a new news request, then the app fetches it
+after the turn has finished playing. Sources appear in Terminal and the short
+Tamil bulletin stays in Chat. No action tools are granted to the model.
+Provider quota and network failures are
 reported separately. A quota close pauses automatic attempts for 15 minutes;
 ordinary connection failures retry with a backoff capped at one minute.
 

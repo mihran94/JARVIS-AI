@@ -7,6 +7,10 @@ def news_query_argument(text):
     if self_update_argument(text) is not None:
         return None
     text = ' '.join(text.split())[:300]
+    if (text.startswith(('"', '“', '‘')) or re.search(
+            r"(?i)^(?:don't|do not|no|stop|disable|pause)\s+(?:(?:give|show|tell|search)\s+)?news\b|"
+            r'\bnews\s+(?:off|stop|disable|pause)\b|வேண்டாம்|நிறுத்து', text)):
+        return None
     if not re.search(r'\bnews\b|நியூஸ்|செய்தி', text, re.I):
         return None
     if re.search(r'\b(panel|settings|button|menu|open|close)\b|திற|மூடு', text, re.I):
