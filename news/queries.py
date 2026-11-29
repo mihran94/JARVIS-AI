@@ -1,8 +1,11 @@
 """Extract an explicit public-news query without sending conversation history."""
 import re
+from core.conversation import self_update_argument
 
 
 def news_query_argument(text):
+    if self_update_argument(text) is not None:
+        return None
     text = ' '.join(text.split())[:300]
     if not re.search(r'\bnews\b|நியூஸ்|செய்தி', text, re.I):
         return None
