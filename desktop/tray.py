@@ -47,7 +47,8 @@ class BackgroundControls(QObject):
         """Hiding the window is allowed only when a visible tray can restore it."""
         if self.tray is not None and self.tray.isVisible():
             self.window.hide()
-            if self.window.store.get('voice:wake_only_hidden', False):
+            store = getattr(self.window, 'store', None)
+            if store is not None and store.get('voice:wake_only_hidden', False):
                 self.window.enter_wake_standby()
 
     def restore(self):

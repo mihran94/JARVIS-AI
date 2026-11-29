@@ -1300,6 +1300,7 @@ class Window(QMainWindow):
         if not self.wake_standby:
             return
         self.wake_standby = self.overlay_voice_session = False
+        self.overlay_needs_greeting = False
         self.hidden_wake_timer.stop()
         self.voice_panel.stop_continuous()
         self.voice_panel.cancel_listening()
@@ -1335,7 +1336,7 @@ class Window(QMainWindow):
     def finish_wake_overlay(self):
         if self.overlay_voice_session:
             voice = self.live_voice
-            if voice is not None and voice.state in ('connecting', 'speaking'):
+            if voice is not None and voice.state in ('connecting', 'thinking', 'speaking'):
                 self.wake_overlay_timer.start(1500)
                 return
             self.wake_overlay.hide()
@@ -8007,7 +8008,7 @@ class Window(QMainWindow):
         return message
 
     def summon_from_hotkey(self):
-        """Bring JARVIS to the front. The microphone is not opened."""
+        """Restore the window and its already-consented foreground voice mode."""
         omega = getattr(self, 'omega', None)
         if omega is not None and omega.mode == 'Island':
             omega.switch('Omega', persist=False)
