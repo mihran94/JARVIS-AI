@@ -125,7 +125,7 @@ def regional_headlines(query, check, *, now, transport=None):
 
 
 def read_articles(headlines, check, transport=None):
-    """Read up to two direct publisher pages. Aggregator links remain feed-only."""
+    """Read the first usable publisher page, trying at most two candidates."""
     articles = []
     attempted = set()
     for row in headlines:
@@ -144,6 +144,7 @@ def read_articles(headlines, check, transport=None):
             excerpt = parser.text()
             if excerpt:
                 articles.append((replace(row, url=url), excerpt))
+                break
         except (httpx.HTTPError, ValueError, LookupError):
             continue
     check()
