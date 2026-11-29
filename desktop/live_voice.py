@@ -311,8 +311,9 @@ class LiveVoice(QObject):
                 return
             self.play_timer.start()
             self.set_state('speaking')
-            self.send({'realtimeInput': {'text': self.readout}})
-            self.connection_timer.start(12000)
+            self.send({'clientContent': {'turns': [{'role': 'user', 'parts': [
+                {'text': self.readout}]}], 'turnComplete': True}})
+            self.connection_timer.start(45000)
             return
         self.input = self.capture.start()
         if self.capture is None:
@@ -436,6 +437,8 @@ class LiveVoice(QObject):
                     data = part.get('inlineData', {})
                     if data.get('mimeType', '').startswith('audio/pcm'):
                         raw_audio = base64.b64decode(data['data'], validate=True)
+                        if self.readout:
+                            self.connection_timer.stop()
                         self.received_audio_bytes += len(raw_audio)
                         self.queue_audio(raw_audio)
                         if not self.active or self.socket is not socket:
