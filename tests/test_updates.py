@@ -157,8 +157,9 @@ def test_desktop_update_approval(install,tmp_path,monkeypatch,approved):
     finally:
         window.close()
         window.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        app.processEvents()
+        # Delete this test's owner only. Draining every DeferredDelete in a
+        # large suite reenters unrelated objects whose mocks have torn down.
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
 
 
 def test_launcher_uses_retained_environment(install,tmp_path,monkeypatch):

@@ -872,5 +872,4 @@ def test_mission_approval_is_visible_and_clickable_in_the_current_chat(tmp_path,
     finally:
         window.close()
         window.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        app.processEvents()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)

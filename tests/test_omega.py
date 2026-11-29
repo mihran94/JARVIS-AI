@@ -28,8 +28,7 @@ def test_hidden_floating_assistant_is_destroyed_with_main_window(tmp_path):
     assert floating.parentWidget() is window
     window.close()
     window.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
     assert not shiboken6.isValid(floating)
 
 
