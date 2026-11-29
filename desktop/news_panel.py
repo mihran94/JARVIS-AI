@@ -26,7 +26,7 @@ class NewsPanel(QWidget):
         self.speech = QCheckBox('Read Tamil briefing aloud')
         self.schedule.setChecked(window.store.get('news:automatic', False) is True)
         self.speech.setChecked(window.store.get('news:speech', False) is True)
-        self.schedule.setToolTip('Check every interval; notify only for new important headlines. Offline data is never called live.')
+        self.schedule.setToolTip('Speak the current time and weather every interval, with new important headlines.')
         layout.addRow(self.schedule)
         layout.addRow(self.speech)
         self.fetch_button = QPushButton('Fetch news now')
