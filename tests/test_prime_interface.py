@@ -600,6 +600,44 @@ def test_hidden_wake_standby_obeys_microphone_and_stop(tmp_path, monkeypatch, bl
         window.close()
 
 
+def test_explicit_background_news_readout_returns_to_local_wake(tmp_path, monkeypatch):
+    app, window = make_window(tmp_path)
+    started, listened = [], []
+    try:
+        window.voice_panel.allow.setChecked(True)
+        window.store.set('voice:gemini_readout', True)
+        window.news_panel.speech.setChecked(True)
+        voice = window.voice_session()
+        def start(key, guide, **options):
+            started.append(options)
+            voice.set_state('speaking')
+        monkeypatch.setattr(voice, 'start', start)
+        monkeypatch.setattr(window, 'gemini_key', lambda: 'fake')
+        monkeypatch.setattr(window.voice_panel, 'listen', listened.append)
+        window.hide()
+        window.enter_wake_standby()
+        window.hidden_wake_timer.stop()
+        assert not window.read_with_gemini('unsolicited message')
+        assert window.read_with_gemini('Fetched news briefing', scheduled_news=True)
+        assert started[0]['readout'] == 'Fetched news briefing'
+        assert 'microphone' not in started[0]
+        assert window.background_news_readout and not window.isVisible()
+        window.finish_wake_overlay()
+        assert window.wake_overlay.isVisible()
+        voice.set_state('idle')
+        window.hidden_wake_timer.stop()
+        window.wake_overlay_timer.stop()
+        window.finish_wake_overlay()
+        assert not window.background_news_readout and not window.wake_overlay.isVisible()
+        window.arm_hidden_wake()
+        assert listened == ['wake_only']
+    finally:
+        window.hidden_wake_timer.stop()
+        if window.wake_overlay is not None:
+            window.wake_overlay_timer.stop()
+        window.close()
+
+
 def test_hud_links_voice_feedback_and_keyboard_emergency_stop(tmp_path):
     app, window = make_window(tmp_path)
     try:

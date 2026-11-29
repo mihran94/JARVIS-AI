@@ -126,6 +126,9 @@ class LiveVoice(QObject):
         self.interruptions = 0
         self.audio_events = []
         self.frame_provider = None
+        self.retry_pending = False
+        self.retry_after_ms = 0
+        self.retry_not_before = 0.0
         self.look_request = None
         self.look_timer = QTimer(self, singleShot=True, interval=200)
         self.look_timer.timeout.connect(self.finish_look)
@@ -177,6 +180,9 @@ class LiveVoice(QObject):
               microphone=None, output_device=None):
         if self.active:
             return
+        self.retry_pending = False
+        self.retry_after_ms = 0
+        self.retry_not_before = 0.0
         mic = microphone if microphone is not None else QMediaDevices.defaultAudioInput()
         speaker = output_device if output_device is not None else QMediaDevices.defaultAudioOutput()
         input_format = mic.preferredFormat()
@@ -261,15 +267,24 @@ class LiveVoice(QObject):
     def connection_lost(self, *_):
         if self.sender() is self.socket:
             reconnect = not self.readout
-            self.stop('Gemini Live disconnected. Check Gemini access or start Live Voice again.')
+            reason = self.socket.closeReason().casefold()
+            quota = any(word in reason for word in ('quota', 'resource_exhausted', 'billing'))
+            self.retry_after_ms = 900000 if quota else 0
+            self.retry_not_before = monotonic() + self.retry_after_ms / 1000
+            self.retry_pending = reconnect
+            self.stop('Gemini voice quota is unavailable. Automatic retry in 15 minutes.' if quota else
+                      'Gemini Live disconnected. Check Gemini access or start Live Voice again.')
             if reconnect:
                 self.reconnect_requested.emit()
+            self.retry_pending = False
 
     def connection_timed_out(self):
         reconnect = not self.readout and self.state == 'connecting'
+        self.retry_pending = reconnect
         self.stop('Gemini Live did not connect. Check your provider and network.')
         if reconnect:
             self.reconnect_requested.emit()
+        self.retry_pending = False
 
     def audio_state_changed(self, state):
         if (self.sender() is self.player and state == QAudio.State.IdleState
@@ -362,7 +377,12 @@ class LiveVoice(QObject):
                 self.open_audio()
                 return
             if 'goAway' in packet:
+                reconnect = not self.readout
+                self.retry_pending = reconnect
                 self.stop('Gemini Live ended this session. Start Live Voice to continue.')
+                if reconnect:
+                    self.reconnect_requested.emit()
+                self.retry_pending = False
                 return
             content = packet.get('serverContent', {})
             interrupted = bool(content.get('interrupted'))

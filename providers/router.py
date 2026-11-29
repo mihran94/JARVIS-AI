@@ -74,7 +74,8 @@ class ProviderRouter:
         if spec.local:
             # A local provider never receives a key, even when one is supplied.
             return ollama.stream_local(model, messages, check, emit,
-                                       transport=transport, metrics=metrics, planning=planning)
+                                       endpoint=spec.endpoint, transport=transport,
+                                       metrics=metrics, planning=planning)
         return chat.stream_chat(spec.name, model, key, messages, check, emit,
                                 transport=transport, metrics=metrics)
 

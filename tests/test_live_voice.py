@@ -21,6 +21,41 @@ def test_live_voice_requests_audio_and_transcripts_without_action_tools():
     assert 'Tanglish' in config['systemInstruction']['parts'][0]['text']
 
 
+def test_server_session_expiry_requests_reconnect_without_replaying_a_command():
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.set_state('listening')
+    reconnects = []
+    turns = []
+    live.reconnect_requested.connect(lambda: reconnects.append(live.retry_pending))
+    live.turn_finished.connect(lambda *args: turns.append(args))
+    live.receive('{"goAway":{"timeLeft":"0s"}}')
+    assert reconnects == [True] and not live.retry_pending
+    assert live.state == 'idle' and turns == []
+
+
+def test_quota_close_has_a_long_retry_delay_and_a_specific_status():
+    from PySide6.QtCore import QObject, Signal, QCoreApplication, QEvent
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    class Socket(QObject):
+        disconnected = Signal()
+        def closeReason(self):
+            return 'You exceeded your current quota; check billing.'
+        def abort(self):
+            pass
+    socket = live.socket = Socket(live)
+    socket.disconnected.connect(live.connection_lost)
+    live.set_state('listening')
+    statuses = []
+    live.status.connect(statuses.append)
+    socket.disconnected.emit()
+    assert live.retry_after_ms == 900000
+    assert 'quota' in statuses[-1].lower()
+    assert live.state == 'idle'
+    QCoreApplication.sendPostedEvents(socket, QEvent.Type.DeferredDelete)
+
+
 def test_mixed_live_mode_hints_both_languages_and_allows_a_pause_between_them():
     automatic = setup_message('Friendly voice.')['setup']
     mixed = setup_message('Friendly voice.', tamil_tanglish=True)['setup']

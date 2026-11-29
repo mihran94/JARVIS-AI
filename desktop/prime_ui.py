@@ -1036,7 +1036,8 @@ class PrimeChat(QWidget):
             processes = str(len(psutil.pids()))
         except (OSError, psutil.Error):
             uptime = processes = 'Unavailable'
-        engine = 'Gemini Live' if window.live_voice is not None else window.provider.currentText()
+        engine = ('Gemini Live' if window.live_voice is not None and window.live_voice.active
+                  else window.conversation_provider())
         network = (data or {}).get('network_status', 'Not measured')
         self.status_detail.setText(f'UPTIME   {uptime}\nPROCESSES   {processes}\n'
                                    f'NETWORK   {network}\nPLATFORM   {platform.system()}\nENGINE   {engine}')
@@ -1532,7 +1533,7 @@ class PrimeShell(QWidget):
         self.clock_label.setText(now.strftime('%H:%M:%S'))
         self.date_label.setText(now.strftime('%A, %d %b %Y'))
         live = getattr(self.window_ref, 'live_voice', None)
-        engine = 'GEMINI LIVE' if live is not None and live.active else self.window_ref.chat_provider.currentText().upper()
+        engine = 'GEMINI LIVE' if live is not None and live.active else self.window_ref.conversation_provider().upper()
         mic = self.window_ref.mic_status_label()
         control = 'CONTROL ACTIVE' if self.window_ref.desktop_control_active else 'M-CORE'
         self.footer_status.setText(f'● ENGINE · {engine}     ● MIC · {mic}     ● {control}')

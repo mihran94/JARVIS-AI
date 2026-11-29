@@ -13,6 +13,31 @@ def test_target_repr_does_not_disclose_key():
     assert 'OpenAI' in repr(PRIMARY)
 
 
+def test_explicit_local_backup_needs_no_key_and_is_never_called_after_output():
+    local = StreamTarget('Ollama', 'local-model', '')
+    calls = []
+    def stream(provider, model, key, messages, check, emit):
+        calls.append(provider)
+        if provider == PRIMARY.name:
+            raise ConnectionError('offline')
+        assert provider == 'Ollama' and key == ''
+        emit('local answer')
+        return 'local answer'
+    provider, answer = stream_with_fallback(PRIMARY, local, MESSAGES, lambda: None, lambda _: None,
+                                           stream, consent_to_backup=True)
+    assert (provider, answer) == ('Ollama', 'local answer')
+    assert calls == ['OpenAI', 'Ollama']
+    calls.clear()
+    def partial(provider, model, key, messages, check, emit):
+        calls.append(provider)
+        emit('partial')
+        raise ConnectionError('offline')
+    with pytest.raises(FallbackBlocked):
+        stream_with_fallback(PRIMARY, local, MESSAGES, lambda: None, lambda _: None,
+                             partial, consent_to_backup=True)
+    assert calls == ['OpenAI']
+
+
 def test_cancelled_before_primary_does_not_call_adapter():
     calls = []
     def check():

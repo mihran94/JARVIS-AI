@@ -297,6 +297,7 @@ class VoicePanel(QWidget):
         self.pending_speech = ''
         self.pending_local_only = False
         self.pending_sample = None
+        self.pending_language = None
         self.cloud_config = None
         self.spoken_text = ''
         self.echo_guard = EchoGuard()
@@ -445,7 +446,7 @@ class VoicePanel(QWidget):
             self.language.setCurrentIndex(index)
         return True
 
-    def listen(self, mode='once'):
+    def listen(self, mode='once', *, timeout=5.0, language=None):
         """Start one recognition request on a worker thread."""
         if self.microphone_muted or self.audio_test_active or self.live_voice_active:
             return
@@ -465,7 +466,7 @@ class VoicePanel(QWidget):
             self.continuous_mode = mode
         self.discard_recognition = False
         self.worker = VoiceWorker(self.consent, self._recognizer_factory, mode=mode,
-                                  language=self.language_code)
+                                  language=language or self.language_code, timeout=max(.1, min(timeout, 30.0)))
         self.worker.replies_muted = self.muted
         self.worker.audio_level.connect(self.forward_audio_level)
         self.worker.transcript.connect(self.on_transcript)
@@ -533,11 +534,12 @@ class VoicePanel(QWidget):
         pending, self.pending_speech = self.pending_speech, ''
         local_only, self.pending_local_only = self.pending_local_only, False
         sample, self.pending_sample = self.pending_sample, None
+        language, self.pending_language = self.pending_language, None
         if pending:
             if sample:
                 self.speak_response(pending, sample_language=sample)
             elif local_only:
-                self.speak_response(pending, local_only=True)
+                self.speak_response(pending, local_only=True, language=language)
             else:
                 self.speak_response(pending)
         self.refresh()
@@ -594,7 +596,7 @@ class VoicePanel(QWidget):
         """Start optional text-to-speech without blocking Emergency Stop."""
         self.speak_response(self.speak_text.text())
 
-    def speak_response(self, text, *, sample_language=None, local_only=False, queue_local=False):
+    def speak_response(self, text, *, sample_language=None, local_only=False, queue_local=False, language=None):
         """Speak on a dedicated worker so Qt remains responsive."""
         if self.audio_test_active or self.live_voice_active:
             return
@@ -617,6 +619,7 @@ class VoicePanel(QWidget):
             self.pending_local_only = local_only
             self.pending_speech = text
             self.pending_sample = sample_language
+            self.pending_language = language
             self.cancel_listening()
             return
         cloud = None
@@ -632,7 +635,7 @@ class VoicePanel(QWidget):
         if sample_language and not cloud:
             self.status('Allow Azure Speech in API Provider Manager before testing cloud voices.')
             return
-        spoken_language = 'ta' if self.language_code == 'ta_en' else self.language_code
+        spoken_language = language or ('ta' if self.language_code == 'ta_en' else self.language_code)
         self.speaker_worker = VoiceSpeakerWorker(self._speaker_factory, text, spoken_language,
                                                  cloud=cloud, sample_language=sample_language)
         self.speaker_worker.failed.connect(self.status)

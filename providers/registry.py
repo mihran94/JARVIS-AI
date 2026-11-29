@@ -12,6 +12,7 @@ may be used in offline mode. It never carries an API key.
 from dataclasses import dataclass
 
 from providers.chat import PROVIDERS as _CLOUD_PROVIDERS
+from providers.ollama import DEFAULT_ENDPOINT as _OLLAMA_ENDPOINT
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ _CLAUDE = ProviderSpec(
 
 _OLLAMA = ProviderSpec(
     name='Ollama',
-    endpoint='http://127.0.0.1:11434/v1/chat/completions',
+    endpoint=_OLLAMA_ENDPOINT,
     default_model='qwen3:8b',
     auth='none',
     local=True,

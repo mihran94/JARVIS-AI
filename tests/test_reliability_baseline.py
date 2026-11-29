@@ -286,3 +286,63 @@ def test_browser_merge_preserves_saved_gemini_mode_and_reconnect_consent(app, tm
         window.close()
         window.deleteLater()
         app.processEvents()
+
+
+def test_voice_retries_after_long_outage_and_routes_only_local_until_reconnected(app, tmp_path, monkeypatch):
+    from desktop.app import Window
+    window = Window(tmp_path)
+    calls = []
+    monkeypatch.setattr(window, 'start_worker', lambda *args, **kwargs: calls.append((args, kwargs)))
+    monkeypatch.setattr(window, 'start_offline_voice', lambda: None)
+    try:
+        window.store.set('voice:auto_gemini', True)
+        window.store.set('voice:offline_fallback', True)
+        window.voice_panel.allow.setChecked(True)
+        window.chat_provider.setCurrentText('Gemini')
+        window.store.set('chat_provider', 'Gemini')
+        for _ in range(9):
+            window.schedule_live_reconnect()
+            assert window.live_reconnect_timer.isActive()
+            assert window.live_reconnect_timer.interval() <= 60000
+            window.live_reconnect_timer.stop()
+        assert window.live_reconnect_attempts == 9
+        assert window.live_network_unavailable
+        window.send_chat_reply('ஒரு சின்ன இடைவேளை எடுக்கலாமா?')
+        assert calls[-1][0][0] == 'Ollama'
+        assert calls[-1][0][2] == ''
+        assert window.chat_provider.currentText() == 'Gemini'
+        assert window.store.get('chat_provider') == 'Gemini'
+        window.on_live_voice_state('listening')
+        assert not window.live_network_unavailable and window.live_reconnect_attempts == 0
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
+def test_offline_voice_uses_local_tamil_capture_and_stops_on_cloud_recovery(app, tmp_path, monkeypatch):
+    from desktop.app import Window
+    window = Window(tmp_path)
+    heard = []
+    monkeypatch.setattr('voice.local_stt.ready', lambda: True)
+    monkeypatch.setattr(window.voice_panel, 'listen', lambda *args, **kwargs: heard.append((args, kwargs)))
+    try:
+        window.chat_provider.setCurrentText('Gemini')
+        window.voice_panel.allow.setChecked(True)
+        window.store.set('voice:offline_fallback', True)
+        window.live_network_unavailable = True
+        window.start_offline_voice()
+        window.voice_rearm_timer.stop()
+        window.rearm_local_voice()
+        assert heard == [(('once',), {'timeout': 25.0, 'language': 'ta_en'})]
+        assert window.local_voice_allowed()
+        window.on_live_voice_state('listening')
+        assert not window.offline_voice_session and not window.hands_free_voice.isChecked()
+        window.set_microphone_muted(True)
+        window.start_offline_voice()
+        assert not window.offline_voice_session
+    finally:
+        window.voice_rearm_timer.stop()
+        window.close()
+        window.deleteLater()
+        app.processEvents()

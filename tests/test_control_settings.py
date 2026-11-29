@@ -107,13 +107,36 @@ def test_news_uses_the_existing_gemini_session_and_not_weather(window, monkeypat
     assert window.news_panel.speech.isChecked()
     assert window.route_interface_command('நியூஸ் சொல்லு')
     assert len(requests) == 2
-    monkeypatch.setattr(window, 'live_voice', SimpleNamespace(active=True, send=sent.append))
+    monkeypatch.setattr(window, 'live_voice', SimpleNamespace(active=True, state='listening',
+                                                            transcript=['', ''], send=sent.append))
     assert window.read_news_briefing('Verified headline')
-    assert 'Verified headline' in sent[0]['realtimeInput']['text']
+    assert 'Verified headline' in sent[0]['clientContent']['turns'][0]['parts'][0]['text']
+    assert sent[0]['clientContent']['turns'][0]['parts'][0]['text'].startswith('CURRENT_NEWS')
     window.policy.stop()
     assert not window.read_news_briefing('Must not speak')
     assert len(sent) == 1
     monkeypatch.setattr(window, 'live_voice', None)
+
+
+def test_local_news_search_fetches_inside_jarvis_instead_of_opening_a_browser(window, monkeypatch):
+    requests = []
+    monkeypatch.setattr(window, 'start_news_briefing', lambda *args, **kwargs: requests.append((args, kwargs)))
+    monkeypatch.setattr('desktop.app.QDesktopServices.openUrl', lambda _: pytest.fail('News should be fetched in JARVIS'))
+    assert window.route_interface_command('search web for Vavuniya news')
+    assert requests == [(('live',), {'detailed': False, 'query': 'vavuniya'})]
+
+
+def test_news_chat_stays_brief_and_retains_full_source_details_in_news_output(window):
+    window.worker_kind = 'news_briefing'
+    window.chat_ticket = window.policy.ticket()
+    window.chat_task = window.store.task('news_briefing', 'test')
+    sources = 'Publisher\nhttps://example.com/news\nPublished: Sun, 29 Nov 2026 09:00:00 GMT'
+    window.on_result('completed', 'தமிழ்ச் செய்தித் தலைப்பு.',
+                     {'news_checked': '2026-11-29T09:01:00+00:00', 'news_sources': sources})
+    saved = window.store.messages(window.session)[-1]['content']
+    assert 'தமிழ்ச் செய்தித் தலைப்பு.' in saved and 'Checked:' in saved
+    assert 'https://' not in saved and 'Terminal' in saved
+    assert sources in window.news_panel.output.toPlainText()
 
 
 def test_control_grant_is_session_only_and_does_not_approve_send_or_save(window):

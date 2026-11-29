@@ -76,7 +76,7 @@ def stream_with_fallback(primary: StreamTarget, backup: StreamTarget | None,
             raise FallbackBlocked('Partial response already displayed; retry manually') from exc
         if not consent_to_backup or backup is None or backup.name == primary.name:
             raise FallbackBlocked('Cross-provider fallback not authorized') from exc
-        if not backup.name or not backup.model or not backup.key:
+        if not backup.name or not backup.model or (not backup.key and backup.name != 'Ollama'):
             raise FallbackBlocked('Backup provider configuration is incomplete') from exc
         try:
             safe_check()
