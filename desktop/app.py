@@ -1705,7 +1705,8 @@ class Window(QMainWindow):
             self.set_desktop_control(False)
 
     def read_with_gemini(self, text):
-        if (not self.store.get('voice:gemini_readout', False) or self.policy.stopped
+        if ((self.wake_standby and not self.overlay_voice_session)
+                or not self.store.get('voice:gemini_readout', False) or self.policy.stopped
                 or self.voice_panel.muted or self.voice_panel.audio_test_active
                 or self.voice_panel.playback_busy or (self.live_voice and self.live_voice.active)):
             return False

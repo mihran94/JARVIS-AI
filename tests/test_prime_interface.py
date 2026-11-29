@@ -546,6 +546,9 @@ def test_hidden_wake_standby_stops_cloud_and_returns_after_hologram(tmp_path, mo
         window.arm_hidden_wake()
         assert heard == ['wake_only']
         assert voice.state == 'idle' and cloud == []
+        window.store.set('voice:gemini_readout', True)
+        monkeypatch.setattr(window, 'gemini_key', lambda: pytest.fail('Standby must not open cloud readout'))
+        assert not window.read_with_gemini('Background message')
         window.on_wake_detected('Hey Jarvis', '')
         assert cloud == [True]
         assert window.wake_overlay.isVisible() and not window.isVisible()
