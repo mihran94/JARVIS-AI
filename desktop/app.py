@@ -2417,7 +2417,8 @@ class Window(QMainWindow):
                           news_seen=self.store.get('news:seen', []) if automatic else None,
                           news_detailed=detailed, news_query=query, news_previous=previous,
                           briefing_location=(self.omega.location.text(), self.omega.latitude.value(),
-                                             self.omega.longitude.value()) if automatic else None)
+                                             self.omega.longitude.value(), self.store.get('omega:auto_location', False))
+                          if automatic else None)
 
     def open_network_diagnostics(self):
         if not self.policy.stopped:

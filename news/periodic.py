@@ -6,9 +6,13 @@ import httpx
 
 
 def time_weather_briefing(location, check, transport=None):
-    place, latitude, longitude = location
+    place, latitude, longitude = location[:3]
+    automatic = len(location) > 3 and location[3]
     text = 'இப்போது நேரம் ' + datetime.now().astimezone().strftime('%H:%M') + '.'
     try:
+        if automatic:
+            from news.location import current_location
+            place, latitude, longitude = current_location(check, transport)
         deadline = monotonic() + 8
         with httpx.Client(timeout=5, trust_env=False, transport=transport) as client:
             with client.stream('GET', 'https://api.open-meteo.com/v1/forecast', params={
