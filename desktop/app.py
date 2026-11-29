@@ -185,6 +185,7 @@ class ChatWorker(QThread):
         else:
             headlines, missing = fetch_headlines(self.news_region, self.check)
         metrics['news_checked'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        metrics['news_unavailable'] = missing
         if self.news_seen is not None:
             from news.live_updates import changed_headlines
             headlines, seen = changed_headlines(headlines, self.news_seen)
@@ -7910,7 +7911,14 @@ class Window(QMainWindow):
             if not data.get('news_silent'):
                 self.prime_chat.write_terminal('Tamil news', briefing)
                 if status == 'completed':
-                    self.store.message(self.session, 'assistant', briefing)
+                    chat_brief = text
+                    if data.get('news_checked'):
+                        chat_brief += '\n\nChecked: ' + data['news_checked']
+                    if data.get('news_sources'):
+                        chat_brief += '\nSources and publication times are in Terminal.'
+                    if data.get('news_unavailable'):
+                        chat_brief += '\nSome feeds are unavailable; see Terminal for details.'
+                    self.store.message(self.session, 'assistant', chat_brief)
                     self.render_chat()
             if (status == 'completed' and data.get('news_tamil')
                     and self.news_panel.speech.isChecked() and not self.policy.stopped):

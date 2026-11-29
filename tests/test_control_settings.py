@@ -125,6 +125,19 @@ def test_local_news_search_fetches_inside_jarvis_instead_of_opening_a_browser(wi
     assert requests == [(('live',), {'detailed': False, 'query': 'vavuniya'})]
 
 
+def test_news_chat_stays_brief_and_retains_full_source_details_in_news_output(window):
+    window.worker_kind = 'news_briefing'
+    window.chat_ticket = window.policy.ticket()
+    window.chat_task = window.store.task('news_briefing', 'test')
+    sources = 'Publisher\nhttps://example.com/news\nPublished: Sun, 29 Nov 2026 09:00:00 GMT'
+    window.on_result('completed', 'தமிழ்ச் செய்தித் தலைப்பு.',
+                     {'news_checked': '2026-11-29T09:01:00+00:00', 'news_sources': sources})
+    saved = window.store.messages(window.session)[-1]['content']
+    assert 'தமிழ்ச் செய்தித் தலைப்பு.' in saved and 'Checked:' in saved
+    assert 'https://' not in saved and 'Terminal' in saved
+    assert sources in window.news_panel.output.toPlainText()
+
+
 def test_control_grant_is_session_only_and_does_not_approve_send_or_save(window):
     window.set_desktop_control(True)
     def action(label):
