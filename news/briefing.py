@@ -100,13 +100,19 @@ def fetch_headlines(region, check, transport=None):
     return found, missing
 
 
+def absolute_date_text(text):
+    """Remove relative Tamil labels when the publisher supplies an explicit date."""
+    return re.sub(r'(?<!\S)(?:நேற்றைய தினம்|இன்றைய தினம்|நேற்று|இன்று)\s+'
+                  r'(?=\(?\d{1,2}[./-]\d{1,2}[./-]\d{4}\b)', '', text)
+
+
 def prompt_messages(headlines, *, detailed=False, articles=()):
     entries = [{'region': REGIONS[item.region], 'publisher': item.publisher, 'headline': item.title,
                 'published': item.published, 'summary': item.description}
                for item in headlines]
     if articles:
         entries = [{'source': index, 'publisher': item.publisher, 'headline': item.title,
-                    'published': item.published, 'article_excerpt': excerpt}
+                    'published': item.published, 'article_excerpt': absolute_date_text(excerpt)}
                    for index, (item, excerpt) in enumerate(articles, 1)]
     return [
         {'role': 'system', 'content': (

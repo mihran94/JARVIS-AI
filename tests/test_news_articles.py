@@ -79,3 +79,11 @@ def test_news_bubble_clickable_link_leaves_article_text_escaped():
     assert 'a=1&amp;b=2' in bubble.body.text()
     assert '&lt;img' in bubble.body.text()
     assert bubble.body.openExternalLinks()
+
+
+
+def test_explicit_date_does_not_keep_the_publishers_relative_day_label():
+    from news.briefing import absolute_date_text
+
+    assert absolute_date_text('நேற்றைய தினம் (27.11.2026) விபத்து நடந்தது.') == '(27.11.2026) விபத்து நடந்தது.'
+    assert absolute_date_text('விசாரணை இன்று தொடர்கிறது.') == 'விசாரணை இன்று தொடர்கிறது.'

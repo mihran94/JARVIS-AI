@@ -232,6 +232,9 @@ class ChatWorker(QThread):
                     if self.news_detailed and not articles:
                         return ('மூலக் கட்டுரையைப் படிக்க முடியவில்லை. செய்தி ஊட்டத்தில் கிடைத்த தகவல் மட்டும்:\n'
                                 + answer.strip())
+                    if articles:
+                        from news.briefing import absolute_date_text
+                        return absolute_date_text(answer.strip())
                     return answer.strip()
             except ProviderError as error:
                 metrics['news_provider_error'] = str(error)
