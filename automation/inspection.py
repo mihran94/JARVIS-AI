@@ -12,6 +12,17 @@ import sys
 MAX_WINDOWS = 30
 
 
+def is_cloaked(hwnd):
+    """UWP can retain a visible HWND for a suspended, hidden app instance."""
+    from ctypes import wintypes
+    query = ctypes.WinDLL('dwmapi', use_last_error=True).DwmGetWindowAttribute
+    query.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    query.restype = ctypes.c_long
+    value = wintypes.DWORD()
+    result = query(hwnd, 14, ctypes.byref(value), ctypes.sizeof(value))
+    return result != 0 or bool(value.value)
+
+
 def _windows_child():
     if sys.platform != 'win32':
         raise RuntimeError('Window inspection is Windows-only.')
@@ -34,7 +45,7 @@ def _windows_child():
     def collect(hwnd, _):
         if len(windows) >= MAX_WINDOWS:
             return False
-        if not user32.IsWindowVisible(hwnd):
+        if not user32.IsWindowVisible(hwnd) or is_cloaked(hwnd):
             return True
         length = user32.GetWindowTextLengthW(hwnd)
         if length < 1:
@@ -64,7 +75,7 @@ def inspect_windows(timeout=3):
         return _windows_child()
     try:
         result = subprocess.run(
-            [sys.executable, '-I', str(Path(__file__).resolve()), '--child'],
+            [sys.executable, '-I', '-X', 'utf8', str(Path(__file__).resolve()), '--child'],
             capture_output=True, text=True, encoding='utf-8', errors='replace',
             timeout=timeout, shell=False, check=False)
     except subprocess.TimeoutExpired:

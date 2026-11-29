@@ -138,3 +138,13 @@ def test_an_ordinary_message_still_goes_to_the_chat(window):
     stored = window.store.messages(window.session)[-1]['content']
     assert 'This should not be a mission.' in stored
     assert stored.startswith('{"action"')
+
+
+def test_explicit_app_launch_bypasses_implicit_mission_planner(window, monkeypatch):
+    requests = []
+    window.mission_mode.setChecked(True)
+    monkeypatch.setattr(window, 'queue_chat_launch', lambda text, name: requests.append((text, name)))
+    window.prompt.setPlainText('open calculator')
+    window.send()
+    assert requests == [('open calculator', 'Calculator')]
+    assert window.mission_controller.worker is None

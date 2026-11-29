@@ -1,5 +1,6 @@
 """Approval-gated interaction with controls published by Windows apps."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 import ctypes
 from ctypes import wintypes
 import os
@@ -29,6 +30,7 @@ SENSITIVE_LABELS = (
 )
 MAX_TEXT = 240
 NAVIGATION_KEYS = ('left', 'right', 'up', 'down', 'home', 'end', 'tab')
+_calculator_frame_pids = ContextVar('calculator_frame_pids', default=None)
 
 
 def _application(pid):
@@ -43,6 +45,21 @@ def _application(pid):
     return name
 
 
+def _window_application(pid, title):
+    """Allow Windows 10's Calculator frame only; other system frames stay blocked."""
+    try:
+        return _application(pid)
+    except InputRefused:
+        if title != 'Calculator':
+            raise
+        process = psutil.Process(pid)
+        from automation.windows import system_app_directory
+        if (process.name().casefold() != 'applicationframehost.exe'
+                or Path(process.exe()).resolve() != (system_app_directory() / 'ApplicationFrameHost.exe').resolve()):
+            raise
+        return 'ApplicationFrameHost.exe'
+
+
 def list_apps():
     from automation.inspection import inspect_windows
 
@@ -50,7 +67,7 @@ def list_apps():
     for window in inspect_windows():
         pid = window['pid']
         try:
-            process = _application(pid)
+            process = _window_application(pid, window['title'])
         except InputRefused:
             continue
         rows.append(f'{process} (pid={pid}): {window["title"]!r}')
@@ -64,18 +81,25 @@ def _foreground_app(pid, title):
     handle = win_controls.foreground_window()
     if not handle or win_controls.window_process(handle) != pid:
         raise InputRefused('Bring the selected app window to the front and retry.')
-    process = _application(pid)
+    process = _window_application(pid, title)
     from System import IntPtr
     from System.Windows.Automation import TreeScope, Condition
 
     root = automation.FromHandle(IntPtr(handle))
     if root is None or root.Current.Name != title or not root.Current.IsEnabled:
         raise InputRefused('The active window does not match the selected app window.')
+    calculator_pids = None
+    if process.casefold() == 'applicationframehost.exe':
+        from automation.calculator import foreground_calculator
+        calculator = foreground_calculator()
+        if calculator is None:
+            raise InputRefused('This Windows frame does not contain the verified Calculator display.')
+        calculator_pids = (pid, calculator[2].Current.ProcessId)
 
     def check():
         if (win_controls.foreground_window() != handle
                 or win_controls.window_process(handle) != pid
-                or _application(pid) != process or root.Current.Name != title
+                or _window_application(pid, title) != process or root.Current.Name != title
                 or not root.Current.IsEnabled):
             raise InputRefused('The app window changed. No input was sent.')
 
@@ -83,14 +107,22 @@ def _foreground_app(pid, title):
     if controls.Count > 800:
         raise InputRefused('The window has too many controls. Open the specific panel and retry.')
     check()
-    yield controls, check
+    token = _calculator_frame_pids.set(calculator_pids)
+    try:
+        yield controls, check
+    finally:
+        _calculator_frame_pids.reset(token)
 
 
 def _usable(control, pid):
     props = control.Current
     name = str(props.Name or '')
     automation_id = str(props.AutomationId or '')
-    if (props.ProcessId != pid or not props.IsEnabled or props.IsOffscreen
+    # Only the child PID read from this exact frame's verified display is
+    # accepted, and only for the duration of its foreground inspection.
+    same_app = (props.ProcessId == pid
+                or _calculator_frame_pids.get() == (pid, props.ProcessId))
+    if (not same_app or not props.IsEnabled or props.IsOffscreen
             or props.IsPassword or any(word in (name + ' ' + automation_id).casefold()
                                       for word in SENSITIVE_LABELS)):
         return None
@@ -99,8 +131,15 @@ def _usable(control, pid):
 
 
 def focus_selected(pid, title):
-    _application(pid)
-    if win_controls.foreground_process() == os.getpid():
+    _window_application(pid, title)
+    # Closing an approval dialog briefly leaves no visible foreground window.
+    # Wait for its owner instead of treating that transition as another app.
+    deadline = time.monotonic() + 0.5
+    foreground = win_controls.foreground_process()
+    while foreground is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+        foreground = win_controls.foreground_process()
+    if foreground == os.getpid():
         activate_window(pid, title=title)
 
 
@@ -182,7 +221,7 @@ def _selected_control(pid, title, name, automation_id, kinds, checkpoint, *,
     # A JARVIS approval dialog can briefly take focus. Restore the approved
     # app only in that case, and leave a different foreground app alone.
     if restore_focus and win_controls.foreground_process() == os.getpid():
-        _application(pid)
+        _window_application(pid, title)
         checkpoint()
         activate_window(pid, title=title)
     with _foreground_app(pid, title) as (controls, check):
