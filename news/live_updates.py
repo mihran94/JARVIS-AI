@@ -12,10 +12,17 @@ from news.briefing import FEEDS, MAX_FEED_BYTES, parse_feed
 
 LIVE_FEEDS = {
     'srilanka': FEEDS['srilanka'],
-    'tamil': ('BBC Tamil', 'https://feeds.bbci.co.uk/tamil/rss.xml'),
+    'tamil': ('Vavuniya Net', 'https://www.vavuniyanet.com/news/category/news/lanka-news/feed/'),
     'economy': ('BBC Business', 'https://feeds.bbci.co.uk/news/business/rss.xml'),
     'forex': ('FXStreet', 'https://www.fxstreet.com/rss/news'),
 }
+FALLBACK_FEEDS = {
+    'srilanka': [('Vavuniya Net', 'https://www.vavuniyanet.com/news/category/news/lanka-news/feed/')],
+    'tamil': [('BBC Tamil', 'https://feeds.bbci.co.uk/tamil/rss.xml')],
+    'economy': [('EconomyNext', 'https://economynext.com/feed/')],
+    'forex': [('investingLive', 'https://investinglive.com/feed/')],
+}
+
 MARKET_WORDS = ('gold', 'xau', 'dollar', 'usd', 'eur', 'gbp', 'yen', 'jpy', 'aud', 'cad',
                 'chf', 'nzd', 'federal reserve', 'fed ', 'inflation', 'interest rate',
                 'central bank', 'oil', 'tariff', 'economy', 'economic', 'recession')
@@ -27,6 +34,8 @@ def important(item):
     if item.region == 'srilanka':
         return True  # Top regional headlines; the feed is already bounded.
     if item.region == 'tamil':
+        if item.publisher == 'Vavuniya Net':
+            return True
         return any(word in title for word in ('இலங்கை', 'ஈழ', 'sri lanka'))
     words = MARKET_WORDS if item.region == 'forex' else ECONOMY_WORDS
     return any(word in title for word in words)
@@ -37,7 +46,8 @@ def fresh(item, now):
         published = parsedate_to_datetime(item.published)
         if published.tzinfo is None:
             return False
-        return timedelta(minutes=-5) <= now - published <= timedelta(hours=48)
+        hours = 96 if item.region == 'forex' and now.weekday() in (5, 6) else 48
+        return timedelta(minutes=-5) <= now - published <= timedelta(hours=hours)
     except (TypeError, ValueError, OverflowError):
         return False
 
@@ -76,23 +86,33 @@ def fetch_updates(region, check, transport=None, *, now=None):
                       trust_env=False, transport=transport) as client:
         for topic in requested:
             check()
-            publisher, url = LIVE_FEEDS[topic]
-            try:
-                deadline = monotonic() + 8
-                with client.stream('GET', url, headers={'User-Agent': 'JARVIS AI News Briefing'}) as response:
-                    response.raise_for_status()
-                    body = bytearray()
-                    for block in response.iter_bytes():
-                        check()
-                        body.extend(block)
-                        if len(body) > MAX_FEED_BYTES or monotonic() > deadline:
-                            raise ValueError('Feed exceeds its download budget.')
-                rows = parse_feed(bytes(body), topic, publisher, limit=30)
-                current = [item for item in rows if fresh(item, now)]
-                if not current:
-                    missing.append(topic)
-                found.extend([item for item in current if important(item)][:3])
-            except (httpx.HTTPError, ValueError, ET.ParseError):
+            selected = []
+            for publisher, url in [LIVE_FEEDS[topic], *FALLBACK_FEEDS.get(topic, [])]:
+                check()
+                try:
+                    deadline = monotonic() + 8
+                    with client.stream('GET', url, headers={'User-Agent': 'JARVIS AI News Briefing'}) as response:
+                        response.raise_for_status()
+                        body = bytearray()
+                        for block in response.iter_bytes(chunk_size=16384):
+                            check()
+                            body.extend(block)
+                            if len(body) > MAX_FEED_BYTES or monotonic() > deadline:
+                                raise ValueError('Feed exceeds its download budget.')
+                    rows = parse_feed(bytes(body), topic, publisher, limit=30)
+                    selected = [item for item in rows if fresh(item, now) and important(item)]
+                    if selected:
+                        break
+                except (httpx.HTTPError, ValueError, ET.ParseError):
+                    continue
+            if selected:
+                if topic == 'forex':
+                    gold = next((item for item in selected if any(word in item.title.casefold()
+                                for word in ('gold', 'xau'))), None)
+                    if gold is not None:
+                        selected = [gold] + [item for item in selected if item != gold]
+                found.extend(selected[:3])
+            else:
                 missing.append(topic)
     check()
     return found, missing

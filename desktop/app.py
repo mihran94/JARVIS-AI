@@ -203,7 +203,9 @@ class ChatWorker(QThread):
                 from news.periodic import time_weather_briefing
                 metrics['news_tamil'] = True
                 metrics['periodic_only'] = True
-                return time_weather_briefing(self.briefing_location, self.check)
+                return (time_weather_briefing(self.briefing_location, self.check) + '\n'
+                        + ('சில செய்தி ஆதாரங்களை இப்போது பெற முடியவில்லை.' if missing else
+                           'முந்தைய சுருக்கத்திற்குப் பிறகு புதிய முக்கியச் செய்திகள் இல்லை.'))
             if not headlines:
                 metrics['news_silent'] = True
                 return ('News check unavailable; no cached headlines presented as live.' if missing else
