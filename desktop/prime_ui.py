@@ -35,6 +35,7 @@ import os
 import platform
 import time
 from datetime import datetime
+from html import escape
 from pathlib import Path
 import re
 import subprocess
@@ -434,6 +435,7 @@ class PrimeBubble(QFrame):
                            f' background: transparent;')
         layout.addWidget(body)
         self.body = body
+        self.set_content(content)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
     def refresh_theme(self):
@@ -459,7 +461,7 @@ class PrimeBubble(QFrame):
         self.body.ensurePolished()
         self.who.ensurePolished()
         metrics = QFontMetrics(self.body.font())
-        width = max(1, min(cap, max(135, metrics.horizontalAdvance(self.body.text()) + 34)))
+        width = max(1, min(cap, max(135, metrics.horizontalAdvance(self._plain_content) + 34)))
         layout = self.layout()
         margins = layout.contentsMargins()
         body_width = max(1, width - margins.left() - margins.right())
@@ -468,7 +470,25 @@ class PrimeBubble(QFrame):
         self.setFixedSize(width, height)
 
     def set_content(self, content: str):
-        self.body.setText(content)
+        self._plain_content = content
+        rendered = []
+        has_links = False
+        if not self.you and 'News source [' in content:
+            from news.articles import publisher_url
+            for line in content.split('\n'):
+                source = re.fullmatch(r'News source \[([12])\]: (https://\S+)', line)
+                if source and publisher_url(source[2]):
+                    has_links = True
+                    rendered.append(f'<a href="{escape(source[2], quote=True)}">Open source [{source[1]}]</a>')
+                else:
+                    rendered.append(escape(line))
+        self.body.setTextFormat(Qt.TextFormat.RichText if has_links else Qt.TextFormat.PlainText)
+        flags = Qt.TextInteractionFlag.TextSelectableByMouse
+        if has_links:
+            flags |= Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+        self.body.setTextInteractionFlags(flags)
+        self.body.setOpenExternalLinks(has_links)
+        self.body.setText('<br>'.join(rendered) if has_links else content)
 
 
 class PrimeConversation(QScrollArea):

@@ -15,10 +15,11 @@ def news_query_argument(text):
         return None
     if re.search(r'\b(panel|settings|button|menu|open|close)\b|திற|மூடு', text, re.I):
         return None
+    text = re.sub(r'(?i)\bin detail\b', ' ', text)
     query = re.sub(r'(?i)\b(news|update|updates|today|latest|current|headlines|tell|show|search|me|please|web|for|about|the|'
-                   r'sollu|pannu|paaru|paru|detail|detailed|viriva)\b|'
+                   r'sollu|pannu|paaru|paru|explain|detail|details|detailed|viriva)\b|'
                    r'நியூஸ்|செய்திகளை|செய்திகள்|செய்தி|சொல்லுங்கள்|சொல்லுங்க|சொல்லு|'
-                   r'இன்றைய|இன்னைக்கு|இன்று|இப்போதைய|விரிவாக|விரிவா|அப்டேட்|தேடு|பாரு', ' ', text)
+                   r'இன்றைய|இன்னைக்கு|இன்று|இப்போதைய|விரிவாக|விரிவா|அப்டேட்|தேடு|பாரு|விளக்கு', ' ', text)
     # Python's \w omits Tamil combining vowel signs; retain the whole block.
     query = re.sub(r'[^\w\s\u0b80-\u0bff-]', ' ', query, flags=re.UNICODE)
     return ' '.join(query.split())[:160]
