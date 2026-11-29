@@ -26,7 +26,7 @@ def app():
             widget.wait_for_workers()
             widget.close()
             widget.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            QCoreApplication.sendPostedEvents(widget, QEvent.Type.DeferredDelete)
     application.processEvents()
 
 
@@ -38,7 +38,7 @@ def panel(app):
     voice.wait_for_workers()
     voice.close()
     voice.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.sendPostedEvents(voice, QEvent.Type.DeferredDelete)
 
 
 class FakeRecognizer:
