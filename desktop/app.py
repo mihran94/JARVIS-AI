@@ -513,6 +513,11 @@ class Window(QMainWindow):
         self.voice_panel.language.currentTextChanged.connect(
             lambda name: self.store.set('voice_language', self.voice_panel.language_code))
         self.wake_overlay = None
+        self.wake_standby = False
+        self.overlay_voice_session = False
+        self.overlay_needs_greeting = False
+        self.hidden_wake_timer = QTimer(self, singleShot=True, interval=100)
+        self.hidden_wake_timer.timeout.connect(self.arm_hidden_wake)
         self.wake_chat_worker = None
         self.voice_panel.wake_started.connect(self.show_wake_overlay)
         self.voice_panel.wake_detected.connect(self.on_wake_detected)
@@ -1085,6 +1090,9 @@ class Window(QMainWindow):
             self.set_desktop_control(True)
         if self.store.get('voice:remember_permission', False) and not self.policy.stopped:
             self.voice_panel.allow.setChecked(True)
+        if self.store.get('voice:wake_only_hidden', False) and not self.isVisible():
+            self.enter_wake_standby()
+            return
         if self.store.get('voice:auto_gemini', False):
             self.start_automatic_voice()
             return
@@ -1263,10 +1271,48 @@ class Window(QMainWindow):
             return
         self.display_m_overlay('listening')
 
+    def enter_wake_standby(self):
+        """Keep only local wake recognition active while the window is hidden."""
+        self.wake_standby = True
+        self.overlay_voice_session = False
+        self.overlay_needs_greeting = False
+        self.live_voice_starting = False
+        if hasattr(self, 'live_reconnect_timer'):
+            self.live_reconnect_timer.stop()
+        if self.live_voice is not None:
+            self.live_voice.stop('Wake standby: local wake listener only.')
+        self.voice_panel.stop_continuous()
+        self.voice_panel.cancel_listening()
+        self.hidden_wake_timer.start()
+
+    def arm_hidden_wake(self):
+        if (not self.wake_standby or self.overlay_voice_session or self.isVisible()
+                or self.policy.stopped or self.close_when_done
+                or self.voice_panel.microphone_muted or not self.voice_panel.consent.listening):
+            return
+        worker = self.voice_panel.worker
+        if worker is not None and worker.isRunning():
+            self.hidden_wake_timer.start()
+            return
+        self.voice_panel.listen('wake_only')
+
+    def leave_wake_standby(self):
+        if not self.wake_standby:
+            return
+        self.wake_standby = self.overlay_voice_session = False
+        self.overlay_needs_greeting = False
+        self.hidden_wake_timer.stop()
+        self.voice_panel.stop_continuous()
+        self.voice_panel.cancel_listening()
+        if self.wake_overlay is not None:
+            self.wake_overlay.hide()
+        if self.store.get('voice:auto_gemini', False):
+            self.start_automatic_voice()
+
     def display_m_overlay(self, state):
         if self.wake_overlay is None:
             from desktop.prime_ui import PrimeOrb
-            overlay = self.wake_overlay = PrimeOrb(self.prime_palette)
+            overlay = self.wake_overlay = PrimeOrb(self.prime_palette, self)
             overlay.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                                    | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
                                    | Qt.WindowType.WindowTransparentForInput)
@@ -1275,7 +1321,10 @@ class Window(QMainWindow):
             overlay.setFixedSize(136, 136)
             self.wake_overlay_timer = QTimer(overlay, singleShot=True, interval=12000)
             self.wake_overlay_timer.timeout.connect(self.finish_wake_overlay)
-            self.voice_panel.audio_level.connect(overlay.set_level)
+            self.voice_panel.audio_level.connect(
+                lambda level: overlay.set_level(level) if overlay.state == 'listening' else None)
+            self.voice_session().output_level.connect(
+                lambda level: overlay.set_level(level) if overlay.state == 'speaking' else None)
         overlay = self.wake_overlay
         overlay.set_motion(not self.store.get('omega:reduced', False))
         overlay.set_state(state)
@@ -1285,6 +1334,14 @@ class Window(QMainWindow):
         self.wake_overlay_timer.start(12000)
 
     def finish_wake_overlay(self):
+        if self.overlay_voice_session:
+            voice = self.live_voice
+            if voice is not None and voice.state in ('connecting', 'thinking', 'speaking'):
+                self.wake_overlay_timer.start(1500)
+                return
+            self.wake_overlay.hide()
+            self.enter_wake_standby()
+            return
         if self.wake_overlay.isVisible() and (self.voice_panel.playback_busy or self.wake_chat_worker is not None):
             self.wake_overlay_timer.start(1500)
         else:
@@ -1297,6 +1354,12 @@ class Window(QMainWindow):
                 or not self.voice_panel.consent.listening):
             return
         self.show_wake_overlay()
+        if self.wake_standby:
+            self.overlay_voice_session = True
+            self.overlay_needs_greeting = True
+            self.voice_panel.stop_continuous()
+            self.start_automatic_voice()
+            return
         text = (command or '').strip()[:4000]
         request = addressed_request(text).casefold().strip(' .!?')
         if request in {'open jarvis', 'open jarvis app', 'app open', 'app open pannu', 'app திற',
@@ -1498,7 +1561,8 @@ class Window(QMainWindow):
 
     def start_automatic_voice(self):
         # An existing startup preference does not grant new microphone consent.
-        if (self.policy.stopped or self.close_when_done or self.voice_panel.microphone_muted
+        if ((self.wake_standby and not self.overlay_voice_session)
+                or self.policy.stopped or self.close_when_done or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening
                 or self.live_voice_starting or (self.live_voice and self.live_voice.active)):
             return
@@ -1584,7 +1648,8 @@ class Window(QMainWindow):
             return
         self.hands_free_voice.setChecked(False)
         self.voice_panel.stop_continuous()
-        self.open_section('JARVIS Chat')
+        if not self.overlay_voice_session:
+            self.open_section('JARVIS Chat')
         guide = self.conversation_guidance()
         guide += (' This is a spoken conversation. Keep replies brief. '
                   'Listen to the complete Tamil/Tanglish request including corrections. '
@@ -1631,6 +1696,10 @@ class Window(QMainWindow):
         return self.live_voice
 
     def on_live_heard(self, text):
+        if self.overlay_voice_session:
+            # Gemini can deliver input transcription after reply audio starts.
+            # The transcript must not replace the actual playback state.
+            self.display_m_overlay(self.live_voice.state if self.live_voice else 'listening')
         self.prime_chat.assistant.show_heard(text)
         if self.is_emergency_stop(addressed_request(text)):
             self.stop()
@@ -1638,7 +1707,8 @@ class Window(QMainWindow):
             self.set_desktop_control(False)
 
     def read_with_gemini(self, text):
-        if (not self.store.get('voice:gemini_readout', False) or self.policy.stopped
+        if ((self.wake_standby and not self.overlay_voice_session)
+                or not self.store.get('voice:gemini_readout', False) or self.policy.stopped
                 or self.voice_panel.muted or self.voice_panel.audio_test_active
                 or self.voice_panel.playback_busy or (self.live_voice and self.live_voice.active)):
             return False
@@ -1656,7 +1726,7 @@ class Window(QMainWindow):
         return voice.active
 
     def schedule_live_reconnect(self):
-        if (self.policy.stopped or self.close_when_done or self.voice_panel.microphone_muted
+        if (self.wake_standby or self.policy.stopped or self.close_when_done or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening
                 or not self.store.get('voice:auto_gemini', False)):
             return
@@ -1675,6 +1745,18 @@ class Window(QMainWindow):
         self.statusBar().showMessage(f'Voice disconnected. Reconnecting in {delay // 1000} seconds…', 15000)
 
     def on_live_voice_state(self, state):
+        if self.overlay_voice_session and self.wake_overlay is not None:
+            self.wake_overlay.set_state('idle' if state == 'idle' else state)
+            if state == 'listening':
+                self.wake_overlay_timer.start(12000)
+                if self.overlay_needs_greeting:
+                    self.overlay_needs_greeting = False
+                    self.live_voice.send({'realtimeInput': {'text':
+                        'The user just called Jarvis. Say only சொல்லுங்க in a friendly Tamil voice. '
+                        'Do not use a name or title.'}})
+            if state == 'idle':
+                self.overlay_voice_session = False
+                self.hidden_wake_timer.start()
         if state == 'listening' and hasattr(self, 'live_reconnect_timer'):
             self.live_reconnect_timer.stop()
             self.live_reconnect_attempts = 0
@@ -4785,6 +4867,11 @@ class Window(QMainWindow):
         self.keep_in_tray.toggled.connect(
             lambda enabled: self.store.set('keep_running_in_tray', bool(enabled)))
         preference_layout.addWidget(self.keep_in_tray)
+        self.wake_when_hidden = QCheckBox('Local wake standby when JARVIS is hidden')
+        self.wake_when_hidden.setChecked(bool(self.store.get('voice:wake_only_hidden', False)))
+        self.wake_when_hidden.toggled.connect(
+            lambda enabled: self.store.set('voice:wake_only_hidden', bool(enabled)))
+        preference_layout.addWidget(self.wake_when_hidden)
         self.start_at_signin = QCheckBox('Start JARVIS when Windows signs in')
         self.start_at_signin.setEnabled(startup_supported())
         self.start_at_signin.setChecked(start_at_signin_enabled())
@@ -4793,7 +4880,7 @@ class Window(QMainWindow):
         self.tray_note = QLabel(self.tray_note_text())
         self.tray_note.setWordWrap(True)
         preference_layout.addWidget(self.tray_note)
-        for widget in (self.keep_in_tray, self.start_at_signin, self.tray_note):
+        for widget in (self.keep_in_tray, self.wake_when_hidden, self.start_at_signin, self.tray_note):
             wake_layout.addWidget(widget)
 
         updates = QGroupBox('Updates and recovery')
@@ -7924,7 +8011,7 @@ class Window(QMainWindow):
         return message
 
     def summon_from_hotkey(self):
-        """Bring JARVIS to the front. The microphone is not opened."""
+        """Restore the window and its already-consented foreground voice mode."""
         omega = getattr(self, 'omega', None)
         if omega is not None and omega.mode == 'Island':
             omega.switch('Omega', persist=False)
@@ -7937,6 +8024,7 @@ class Window(QMainWindow):
             self.activateWindow()
         if omega is not None:
             omega.window.activateWindow()
+        self.leave_wake_standby()
 
     def request_exit(self):
         self.exit_requested = True

@@ -47,11 +47,16 @@ class BackgroundControls(QObject):
         """Hiding the window is allowed only when a visible tray can restore it."""
         if self.tray is not None and self.tray.isVisible():
             self.window.hide()
+            store = getattr(self.window, 'store', None)
+            if store is not None and store.get('voice:wake_only_hidden', False):
+                self.window.enter_wake_standby()
 
     def restore(self):
         self.window.showNormal()
         self.window.raise_()
         self.window.activateWindow()
+        if hasattr(self.window, 'leave_wake_standby'):
+            self.window.leave_wake_standby()
 
     def toggle_pause(self):
         """Pause or resume the background work, without closing anything."""

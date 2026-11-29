@@ -485,3 +485,22 @@ def test_native_standby_closes_gate_before_cue_and_command(monkeypatch):
     worker.wake_call.connect(lambda _, text: events.append(text))
     worker.run()
     assert events == ['hologram', 'gate closed', 'cue', 'command opened', 'என்ன நேரம்?']
+
+
+def test_wake_only_standby_never_opens_dictation_or_local_speech(monkeypatch):
+    from desktop import voice_panel
+    monkeypatch.setattr('voice.local_wake.ready', lambda: False)
+    consent = VoiceConsent()
+    consent.grant()
+    gate = FakeRecognizer(wake=('Hey Jarvis', 'discard this unrequested dictation'))
+    monkeypatch.setattr(voice_panel, 'WindowsSpeechRecognizer', lambda *_: gate)
+    def forbidden(*_):
+        pytest.fail('Wake standby must not start dictation or a second voice')
+    monkeypatch.setattr(voice_panel, 'default_recognizer_factory', forbidden)
+    monkeypatch.setattr(voice_panel, 'acknowledge_wake', forbidden)
+    worker = voice_panel.VoiceWorker(consent, forbidden, mode='wake_only', language='ta_en')
+    calls = []
+    worker.wake_call.connect(lambda *args: calls.append(args))
+    worker.run()
+    assert calls == [('Hey Jarvis', '')]
+    assert gate.stopped

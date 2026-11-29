@@ -229,6 +229,7 @@ class PrimeOrb(QWidget):
         self._phase = 0.0
         self._motion = True
         self._level = 0
+        self._target_level = 0
         self._wake_timer = QTimer(self, singleShot=True, interval=900)
         self._wake_timer.timeout.connect(self.end_wake_pulse)
         self.setMinimumSize(64, 64)
@@ -259,6 +260,8 @@ class PrimeOrb(QWidget):
         """idle, listening, working or error."""
         if state != self.state:
             self.state = state
+            if state not in ('listening', 'speaking'):
+                self._level = self._target_level = 0
             self.update()
 
     def pulse_wake(self):
@@ -272,11 +275,16 @@ class PrimeOrb(QWidget):
         self.update()
 
     def set_level(self, level):
-        self._level = max(0, min(100, level))
+        self._target_level = max(0, min(100, level))
+        # React immediately to speech, but release the light smoothly between
+        # syllables rather than flickering with every microphone packet.
+        self._level = (max(self._level, self._target_level) if self._motion
+                       else self._target_level)
         if self.state in ('listening', 'speaking'):
             self.update()
 
     def _tick(self):
+        self._level += (self._target_level - self._level) * .22
         speed = 0.15 if self._wake_timer.isActive() else {
             'listening': 0.035, 'thinking': 0.07, 'responding': 0.052,
             'speaking': 0.048, 'working': 0.085, 'approval': 0.022,

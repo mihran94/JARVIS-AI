@@ -240,3 +240,37 @@ def test_short_reply_buffers_briefly_then_plays_every_sample(monkeypatch):
     live.receive('{"serverContent":{"turnComplete":true}}')
     live.flush_audio()
     assert writes == [chunk * 2, chunk]
+
+
+def test_fast_generated_reply_is_bounded_by_duration_after_device_conversion(monkeypatch):
+    from types import SimpleNamespace
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    fmt = QAudioFormat()
+    fmt.setSampleRate(48000)
+    fmt.setChannelCount(2)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    live.output_format = fmt
+    live.output = object()
+    live.player = SimpleNamespace(state=lambda: QAudio.State.ActiveState)
+    monkeypatch.setattr(live, 'flush_audio', lambda: None)
+    stopped = []
+    monkeypatch.setattr(live, 'stop', stopped.append)
+    # Twenty seconds of mono Gemini PCM becomes 3.84 MB on this device.
+    live.queue_audio(bytes(24000 * 2 * 20))
+    assert not stopped
+    assert len(live.pending) == fmt.bytesForDuration(20_000_000)
+    live.queue_audio(bytes(24000 * 2 * 41))
+    assert len(stopped) == 1 and 'one-minute' in stopped[0]
+
+
+def test_audio_diagnostics_retain_bounded_counts_without_transcripts():
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.transcript = ['private input', 'private reply']
+    reports = []
+    live.diagnostics.connect(reports.append)
+    for _ in range(20):
+        live.report_audio('turn_complete')
+    assert len(reports[-1]['events']) == 16
+    assert 'private' not in json.dumps(reports)

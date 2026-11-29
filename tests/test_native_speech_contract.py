@@ -294,3 +294,15 @@ def test_standby_ignores_other_speech_and_weak_matches(fake_system_speech, monke
     monkeypatch.setattr(adapter, '_recognize', lambda _: SimpleNamespace(Text=words, Confidence=confidence))
     assert adapter.wait_for_wake_phrase() == ('', '')
     adapter.stop()
+
+
+def test_explicit_wake_only_mode_accepts_bare_jarvis(fake_system_speech, monkeypatch):
+    permission = VoiceConsent()
+    permission.grant()
+    adapter = WindowsSpeechRecognizer(permission)
+    adapter.allow_bare_wake = True
+    monkeypatch.setattr(adapter, '_recognize', lambda _: SimpleNamespace(Text='Jarvis', Confidence=.95))
+    assert adapter.wait_for_wake_phrase() == ('Hey Jarvis', '')
+    choices = fake_system_speech.engine.last.loaded[0].builder.choices.items
+    assert choices == ['Hey Jarvis', 'Jarvis']
+    adapter.stop()
