@@ -380,9 +380,33 @@ class Feeds:
         reply.downloadProgress.connect(progress)
         reply.finished.connect(finish)
 
-    def refresh(self, *, weather_only=False):
+    def refresh(self, *, weather_only=False, locate=True):
         ui = self.controller
         if self.replies or ui.window.policy.stopped:
+            return
+        if locate and ui.store.get('omega:auto_location', False):
+            from news.location import LOCATION_URL, parse_location
+            ui.weather_value.setText('Locating…')
+            generation = self.job
+            def located(payload):
+                if generation != self.job or ui.window.policy.stopped:
+                    return
+                if not ui.store.get('omega:auto_location', False):
+                    self.refresh(weather_only=weather_only, locate=False)
+                    return
+                try:
+                    place, lat, lon = parse_location(payload)
+                except (ValueError, TypeError, KeyError):
+                    ui.weather_value.setText('Unavailable')
+                    ui.weather_detail.setText('Current location unavailable · Refresh to retry')
+                    ui.refresh_feed.setEnabled(True)
+                    return
+                ui.location.setText(place)
+                ui.store.set('omega:location', place)
+                ui.latitude.setValue(lat)
+                ui.longitude.setValue(lon)
+                self.refresh(weather_only=weather_only, locate=False)
+            self.request(LOCATION_URL, 16000, located)
             return
         self.job += 1
         generation = self.job
@@ -671,6 +695,18 @@ class Omega:
         self.location.editingFinished.connect(
             lambda: self.store.set('omega:location', self.location.text().strip()))
         form.addRow('Weather label', self.location)
+        self.auto_location = QCheckBox('Automatic location (approximate city)')
+        self.auto_location.setToolTip('Uses the public IP through ipwho.is on each weather refresh. VPNs can change the detected city.')
+        self.auto_location.setChecked(self.store.get('omega:auto_location', False) is True)
+        self.auto_location.toggled.connect(lambda enabled: self.store.set('omega:auto_location', enabled))
+        form.addRow(self.auto_location)
+        update_location = QPushButton('Update current location')
+        def locate_now():
+            self.auto_location.setChecked(True)
+            self.feeds.refresh(weather_only=True)
+        update_location.clicked.connect(locate_now)
+        form.addRow(update_location)
+
         self.latitude = QDoubleSpinBox()
         self.longitude = QDoubleSpinBox()
         for spin, key, bound, value in (
