@@ -1697,7 +1697,9 @@ class Window(QMainWindow):
 
     def on_live_heard(self, text):
         if self.overlay_voice_session:
-            self.display_m_overlay('listening')
+            # Gemini can deliver input transcription after reply audio starts.
+            # The transcript must not replace the actual playback state.
+            self.display_m_overlay(self.live_voice.state if self.live_voice else 'listening')
         self.prime_chat.assistant.show_heard(text)
         if self.is_emergency_stop(addressed_request(text)):
             self.stop()

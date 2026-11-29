@@ -14,6 +14,17 @@ from desktop.audio_echo import PlaybackEchoFilter
 from desktop.live_voice import LiveVoice, setup_message
 
 
+def mock_speaker(live, events=None):
+    def create():
+        return type('Speaker', (), {
+            'reset': lambda _: events.append('reset') if events is not None else None,
+            'start': lambda _: object(), 'deleteLater': lambda _: None,
+            'state': lambda _: QAudio.State.IdleState,
+        })()
+    live.create_speaker = create
+    return create()
+
+
 @pytest.mark.parametrize('noise_reduction', [False, True])
 @pytest.mark.parametrize('state', ['speaking', 'thinking'])
 def test_microphone_stays_connected_while_gemini_is_speaking(monkeypatch, noise_reduction, state):
@@ -44,13 +55,13 @@ def test_user_speech_clears_buffered_reply_and_next_reply_is_not_discarded(monke
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
     events = []
-    live.player = type('Speaker', (), {
-        'reset': lambda _: events.append('reset'), 'start': lambda _: object(),
-    })()
+    live.player = mock_speaker(live, events)
+    original = live.player
     live.pending.extend(b'old reply')
     live.set_state('speaking')
     live.receive(json.dumps({'serverContent': {'interrupted': True, 'inputTranscription': {'text': 'ஜார்விஸ், கேளு'}}}))
     assert events == ['reset']
+    assert live.player is not original
     assert not live.pending
     assert live.state == 'listening'
     assert not live.ignore_reply
@@ -78,7 +89,7 @@ def test_playback_copy_is_suppressed_but_new_speech_passes_through():
 def test_delayed_input_transcript_preserves_reply_audio_and_text():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
-    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.player = mock_speaker(live)
     live.transcript = ['open Calculator', 'old response']
     live.set_state('speaking')
     turns = []
@@ -104,7 +115,7 @@ def test_delayed_input_transcript_preserves_reply_audio_and_text():
 def test_stopped_reply_cannot_dispatch_the_abandoned_command():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
-    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.player = mock_speaker(live)
     live.transcript = ['open Calculator', 'old response']
     live.set_state('speaking')
     turns = []
@@ -117,7 +128,7 @@ def test_stopped_reply_cannot_dispatch_the_abandoned_command():
 def test_replacement_command_survives_late_interruption_marker():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
-    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.player = mock_speaker(live)
     live.transcript = ['open Calculator', 'old response']
     live.set_state('speaking')
     turns = []
@@ -135,7 +146,7 @@ def test_replacement_command_survives_late_interruption_marker():
 def test_interrupt_after_server_completion_discards_queued_command():
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
-    live.player = type('Speaker', (), {'reset': lambda _: None, 'start': lambda _: object()})()
+    live.player = mock_speaker(live)
     live.set_state('speaking')
     turns = []
     live.turn_finished.connect(lambda *turn: turns.append(turn))

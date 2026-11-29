@@ -4,5 +4,6 @@ keyring==25.6.0
 qrcode==8.2
 psutil==7.2.2
 numpy==2.2.6
+pywebrtc-audio==0.2.0
 pypdf==6.10.2
 playwright==1.62.0

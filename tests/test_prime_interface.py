@@ -554,6 +554,9 @@ def test_hidden_wake_standby_stops_cloud_and_returns_after_hologram(tmp_path, mo
         assert window.wake_overlay.isVisible() and not window.isVisible()
         assert window.overlay_voice_session
         window.wake_overlay.set_state('speaking')
+        voice.set_state('speaking')
+        window.on_live_heard('delayed input transcript')
+        assert window.wake_overlay.state == 'speaking'
         voice.output_level.emit(75)
         window.voice_panel.audio_level.emit(2)
         assert window.wake_overlay._target_level == 75
@@ -561,6 +564,7 @@ def test_hidden_wake_standby_stops_cloud_and_returns_after_hologram(tmp_path, mo
         window.voice_panel.audio_level.emit(65)
         voice.output_level.emit(0)
         assert window.wake_overlay._target_level == 65
+        voice.set_state('listening')
         window.finish_wake_overlay()
         window.hidden_wake_timer.stop()
         assert not window.wake_overlay.isVisible()
