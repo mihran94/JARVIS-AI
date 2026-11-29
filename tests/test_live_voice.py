@@ -72,7 +72,8 @@ def test_mixed_live_mode_hints_both_languages_and_allows_a_pause_between_them():
 def test_name_is_a_literal_transcription_hint():
     name = 'மிஹ்ரான் பாஸ்'
     config = setup_message('Friendly voice.', tamil_tanglish=True, preferred_name=name)['setup']
-    assert config['inputAudioTranscription']['customVocabulary'] == [name]
+    assert name in config['inputAudioTranscription']['customVocabulary']
+    assert 'வவுனியா' in config['inputAudioTranscription']['customVocabulary']
 
 
 def test_camera_stream_requires_a_live_session_and_current_frame(monkeypatch):

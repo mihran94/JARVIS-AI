@@ -32,7 +32,12 @@ SPEAKER_BUFFER_MS = 250
 def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
     transcription = {}
     if tamil_tanglish:
-        transcription = {'languageCodes': ['ta-IN', 'en-IN']}
+        transcription = {'languageCodes': ['ta-IN', 'en-IN'],
+                         'customVocabulary': ['வவுனியா', 'Vavuniya', 'இலங்கை', 'Sri Lanka',
+                                              'யாழ்ப்பாணம்', 'Jaffna', 'முல்லைத்தீவு', 'Mullaitivu']}
+        guidance += (' Sri Lankan Tamil place names include வவுனியா (Vavuniya), யாழ்ப்பாணம் (Jaffna), '
+                     'முல்லைத்தீவு (Mullaitivu). Preserve the requested town distinctly from the country '
+                     'இலங்கை (Sri Lanka). Ask which place if the audio is unclear.')
         guidance += (
             ' The speaker regularly switches between conversational Tamil and English '
             'within one sentence. Treat the whole utterance as one turn. Preserve English '
@@ -42,7 +47,7 @@ def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
             'If a detail is unclear, ask about only that detail instead of guessing.'
         )
     if preferred_name:
-        transcription['customVocabulary'] = [preferred_name]
+        transcription.setdefault('customVocabulary', []).append(preferred_name)
     setup = {
         'model': f'models/{MODEL}',
         'generationConfig': {

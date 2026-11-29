@@ -112,10 +112,15 @@ class ArticleParagraphs(HTMLParser):
 
 
 def regional_headlines(query, check, *, now, transport=None):
-    if query.casefold() not in {'வவுனியா', 'வவுனியாவில்', 'vavuniya'}:
+    topic = query.casefold().strip()
+    if topic in {'இலங்கை', 'sri lanka', 'srilanka', 'sri lanka tamil', 'இலங்கை தமிழ்'}:
+        feed = 'https://www.vavuniyanet.com/news/category/news/lanka-news/feed/'
+    elif topic in {'வவுனியா', 'வவுனியாவில்', 'vavuniya'}:
+        feed = VAVUNIYA_FEED
+    else:
         return []
     try:
-        _, body, _ = public_fetch(VAVUNIYA_FEED, check, transport,
+        _, body, _ = public_fetch(feed, check, transport,
                                   media='application/rss+xml, application/xml, text/xml',
                                   limit=MAX_FEED_BYTES)
         return [row for row in parse_feed(body, 'srilanka', 'Vavuniya Net', limit=12)
