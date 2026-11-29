@@ -164,7 +164,7 @@ class ChatWorker(QThread):
     result = Signal(str, str, object)
 
     def __init__(self, router, provider, model, key, messages, policy, ticket, backup=None, news_region=None,
-                 news_seen=None, news_detailed=False, news_query=None, news_previous=None):
+                 news_seen=None, news_detailed=False, news_query=None, news_previous=None, briefing_location=None):
         super().__init__()
         self.router, self.provider, self.model, self.key = router, provider, model, key
         self.messages, self.policy, self.ticket = messages, policy, ticket
@@ -173,6 +173,7 @@ class ChatWorker(QThread):
         self.news_seen, self.news_detailed = news_seen, news_detailed
         self.news_query = news_query
         self.news_previous = news_previous
+        self.briefing_location = briefing_location
 
     def check(self):
         self.policy.check(self.ticket)
@@ -198,6 +199,11 @@ class ChatWorker(QThread):
             from news.live_updates import changed_headlines
             headlines, seen = changed_headlines(headlines, self.news_seen)
             metrics['news_seen'] = seen
+            if not headlines and self.briefing_location:
+                from news.periodic import time_weather_briefing
+                metrics['news_tamil'] = True
+                metrics['periodic_only'] = True
+                return time_weather_briefing(self.briefing_location, self.check)
             if not headlines:
                 metrics['news_silent'] = True
                 return ('News check unavailable; no cached headlines presented as live.' if missing else
@@ -255,6 +261,10 @@ class ChatWorker(QThread):
                                           check, emit, metrics=metrics)
             if self.news_region is not None:
                 answer = self.run_news(metrics)
+                if self.briefing_location and not metrics.get('periodic_only'):
+                    from news.periodic import time_weather_briefing
+                    answer = time_weather_briefing(self.briefing_location, self.check) + '\n\n' + answer
+                    metrics['news_tamil'] = True
             elif self.backup is None:
                 answer = attempt(self.provider, self.model, self.key, self.messages,
                                  self.check, self.chunk.emit)
@@ -2405,7 +2415,9 @@ class Window(QMainWindow):
         self.news_panel.output.setPlainText('Reading publisher articles…' if detailed else 'Fetching current headlines…')
         self.start_worker(provider, model, key, [], 'news_briefing', news_region=region,
                           news_seen=self.store.get('news:seen', []) if automatic else None,
-                          news_detailed=detailed, news_query=query, news_previous=previous)
+                          news_detailed=detailed, news_query=query, news_previous=previous,
+                          briefing_location=(self.omega.location.text(), self.omega.latitude.value(),
+                                             self.omega.longitude.value()) if automatic else None)
 
     def open_network_diagnostics(self):
         if not self.policy.stopped:
@@ -4816,7 +4828,7 @@ class Window(QMainWindow):
         return key
 
     def start_worker(self, provider, model, key, messages, kind, backup=None, news_region=None,
-                     news_seen=None, news_detailed=False, news_query=None, news_previous=None):
+                     news_seen=None, news_detailed=False, news_query=None, news_previous=None, briefing_location=None):
         self.worker_kind = kind
         self.active_provider, self.active_model = provider, model
         self.chat_task = self.store.task(kind, provider + ' / ' + model)
@@ -4825,7 +4837,7 @@ class Window(QMainWindow):
                                  self.chat_ticket,
                                  backup=backup if kind == "chat" else None, news_region=news_region,
                                  news_seen=news_seen, news_detailed=news_detailed, news_query=news_query,
-                                 news_previous=news_previous)
+                                 news_previous=news_previous, briefing_location=briefing_location)
         self.refresh_brain_label()
         self.worker.chunk.connect(self.on_chunk)
         self.worker.result.connect(self.on_result)
