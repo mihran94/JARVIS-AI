@@ -26,7 +26,11 @@ def test_mixed_live_mode_hints_both_languages_and_allows_a_pause_between_them():
     mixed = setup_message('Friendly voice.', tamil_tanglish=True)['setup']
     assert automatic['inputAudioTranscription'] == {}
     assert mixed['inputAudioTranscription']['languageCodes'] == ['ta-IN', 'en-IN']
-    assert mixed['realtimeInputConfig']['automaticActivityDetection']['silenceDurationMs'] == 700
+    detection = mixed['realtimeInputConfig']['automaticActivityDetection']
+    assert detection['silenceDurationMs'] == 1000
+    assert detection['prefixPaddingMs'] == 300
+    assert detection['startOfSpeechSensitivity'] == 'START_SENSITIVITY_LOW'
+    assert detection['endOfSpeechSensitivity'] == 'END_SENSITIVITY_LOW'
     assert 'within one sentence' in mixed['systemInstruction']['parts'][0]['text']
 
 
@@ -90,6 +94,9 @@ def test_microphone_waits_after_the_speaker_finishes():
     live.set_state('speaking')
     live.flush_audio()
     assert live.state == 'speaking'
+    assert not live.speaker_tail.isActive()
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
     assert live.speaker_tail.isActive()
     live.speaker_tail.stop()
     live.speaker_tail.timeout.emit()
@@ -165,3 +172,71 @@ def test_completed_audio_turn_delivers_both_transcripts_once(monkeypatch):
     assert struct.unpack('<8h', playback_pcm(raw, 48000, 2)) == (
         -100, -100, 550, 550, 1200, 1200, 1200, 1200,
     )
+
+
+def test_fragmented_playback_buffers_briefly_but_releases_short_replies(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    fmt = QAudioFormat()
+    fmt.setChannelCount(1)
+    fmt.setSampleRate(24000)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    live.output_format = fmt
+    writes = []
+    live.output = type('Output', (), {'write': lambda _, data: writes.append(data) or len(data)})()
+    live.player = type('Sink', (), {'state': lambda _: QAudio.State.IdleState,
+                                     'bytesFree': lambda _: 10000})()
+    now = [0.0]
+    monkeypatch.setattr('desktop.live_voice.monotonic', lambda: now[0])
+    packet = bytes(960)
+    live.queue_audio(packet)
+    assert not writes
+    now[0] = 0.19
+    live.flush_audio()
+    assert writes == [packet]
+    for _ in range(9):
+        live.queue_audio(packet)
+    assert writes[1:] == [9 * packet]
+
+
+def test_noise_reduction_preserves_nearby_voice_after_quiet_background():
+    import numpy as np
+    from desktop.audio_echo import BackgroundNoiseReducer
+
+    reducer = BackgroundNoiseReducer()
+    background = np.full(320, 45, dtype=np.int16)
+    for _ in range(30):
+        quiet = reducer.filter(background, 16000)
+    assert 0 < int(quiet.max()) < int(background.max()) / 2
+    voice = np.full(320, 1200, dtype=np.int16)
+    reducer.filter(voice, 16000)
+    assert np.array_equal(reducer.filter(voice, 16000), voice)
+
+
+def test_short_reply_buffers_briefly_then_plays_every_sample(monkeypatch):
+    from types import SimpleNamespace
+    from desktop import live_voice
+
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    writes = []
+    live.output = SimpleNamespace(write=lambda chunk: writes.append(chunk) or len(chunk))
+    live.player = SimpleNamespace(state=lambda: QAudio.State.IdleState, bytesFree=lambda: 10000)
+    fmt = QAudioFormat()
+    fmt.setSampleRate(24000)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    live.output_format = fmt
+    clock = [1.]
+    monkeypatch.setattr(live_voice, 'monotonic', lambda: clock[0])
+    chunk = struct.pack('<h', 101) * 240
+    live.queue_audio(chunk)
+    live.queue_audio(chunk)
+    assert writes == []
+    clock[0] += 0.181
+    live.flush_audio()
+    assert writes == [chunk * 2]
+    live.queue_audio(chunk)
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    live.flush_audio()
+    assert writes == [chunk * 2, chunk]

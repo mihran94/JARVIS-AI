@@ -194,7 +194,9 @@ class Dock(QFrame):
 
 class FloatingAssistant(QWidget):
     def __init__(self, controller):
-        super().__init__()
+        # This remains a separate tool window, but its native lifetime must
+        # end with the controller's main window (including hidden mode).
+        super().__init__(controller.window)
         self.controller = controller
         self.setObjectName('omegaFloat')
         self.setWindowTitle('JARVIS floating assistant')

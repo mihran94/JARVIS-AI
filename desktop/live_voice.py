@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+from time import monotonic
 
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, QUrl, QUrlQuery, Signal
@@ -10,6 +11,7 @@ from PySide6.QtWebSockets import QWebSocket
 
 from desktop.audio_test import AudioTest
 from desktop.audio_echo import PlaybackEchoFilter
+from desktop.audio_noise import MicrophoneRumbleFilter
 
 
 MODEL = 'gemini-3.8-live'
@@ -21,6 +23,8 @@ ENDPOINT = (
 OUTPUT_RATE = 24000
 MAX_AUDIO_QUEUE = 2_000_000
 SPEAKER_TAIL_MS = 450
+PLAYBACK_LEAD_MS = 180
+SPEAKER_BUFFER_MS = 250
 
 
 def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
@@ -49,7 +53,14 @@ def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
     }
     setup['realtimeInputConfig'] = {
         'activityHandling': 'START_OF_ACTIVITY_INTERRUPTS',
-        'automaticActivityDetection': {'silenceDurationMs': 700, 'prefixPaddingMs': 120},
+        'automaticActivityDetection': {
+            # Quiet background must not repeatedly cancel the model's answer.
+            # Keep real speech barge-in and allow Tamil/Tanglish pauses.
+            'startOfSpeechSensitivity': 'START_SENSITIVITY_LOW',
+            'endOfSpeechSensitivity': 'END_SENSITIVITY_LOW',
+            'silenceDurationMs': 1000,
+            'prefixPaddingMs': 300,
+        },
     }
     return {'setup': setup}
 
@@ -82,8 +93,10 @@ class LiveVoice(QObject):
     status = Signal(str)
     turn_finished = Signal(str, str)
     heard_changed = Signal(str)
+    reply_changed = Signal(str)
     audio_level = Signal(int)
     output_level = Signal(int)
+    diagnostics = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -92,13 +105,22 @@ class LiveVoice(QObject):
         self.capture = self.player = None
         self.input = self.output = None
         self.pending = bytearray()
+        self.buffer_until = None
+        self.completed_turns = []
         self.echo_filter = PlaybackEchoFilter()
+        self.noise_filter = MicrophoneRumbleFilter()
+        self.noise_reduction = True
         self.transcript = ['', '']
         self.ignore_reply = False
-        self.awaiting_interrupt_ack = False
+        self.reply_complete = False
+        self.overlapping_input = ''
         self.muted = False
         self.readout = ''
         self.readout_finished = False
+        self.input_audio_bytes = 0
+        self.received_audio_bytes = 0
+        self.written_audio_bytes = 0
+        self.playback_underruns = 0
         self.frame_provider = None
         self.look_request = None
         self.look_timer = QTimer(self, singleShot=True, interval=200)
@@ -111,7 +133,7 @@ class LiveVoice(QObject):
         self.play_timer = QTimer(self, interval=20)
         self.play_timer.timeout.connect(self.flush_audio)
         self.speaker_tail = QTimer(self, singleShot=True, interval=SPEAKER_TAIL_MS)
-        self.speaker_tail.timeout.connect(lambda: self.set_state('listening'))
+        self.speaker_tail.timeout.connect(self.finish_playback)
 
     @property
     def active(self):
@@ -127,6 +149,17 @@ class LiveVoice(QObject):
             self.muted = muted
             if self.player is not None:
                 self.player.setVolume(0.0 if muted else 1.0)
+
+    def report_audio(self, event):
+        # Counts only: never retain microphone samples, transcripts or keys.
+        self.diagnostics.emit({
+            'event': event, 'state': self.state, 'muted': self.muted,
+            'input_bytes': self.input_audio_bytes,
+            'received_bytes': self.received_audio_bytes,
+            'written_bytes': self.written_audio_bytes,
+            'underruns': self.playback_underruns,
+            'pending_bytes': len(self.pending), 'speaker_open': self.output is not None,
+        })
 
     def start(self, key, guidance, *, tamil_tanglish=False, preferred_name='', readout='',
               microphone=None, output_device=None):
@@ -149,6 +182,9 @@ class LiveVoice(QObject):
             self.capture = QAudioSource(mic, self.input_format, self)
             self.capture.stateChanged.connect(self.audio_state_changed)
         self.player = QAudioSink(speaker, self.output_format, self)
+        # The GUI pumps PCM every 20 ms. A device's very small default buffer
+        # can drain between ticks or while a popup paints on Windows.
+        self.player.setBufferSize(self.output_format.bytesForDuration(SPEAKER_BUFFER_MS * 1000))
         self.player.setVolume(0.0 if self.muted else 1.0)
         self.player.stateChanged.connect(self.audio_state_changed)
         socket = self.socket = QWebSocket(parent=self)
@@ -213,6 +249,9 @@ class LiveVoice(QObject):
             self.reconnect_requested.emit()
 
     def audio_state_changed(self, state):
+        if (self.sender() is self.player and state == QAudio.State.IdleState
+                and self.state == 'speaking' and not self.reply_complete):
+            self.playback_underruns += 1
         if (state == QAudio.State.StoppedState and self.active
                 and self.sender() in (self.capture, self.player)
                 and self.sender().error() != QAudio.Error.NoError):
@@ -255,12 +294,15 @@ class LiveVoice(QObject):
         if not len(samples):
             return
         samples = self.echo_filter.filter(samples, self.input_format.sampleRate())
+        if self.noise_reduction:
+            samples = self.noise_filter.process(samples, self.input_format.sampleRate())
         peak = max(abs(int(samples.min())), abs(int(samples.max())))
         self.audio_level.emit(round(peak * 100 / 32768))
         if self.socket is not None and self.socket.bytesToWrite() > 128_000:
             self.stop('Live Voice connection is too slow to keep up with microphone audio.')
             return
         rate = self.input_format.sampleRate()
+        self.input_audio_bytes += samples.nbytes
         self.send({'realtimeInput': {'audio': {
             'mimeType': f'audio/pcm;rate={rate}',
             'data': base64.b64encode(samples.tobytes()).decode('ascii'),
@@ -300,37 +342,60 @@ class LiveVoice(QObject):
             content = packet.get('serverContent', {})
             interrupted = bool(content.get('interrupted'))
             new_speech = bool(content.get('inputTranscription', {}).get('text', '').strip())
-            acknowledged = interrupted and self.awaiting_interrupt_ack
-            cutoff = interrupted or (new_speech and self.state == 'speaking')
-            if cutoff and not acknowledged:
+            # Input transcripts may arrive after the first reply audio chunk.
+            # Only an explicit interruption cancels queued playback.
+            cutoff = interrupted
+            previous_overlap = self.overlapping_input
+            if new_speech and self.state == 'speaking' and not interrupted:
+                fragment = content['inputTranscription']['text']
+                self.overlapping_input = (previous_overlap + fragment)[:16000]
+            if interrupted:
+                self.report_audio('interrupted')
                 self.transcript = ['', '']
                 self.ignore_reply = True
                 self.interrupt()
                 if not self.active or self.socket is not socket:
                     return
-            if interrupted:
-                self.awaiting_interrupt_ack = False
-            elif cutoff:
-                self.awaiting_interrupt_ack = True
-            if new_speech:
+                if previous_overlap:
+                    self.transcript[0] = previous_overlap
+                self.overlapping_input = ''
+            if new_speech or (interrupted and previous_overlap):
                 self.ignore_reply = False
             for index, field in enumerate(('inputTranscription', 'outputTranscription')):
                 if index == 0 or (not self.ignore_reply and not cutoff):
+                    first_input = index == 0 and not self.transcript[0]
                     fragment = content.get(field, {}).get('text', '')
                     self.transcript[index] = (self.transcript[index] + fragment)[:16000]
                     if index == 0 and fragment:
+                        if first_input:
+                            self.report_audio('input_heard')
                         self.heard_changed.emit(self.transcript[0].strip())
+                        if not self.active or self.socket is not socket:
+                            return
+                    elif index == 1 and fragment and not self.readout:
+                        self.reply_changed.emit(self.transcript[1].strip())
                         if not self.active or self.socket is not socket:
                             return
             if not self.ignore_reply and not cutoff:
                 for part in content.get('modelTurn', {}).get('parts', []):
                     data = part.get('inlineData', {})
                     if data.get('mimeType', '').startswith('audio/pcm'):
-                        self.queue_audio(base64.b64decode(data['data'], validate=True))
+                        raw_audio = base64.b64decode(data['data'], validate=True)
+                        self.received_audio_bytes += len(raw_audio)
+                        self.queue_audio(raw_audio)
                         if not self.active or self.socket is not socket:
                             return
-            if content.get('turnComplete') and not (cutoff and (new_speech or acknowledged)):
-                self.awaiting_interrupt_ack = False
+            if content.get('generationComplete') and not self.ignore_reply and not cutoff:
+                # Audio generation can finish before the server closes the
+                # conversation turn. Release short buffered audio and the
+                # Speaking state without dispatching an unfinished command.
+                self.reply_complete = True
+                self.flush_audio()
+                self.report_audio('generation_complete')
+            if content.get('turnComplete') and not (cutoff and (new_speech or previous_overlap)):
+                self.overlapping_input = ''
+                self.reply_complete = True
+                self.report_audio('turn_complete')
                 completed = self.transcript
                 self.transcript = ['', '']
                 self.ignore_reply = False
@@ -338,9 +403,15 @@ class LiveVoice(QObject):
                     self.readout_finished = True
                     self.connection_timer.stop()
                     self.flush_audio()
-                else:
-                    if any(line.strip() for line in completed):
-                        self.turn_finished.emit(*(line.strip() for line in completed))
+                elif any(line.strip() for line in completed):
+                    turn = tuple(line.strip() for line in completed)
+                    if self.state == 'speaking':
+                        if len(self.completed_turns) >= 8:
+                            self.stop('Live Voice could not finish playing the buffered replies.')
+                            return
+                        self.completed_turns.append(turn)
+                    else:
+                        self.turn_finished.emit(*turn)
         except (AttributeError, KeyError, ValueError, TypeError, binascii.Error):
             self.stop('Gemini Live returned an unsupported audio response.')
 
@@ -348,8 +419,12 @@ class LiveVoice(QObject):
         if self.output is None:
             return
         self.speaker_tail.stop()
+        self.reply_complete = False
         if self.readout:
             self.connection_timer.start(12000)
+        # When the sink has drained, briefly accumulate network packets before playback.
+        if raw and not self.pending and self.player.state() == QAudio.State.IdleState:
+            self.buffer_until = monotonic() + PLAYBACK_LEAD_MS / 1000
         self.pending.extend(playback_pcm(raw, self.output_format.sampleRate(),
                                          self.output_format.channelCount()))
         if len(self.pending) > MAX_AUDIO_QUEUE:
@@ -362,6 +437,12 @@ class LiveVoice(QObject):
         if self.output is None:
             return
         if self.pending:
+            if self.buffer_until is not None:
+                target = self.output_format.bytesForDuration(PLAYBACK_LEAD_MS * 1000)
+                if (not self.reply_complete and len(self.pending) < target
+                        and monotonic() < self.buffer_until):
+                    return
+                self.buffer_until = None
             available = min(len(self.pending), self.player.bytesFree())
             if available > 0:
                 chunk = bytes(self.pending[:available])
@@ -369,6 +450,7 @@ class LiveVoice(QObject):
                 if written < 0:
                     self.stop('Live Voice could not write to the speaker.')
                 else:
+                    self.written_audio_bytes += written
                     played = microphone_pcm(chunk[:written], self.output_format.channelCount(),
                                             self.output_format.sampleFormat())
                     if len(played):
@@ -380,11 +462,23 @@ class LiveVoice(QObject):
         elif self.readout:
             if self.readout_finished and self.player.state() == QAudio.State.IdleState:
                 self.stop('Gemini finished reading aloud.')
-        elif (self.state == 'speaking' and self.player.state() == QAudio.State.IdleState
+        elif (self.reply_complete and self.state == 'speaking' and self.player.state() == QAudio.State.IdleState
               and not self.speaker_tail.isActive()):
             self.output_level.emit(0)
             # Windows can finish playback before the speaker echo has reached the mic.
             self.speaker_tail.start()
+
+    def finish_playback(self):
+        if (self.state != 'speaking' or self.readout or not self.reply_complete
+                or self.pending or self.player is None or self.player.state() != QAudio.State.IdleState):
+            return
+        socket = self.socket
+        turns, self.completed_turns = self.completed_turns, []
+        self.set_state('listening')
+        for turn in turns:
+            if self.state != 'listening' or self.socket is not socket:
+                break
+            self.turn_finished.emit(*turn)
 
     def interrupt(self):
         if self.state != 'speaking':
@@ -394,8 +488,11 @@ class LiveVoice(QObject):
             return
         self.transcript = ['', '']
         self.ignore_reply = True
+        self.overlapping_input = ''
         self.speaker_tail.stop()
+        self.buffer_until = None
         self.pending.clear()
+        self.completed_turns.clear()
         self.output_level.emit(0)
         player = self.player
         player.reset()
@@ -408,6 +505,7 @@ class LiveVoice(QObject):
         if self.output is None:
             self.stop('Live Voice could not reopen the speaker.')
             return
+        self.reply_changed.emit('')
         self.set_state('listening')
 
 
@@ -416,6 +514,7 @@ class LiveVoice(QObject):
         self.look_request = None
         if not self.active:
             return
+        self.report_audio('stopped')
         self.connection_timer.stop()
         self.play_timer.stop()
         self.video_timer.stop()
@@ -424,11 +523,15 @@ class LiveVoice(QObject):
         capture, self.capture = self.capture, None
         player, self.player = self.player, None
         self.input = self.output = None
+        self.buffer_until = None
         self.pending.clear()
+        self.completed_turns.clear()
         self.echo_filter.clear()
+        self.noise_filter.clear()
         self.transcript = ['', '']
         self.ignore_reply = False
-        self.awaiting_interrupt_ack = False
+        self.reply_complete = False
+        self.overlapping_input = ''
         self.readout = ''
         self.readout_finished = False
         if socket is not None:

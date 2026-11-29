@@ -21,4 +21,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      # Keep Qt native diagnostics visible on full-suite failures.
+      - run: python -m pytest -q --capture=tee-sys
+      - name: Smoke-test the Windows CMD source launcher
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          python -m venv --without-pip --system-site-packages .venv || exit /b 1
+          call START_JARVIS_M.cmd --dev-data --smoke-test

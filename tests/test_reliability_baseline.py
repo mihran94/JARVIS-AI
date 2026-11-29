@@ -81,6 +81,9 @@ class Audio(QObject):
     def setVolume(self, value):
         pass
 
+    def setBufferSize(self, value):
+        self.buffer_size = value
+
     def stop(self):
         pass
 
@@ -92,12 +95,16 @@ def test_late_packets_from_old_socket_cannot_stop_replacement_session(app, monke
     monkeypatch.setattr(live_voice, 'QWebSocket', Socket)
     monkeypatch.setattr(live_voice, 'QAudioSource', Audio)
     monkeypatch.setattr(live_voice, 'QAudioSink', Audio)
-    fmt = SimpleNamespace(sampleFormat=lambda: QAudioFormat.SampleFormat.Int16)
+    fmt = QAudioFormat()
+    fmt.setSampleRate(24000)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
     device = SimpleNamespace(preferredFormat=lambda: fmt, isNull=lambda: False,
                              isFormatSupported=lambda value: True)
     monkeypatch.setattr(live_voice.AudioTest, 'pcm_format', lambda value: fmt)
     live = live_voice.LiveVoice()
     live.start('test-key', 'test', microphone=device, output_device=device)
+    assert live.player.buffer_size == 12000
     old = live.socket
     live.stop()
     live.start('test-key', 'test', microphone=device, output_device=device)

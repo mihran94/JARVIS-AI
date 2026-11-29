@@ -326,5 +326,9 @@ def open_updates(window):
     select.clicked.connect(choose)
     apply.clicked.connect(install)
     undo.clicked.connect(restore)
-    dialog.exec()
-    dialog.deleteLater()
+    # Keep the application's existing event loop in charge. A nested exec()
+    # can dispatch callbacks from closing desktop/audio windows reentrantly.
+    # The parent retains the dialog; finished bounds its native lifetime.
+    dialog.finished.connect(dialog.deleteLater)
+    dialog.open()
+    return dialog

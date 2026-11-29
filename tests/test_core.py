@@ -190,3 +190,59 @@ def test_vault_fails_closed_outside_windows():
         pytest.skip('Windows vault checked in acceptance tests')
     with pytest.raises(RuntimeError):
         Vault().put('OpenAI', 'test-only')
+
+
+@pytest.mark.parametrize('provider_fails', [False, True])
+def test_stopped_mission_receipt_and_serialized_publication(tmp_path, provider_fails):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from security.policy import OutcomeUnknown
+
+    policy = Policy()
+    store = Store(tmp_path / 'db')
+    gateway = Gateway(policy, store)
+    old_ticket = policy.ticket()
+    entered, release, publishing, ready = (Event() for _ in range(4))
+    calls = []
+
+    def provider():
+        calls.append('provider')
+        entered.set()
+        assert release.wait(10)
+        if provider_fails:
+            raise RuntimeError('private provider diagnostic')
+        return 'private provider response'
+
+    def stale_publication():
+        publishing.set()
+        return policy.run_if_current(old_ticket, lambda: calls.append('stale publication'))
+
+    def fresh_dispatch():
+        action = Action('test', 'new owner request')
+        token = policy.approve(action, lambda _: True)
+        ready.set()
+        return policy.execute(action, token, lambda: calls.append('fresh dispatch'))
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        running = pool.submit(gateway.run, Action('mission_tool', 'test provider'),
+                              lambda _: True, provider, history_detail='Mission tool: test')
+        try:
+            assert entered.wait(3)
+            publication = pool.submit(stale_publication)
+            assert publishing.wait(3)
+            assert policy.stop()
+            policy.resume()
+            fresh = pool.submit(fresh_dispatch)
+            assert ready.wait(3)
+            assert calls == ['provider']
+        finally:
+            release.set()
+        with pytest.raises(OutcomeUnknown):
+            running.result(timeout=3)
+        with pytest.raises(Stopped):
+            publication.result(timeout=3)
+        fresh.result(timeout=3)
+    assert calls == ['provider', 'fresh dispatch']
+    row, = store.tasks()
+    assert (row['status'], row['detail']) == ('outcome unknown', 'Mission tool: test')

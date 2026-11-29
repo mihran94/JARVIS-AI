@@ -817,3 +817,59 @@ def test_inactive_live_session_never_labels_the_mic_live(tmp_path):
         assert 'MIC · READY' in window.prime_shell.footer_status.text()
     finally:
         window.close()
+
+
+def test_live_reply_caption_is_plain_text_and_only_completed_turn_enters_chat(tmp_path):
+    import json
+
+    app, window = make_window(tmp_path)
+    try:
+        voice = window.voice_session()
+        assistant = window.prime_chat.assistant
+        window.hologram_captions.setChecked(True)
+        window.voice_panel.microphone_muted = False
+        voice.set_state('listening')
+        before = list(window.store.messages(window.session))
+        for fragment in ('வணக்கம் ', '<Boss>'):
+            voice.receive(json.dumps({'serverContent': {'outputTranscription': {'text': fragment}}}))
+        assert assistant.caption.text() == 'JARVIS · வணக்கம் <Boss>'
+        assert assistant.heard.toPlainText() == 'JARVIS · வணக்கம் <Boss>'
+        assert assistant.caption.isVisibleTo(assistant)
+        assert window.store.messages(window.session) == before
+        voice.receive('{"serverContent":{"turnComplete":true}}')
+        assert window.store.messages(window.session)[-1]['content'] == 'வணக்கம் <Boss>'
+        window.hologram_captions.setChecked(False)
+        assistant.show_live_reply('a' * 400)
+        assert assistant.caption.isHidden()
+        assert len(assistant.caption.text()) < 200
+        voice.stop()
+        assert assistant.caption.text() == ''
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize('width', [1362, 760])
+def test_mission_approval_is_visible_and_clickable_in_the_current_chat(tmp_path, width):
+    from security.policy import Action
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    app, window = make_window(tmp_path)
+    try:
+        window.resize(width, 822)
+        current = window.pages.currentWidget()
+        window.propose_action('native-review', Action('mission_tool', 'launch_app(app=Calculator)'), {})
+        app.processEvents()
+        card = window.automation_panel.cards()[0]
+        assert window.pages.currentWidget() is current
+        assert window.prime_chat.conversation.parentWidget().isAncestorOf(card)
+        assert card.run_button.isVisibleTo(window)
+        point = card.run_button.mapTo(window, card.run_button.rect().center())
+        assert window.rect().contains(point)
+        assert window.childAt(point) is card.run_button
+        window.automation_panel.remove('native-review')
+        app.processEvents()
+        assert window.automation_panel.cards() == []
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
