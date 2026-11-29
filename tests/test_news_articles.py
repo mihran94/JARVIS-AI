@@ -87,3 +87,15 @@ def test_explicit_date_does_not_keep_the_publishers_relative_day_label():
 
     assert absolute_date_text('நேற்றைய தினம் (27.11.2026) விபத்து நடந்தது.') == '(27.11.2026) விபத்து நடந்தது.'
     assert absolute_date_text('விசாரணை இன்று தொடர்கிறது.') == 'விசாரணை இன்று தொடர்கிறது.'
+
+
+def test_srilanka_query_uses_country_feed():
+    from news.queries import news_query_argument
+    now = datetime(2026, 11, 29, 9, tzinfo=timezone.utc)
+    visited = []
+    def get(request):
+        visited.append(str(request.url))
+        return httpx.Response(200, text=f'<rss><channel><item><title>இலங்கை செய்தி</title><pubDate>{format_datetime(now)}</pubDate><link>https://www.vavuniyanet.com/news/story/</link></item></channel></rss>', headers={'content-type': 'application/rss+xml'})
+    topic = news_query_argument('srilanka news ellam sollu')
+    rows = regional_headlines(topic, lambda: None, now=now, transport=httpx.MockTransport(get))
+    assert rows and '/lanka-news/feed/' in visited[0]
