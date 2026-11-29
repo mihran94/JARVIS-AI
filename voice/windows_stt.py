@@ -69,6 +69,7 @@ class WindowsSpeechRecognizer:
     def __init__(self, consent: VoiceConsent | None = None, language: str = 'en'):
         if sys.platform != 'win32':
             raise VoiceUnavailable('Windows speech recognition needs Windows.')
+        self.allow_bare_wake = False
         try:
             load_system_speech()
             from System.Speech.Recognition import (  # noqa: F401 - imported for the side effect
@@ -110,6 +111,8 @@ class WindowsSpeechRecognizer:
             if grammar_kind == 'wake':
                 choices = Choices()
                 choices.Add(WAKE_PHRASE)
+                if self.allow_bare_wake:
+                    choices.Add('Jarvis')
                 builder = GrammarBuilder()
                 builder.Culture = culture
                 builder.Append(choices)
@@ -171,7 +174,10 @@ class WindowsSpeechRecognizer:
         result = self._recognize(timeout_seconds)
         if result is None:
             return '', ''
-        if (str(result.Text).strip().casefold() != WAKE_PHRASE.casefold()
+        accepted = {WAKE_PHRASE.casefold()}
+        if self.allow_bare_wake:
+            accepted.add('jarvis')
+        if (str(result.Text).strip().casefold() not in accepted
                 or float(result.Confidence) < 0.80):
             return '', ''
         return WAKE_PHRASE, ''

@@ -15,7 +15,8 @@ from desktop.live_voice import LiveVoice, setup_message
 
 
 @pytest.mark.parametrize('noise_reduction', [False, True])
-def test_microphone_stays_connected_while_gemini_is_speaking(monkeypatch, noise_reduction):
+@pytest.mark.parametrize('state', ['speaking', 'thinking'])
+def test_microphone_stays_connected_while_gemini_is_speaking(monkeypatch, noise_reduction, state):
     app = QApplication.instance() or QApplication([])
     live = LiveVoice()
     live.noise_reduction = noise_reduction
@@ -28,7 +29,7 @@ def test_microphone_stays_connected_while_gemini_is_speaking(monkeypatch, noise_
     live.input_format = fmt
     packets = []
     monkeypatch.setattr(live, 'send', packets.append)
-    live.set_state('speaking')
+    live.set_state(state)
     live.send_audio()
     delivered = np.frombuffer(base64.b64decode(packets[0]['realtimeInput']['audio']['data']), dtype='<i2')
     assert len(delivered) == len(samples)

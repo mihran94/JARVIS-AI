@@ -81,7 +81,7 @@ class VoiceWorker(QThread):
         self.consent = consent
         self._factory = recognizer_factory
         self._mode = mode
-        self.waiting_for_wake = mode in ('continuous', 'dialogue', 'wake')
+        self.waiting_for_wake = mode in ('continuous', 'dialogue', 'wake', 'wake_only')
         self._timeout = timeout
         self._language = language
         self.replies_muted = False
@@ -93,9 +93,16 @@ class VoiceWorker(QThread):
             self.failed.emit(str(error))
             return
         try:
-            native_gate = self._factory is default_recognizer_factory and self._mode in ('wake', 'dialogue', 'continuous')
-            recognizer = (WindowsSpeechRecognizer(self.consent, 'en') if native_gate
-                          else self._factory(self.consent, self._language))
+            native_gate = self._factory is default_recognizer_factory and self._mode in ('wake', 'dialogue', 'continuous', 'wake_only')
+            from voice import local_wake
+            if native_gate and self._mode == 'wake_only' and local_wake.ready():
+                recognizer = local_wake.LocalWakeRecognizer(self.consent)
+                native_gate = False
+            else:
+                recognizer = (WindowsSpeechRecognizer(self.consent, 'en') if native_gate
+                              else self._factory(self.consent, self._language))
+            if native_gate and self._mode == 'wake_only':
+                recognizer.allow_bare_wake = True
         except VoiceUnavailable as error:
             self.failed.emit(str(error))
             return
@@ -109,7 +116,17 @@ class VoiceWorker(QThread):
             set_level = getattr(recognizer, 'set_level_listener', None)
             if callable(set_level) and self._mode == 'once':
                 set_level(self.audio_level.emit)
-            if self._mode in ('dialogue', 'continuous'):
+            if self._mode == 'wake_only':
+                # The hidden assistant waits locally for the fixed wake phrase;
+                # it never opens dictation, speaks through SAPI or calls AI.
+                while self.consent.listening and not self.isInterruptionRequested():
+                    wake, _ = recognizer.wait_for_wake_phrase(self._timeout)
+                    if (wake or '').strip().casefold() == 'hey jarvis':
+                        if self.consent.listening and not self.isInterruptionRequested():
+                            self.wake_call.emit(wake, '')
+                        break
+                    QThread.msleep(120)
+            elif self._mode in ('dialogue', 'continuous'):
                 # One supervised turn: idle on the local wake recognizer,
                 # then capture an utterance with the dictation grammar.
                 # The desktop decides whether to send it; this worker never
@@ -284,6 +301,7 @@ class VoicePanel(QWidget):
         self.spoken_text = ''
         self.echo_guard = EchoGuard()
         self.continuous = False
+        self.continuous_mode = 'continuous'
         self.discard_recognition = False
         self.wake_timer = QTimer(self)
         self.wake_timer.setSingleShot(True)
@@ -442,8 +460,9 @@ class VoicePanel(QWidget):
         except VoiceError as error:
             self.status(str(error))
             return
-        if mode == 'continuous':
+        if mode in ('continuous', 'wake_only'):
             self.continuous = True
+            self.continuous_mode = mode
         self.discard_recognition = False
         self.worker = VoiceWorker(self.consent, self._recognizer_factory, mode=mode,
                                   language=self.language_code)
@@ -495,7 +514,7 @@ class VoicePanel(QWidget):
 
     def rearm_continuous(self):
         if self.continuous and self.consent.listening and not self.playback_busy:
-            self.listen('continuous')
+            self.listen(self.continuous_mode)
 
     def forward_audio_level(self, value):
         if self.sender() is self.worker and self.listening:

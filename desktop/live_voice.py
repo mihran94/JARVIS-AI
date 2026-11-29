@@ -288,7 +288,7 @@ class LiveVoice(QObject):
         if self.input is None:
             return
         pcm = bytes(self.input.readAll())
-        if not pcm or self.state not in ('listening', 'speaking'):
+        if not pcm or self.state not in ('listening', 'speaking', 'thinking'):
             return
         samples = microphone_pcm(pcm, self.input_format.channelCount(), self.input_format.sampleFormat())
         if not len(samples):
@@ -309,7 +309,7 @@ class LiveVoice(QObject):
         }}})
 
     def send_camera_frame(self):
-        if (self.state not in ('listening', 'speaking') or self.readout
+        if (self.state not in ('listening', 'speaking', 'thinking') or self.readout
                 or self.socket is None or self.frame_provider is None
                 or self.socket.bytesToWrite() > 128_000):
             return
@@ -342,6 +342,8 @@ class LiveVoice(QObject):
             content = packet.get('serverContent', {})
             interrupted = bool(content.get('interrupted'))
             new_speech = bool(content.get('inputTranscription', {}).get('text', '').strip())
+            if new_speech and self.state == 'thinking':
+                self.set_state('listening')
             # Input transcripts may arrive after the first reply audio chunk.
             # Only an explicit interruption cancels queued playback.
             cutoff = interrupted
@@ -373,6 +375,8 @@ class LiveVoice(QObject):
                         if not self.active or self.socket is not socket:
                             return
                     elif index == 1 and fragment and not self.readout:
+                        if self.state == 'listening':
+                            self.set_state('thinking')
                         self.reply_changed.emit(self.transcript[1].strip())
                         if not self.active or self.socket is not socket:
                             return
@@ -393,6 +397,8 @@ class LiveVoice(QObject):
                 self.flush_audio()
                 self.report_audio('generation_complete')
             if content.get('turnComplete') and not (cutoff and (new_speech or previous_overlap)):
+                if self.state == 'thinking':
+                    self.set_state('listening')
                 self.overlapping_input = ''
                 self.reply_complete = True
                 self.report_audio('turn_complete')

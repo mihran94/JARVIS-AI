@@ -530,6 +530,69 @@ def test_wake_displays_only_the_m_until_the_owner_requests_the_app(tmp_path, mon
         window.close()
 
 
+def test_hidden_wake_standby_stops_cloud_and_returns_after_hologram(tmp_path, monkeypatch):
+    app, window = make_window(tmp_path)
+    heard, cloud = [], []
+    try:
+        window.voice_panel.allow.setChecked(True)
+        window.store.set('voice:auto_gemini', True)
+        voice = window.voice_session()
+        voice.set_state('listening')
+        monkeypatch.setattr(window.voice_panel, 'listen', heard.append)
+        monkeypatch.setattr(window, 'start_automatic_voice', lambda: cloud.append(True))
+        window.hide()
+        window.enter_wake_standby()
+        window.hidden_wake_timer.stop()
+        window.arm_hidden_wake()
+        assert heard == ['wake_only']
+        assert voice.state == 'idle' and cloud == []
+        window.on_wake_detected('Hey Jarvis', '')
+        assert cloud == [True]
+        assert window.wake_overlay.isVisible() and not window.isVisible()
+        assert window.overlay_voice_session
+        window.wake_overlay.set_state('speaking')
+        voice.output_level.emit(75)
+        window.voice_panel.audio_level.emit(2)
+        assert window.wake_overlay._target_level == 75
+        window.wake_overlay.set_state('listening')
+        window.voice_panel.audio_level.emit(65)
+        voice.output_level.emit(0)
+        assert window.wake_overlay._target_level == 65
+        window.finish_wake_overlay()
+        window.hidden_wake_timer.stop()
+        assert not window.wake_overlay.isVisible()
+        assert window.wake_standby and not window.overlay_voice_session
+        window.leave_wake_standby()
+        assert not window.wake_standby
+        assert cloud == [True, True]
+    finally:
+        window.hidden_wake_timer.stop()
+        window.close()
+
+
+@pytest.mark.parametrize('blocked', ['permission', 'mute', 'stop'])
+def test_hidden_wake_standby_obeys_microphone_and_stop(tmp_path, monkeypatch, blocked):
+    app, window = make_window(tmp_path)
+    calls = []
+    try:
+        if blocked != 'permission':
+            window.voice_panel.allow.setChecked(True)
+        if blocked == 'mute':
+            window.voice_panel.microphone_muted = True
+        if blocked == 'stop':
+            window.policy.stop()
+        monkeypatch.setattr(window.voice_panel, 'listen', calls.append)
+        window.hide()
+        window.enter_wake_standby()
+        window.hidden_wake_timer.stop()
+        window.arm_hidden_wake()
+        assert calls == []
+        assert window.live_voice is None
+    finally:
+        window.hidden_wake_timer.stop()
+        window.close()
+
+
 def test_hud_links_voice_feedback_and_keyboard_emergency_stop(tmp_path):
     app, window = make_window(tmp_path)
     try:
