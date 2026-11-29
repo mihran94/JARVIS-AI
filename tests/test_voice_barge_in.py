@@ -144,3 +144,23 @@ def test_interrupt_after_server_completion_discards_queued_command():
     live.finish_playback()
     assert not live.completed_turns
     assert not turns
+
+
+def test_audio_generation_finishes_before_turn_without_dispatching_command(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    live = LiveVoice()
+    live.player = type('Speaker', (), {'state': lambda _: QAudio.State.IdleState})()
+    live.output = object()
+    live.set_state('speaking')
+    live.transcript = ['ஒரு quick break எடுக்கலாமா?', 'சரி, எடுக்கலாம்.']
+    turns = []
+    live.turn_finished.connect(lambda *turn: turns.append(turn))
+    flushed = []
+    monkeypatch.setattr(live, 'flush_audio', lambda: flushed.append(live.reply_complete))
+    live.receive('{"serverContent":{"generationComplete":true}}')
+    assert flushed == [True]
+    live.finish_playback()
+    assert live.state == 'listening'
+    assert turns == []
+    live.receive('{"serverContent":{"turnComplete":true}}')
+    assert turns == [('ஒரு quick break எடுக்கலாமா?', 'சரி, எடுக்கலாம்.')]

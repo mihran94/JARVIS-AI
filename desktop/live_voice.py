@@ -355,6 +355,12 @@ class LiveVoice(QObject):
                         self.queue_audio(base64.b64decode(data['data'], validate=True))
                         if not self.active or self.socket is not socket:
                             return
+            if content.get('generationComplete') and not self.ignore_reply and not cutoff:
+                # Audio generation can finish before the server closes the
+                # conversation turn. Release short buffered audio and the
+                # Speaking state without dispatching an unfinished command.
+                self.reply_complete = True
+                self.flush_audio()
             if content.get('turnComplete') and not (cutoff and (new_speech or previous_overlap)):
                 self.overlapping_input = ''
                 self.reply_complete = True
