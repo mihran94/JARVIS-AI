@@ -26,7 +26,11 @@ def test_mixed_live_mode_hints_both_languages_and_allows_a_pause_between_them():
     mixed = setup_message('Friendly voice.', tamil_tanglish=True)['setup']
     assert automatic['inputAudioTranscription'] == {}
     assert mixed['inputAudioTranscription']['languageCodes'] == ['ta-IN', 'en-IN']
-    assert mixed['realtimeInputConfig']['automaticActivityDetection']['silenceDurationMs'] == 700
+    detection = mixed['realtimeInputConfig']['automaticActivityDetection']
+    assert detection['silenceDurationMs'] == 1000
+    assert detection['prefixPaddingMs'] == 300
+    assert detection['startOfSpeechSensitivity'] == 'START_SENSITIVITY_LOW'
+    assert detection['endOfSpeechSensitivity'] == 'END_SENSITIVITY_LOW'
     assert 'within one sentence' in mixed['systemInstruction']['parts'][0]['text']
 
 

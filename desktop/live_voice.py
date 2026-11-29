@@ -52,7 +52,14 @@ def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
     }
     setup['realtimeInputConfig'] = {
         'activityHandling': 'START_OF_ACTIVITY_INTERRUPTS',
-        'automaticActivityDetection': {'silenceDurationMs': 700, 'prefixPaddingMs': 120},
+        'automaticActivityDetection': {
+            # Quiet background must not repeatedly cancel the model's answer.
+            # Keep real speech barge-in and allow Tamil/Tanglish pauses.
+            'startOfSpeechSensitivity': 'START_SENSITIVITY_LOW',
+            'endOfSpeechSensitivity': 'END_SENSITIVITY_LOW',
+            'silenceDurationMs': 1000,
+            'prefixPaddingMs': 300,
+        },
     }
     return {'setup': setup}
 
