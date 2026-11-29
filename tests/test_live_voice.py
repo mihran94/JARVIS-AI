@@ -191,12 +191,12 @@ def test_fragmented_playback_buffers_briefly_but_releases_short_replies(monkeypa
     packet = bytes(960)
     live.queue_audio(packet)
     assert not writes
-    now[0] = 0.11
+    now[0] = 0.19
     live.flush_audio()
     assert writes == [packet]
-    for _ in range(5):
+    for _ in range(9):
         live.queue_audio(packet)
-    assert writes[1:] == [5 * packet]
+    assert writes[1:] == [9 * packet]
 
 
 def test_noise_reduction_preserves_nearby_voice_after_quiet_background():
@@ -233,7 +233,7 @@ def test_short_reply_buffers_briefly_then_plays_every_sample(monkeypatch):
     live.queue_audio(chunk)
     live.queue_audio(chunk)
     assert writes == []
-    clock[0] += 0.101
+    clock[0] += 0.181
     live.flush_audio()
     assert writes == [chunk * 2]
     live.queue_audio(chunk)

@@ -23,7 +23,8 @@ ENDPOINT = (
 OUTPUT_RATE = 24000
 MAX_AUDIO_QUEUE = 2_000_000
 SPEAKER_TAIL_MS = 450
-PLAYBACK_LEAD_MS = 100
+PLAYBACK_LEAD_MS = 180
+SPEAKER_BUFFER_MS = 250
 
 
 def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
@@ -119,6 +120,7 @@ class LiveVoice(QObject):
         self.input_audio_bytes = 0
         self.received_audio_bytes = 0
         self.written_audio_bytes = 0
+        self.playback_underruns = 0
         self.frame_provider = None
         self.look_request = None
         self.look_timer = QTimer(self, singleShot=True, interval=200)
@@ -155,6 +157,7 @@ class LiveVoice(QObject):
             'input_bytes': self.input_audio_bytes,
             'received_bytes': self.received_audio_bytes,
             'written_bytes': self.written_audio_bytes,
+            'underruns': self.playback_underruns,
             'pending_bytes': len(self.pending), 'speaker_open': self.output is not None,
         })
 
@@ -179,6 +182,9 @@ class LiveVoice(QObject):
             self.capture = QAudioSource(mic, self.input_format, self)
             self.capture.stateChanged.connect(self.audio_state_changed)
         self.player = QAudioSink(speaker, self.output_format, self)
+        # The GUI pumps PCM every 20 ms. A device's very small default buffer
+        # can drain between ticks or while a popup paints on Windows.
+        self.player.setBufferSize(self.output_format.bytesForDuration(SPEAKER_BUFFER_MS * 1000))
         self.player.setVolume(0.0 if self.muted else 1.0)
         self.player.stateChanged.connect(self.audio_state_changed)
         socket = self.socket = QWebSocket(parent=self)
@@ -243,6 +249,9 @@ class LiveVoice(QObject):
             self.reconnect_requested.emit()
 
     def audio_state_changed(self, state):
+        if (self.sender() is self.player and state == QAudio.State.IdleState
+                and self.state == 'speaking' and not self.reply_complete):
+            self.playback_underruns += 1
         if (state == QAudio.State.StoppedState and self.active
                 and self.sender() in (self.capture, self.player)
                 and self.sender().error() != QAudio.Error.NoError):
