@@ -14,9 +14,10 @@ from urllib.parse import urlparse
 import httpx
 
 from providers.chat import ProviderError, TransientProviderError
+from core.local_endpoint import OLLAMA_BASE
 
-DEFAULT_ENDPOINT = 'http://127.0.0.1:11434/v1/chat/completions'
-TAGS_ENDPOINT = 'http://127.0.0.1:11434/api/tags'
+DEFAULT_ENDPOINT = OLLAMA_BASE + '/v1/chat/completions'
+TAGS_ENDPOINT = OLLAMA_BASE + '/api/tags'
 LOOPBACK_HOSTS = ('127.0.0.1', '::1', 'localhost')
 REQUEST_LIMIT = 100_000
 RESPONSE_LIMIT = 200_000
@@ -99,7 +100,7 @@ def stream_local(model, messages, check, emit, endpoint=DEFAULT_ENDPOINT, transp
     parts = []
     try:
         check()
-        with _local_client(timeout=httpx.Timeout(90 if planning else 30, connect=10),
+        with _local_client(timeout=httpx.Timeout(90, connect=10),
                            transport=transport) as client:
             with client.stream('POST', endpoint, json=payload) as response:
                 if response.status_code in (502, 503, 504):

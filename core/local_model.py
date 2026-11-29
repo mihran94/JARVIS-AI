@@ -34,15 +34,16 @@ import sys
 import time
 
 import httpx
+from core.local_endpoint import OLLAMA_BASE, OLLAMA_PORT
 
 #: The address the local model is reached on. The loopback interface only.
 LOCAL_HOST = '127.0.0.1'
 
 #: The port Ollama serves on by default.
-DEFAULT_PORT = 11434
+DEFAULT_PORT = OLLAMA_PORT
 
 #: The base address of the local model server.
-DEFAULT_BASE = f'http://{LOCAL_HOST}:{DEFAULT_PORT}'
+DEFAULT_BASE = OLLAMA_BASE
 
 #: The address the chat interface uses for the local provider.
 DEFAULT_ENDPOINT = f'{DEFAULT_BASE}/v1/chat/completions'

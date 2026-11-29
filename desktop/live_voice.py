@@ -29,7 +29,14 @@ PLAYBACK_LEAD_MS = 180
 SPEAKER_BUFFER_MS = 250
 
 
-def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
+def setup_message(guidance, *, tamil_tanglish=False, preferred_name='', web_search=False):
+    if web_search:
+        guidance += (' You have Google Search for current public information. Use it when asked for '
+                     'current news, local news such as Vavuniya/Sri Lanka, weather or market news. '
+                     'Search before answering those requests, distinguish publication dates from event dates, '
+                     'and name the source and date briefly in Tamil. Do not tell the user to search manually. '
+                     'If retrieval fails or no current report is found, say that clearly. Do not invent news '
+                     'or live prices. Never search private conversation details unless explicitly requested.')
     transcription = {}
     if tamil_tanglish:
         transcription = {'languageCodes': ['ta-IN', 'en-IN']}
@@ -64,6 +71,8 @@ def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
             'prefixPaddingMs': 300,
         },
     }
+    if web_search:
+        setup['tools'] = [{'googleSearch': {}}]
     return {'setup': setup}
 
 
@@ -99,6 +108,7 @@ class LiveVoice(QObject):
     audio_level = Signal(int)
     output_level = Signal(int)
     diagnostics = Signal(dict)
+    web_sources = Signal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -126,6 +136,10 @@ class LiveVoice(QObject):
         self.interruptions = 0
         self.audio_events = []
         self.frame_provider = None
+        self.retry_pending = False
+        self.retry_after_ms = 0
+        self.retry_not_before = 0.0
+        self.web_search = False
         self.look_request = None
         self.look_timer = QTimer(self, singleShot=True, interval=200)
         self.look_timer.timeout.connect(self.finish_look)
@@ -174,9 +188,13 @@ class LiveVoice(QObject):
         })
 
     def start(self, key, guidance, *, tamil_tanglish=False, preferred_name='', readout='',
-              microphone=None, output_device=None):
+              microphone=None, output_device=None, web_search=False):
         if self.active:
             return
+        self.retry_pending = False
+        self.web_search = bool(web_search)
+        self.retry_after_ms = 0
+        self.retry_not_before = 0.0
         mic = microphone if microphone is not None else QMediaDevices.defaultAudioInput()
         speaker = output_device if output_device is not None else QMediaDevices.defaultAudioOutput()
         input_format = mic.preferredFormat()
@@ -202,7 +220,8 @@ class LiveVoice(QObject):
             aec = AcousticEchoFilter(self.input_format.sampleRate(), noise_reduction=self.noise_reduction)
             self.echo_filter = aec if aec.available else PlaybackEchoFilter()
         socket = self.socket = QWebSocket(parent=self)
-        setup = setup_message(guidance, tamil_tanglish=tamil_tanglish, preferred_name=preferred_name)
+        setup = setup_message(guidance, tamil_tanglish=tamil_tanglish, preferred_name=preferred_name,
+                              web_search=self.web_search)
         socket.connected.connect(lambda: self.send(setup) if self.socket is socket else None)
         socket.textMessageReceived.connect(lambda data: self.receive_from(socket, data))
         socket.binaryMessageReceived.connect(lambda data: self.receive_from(socket, bytes(data)))
@@ -261,15 +280,24 @@ class LiveVoice(QObject):
     def connection_lost(self, *_):
         if self.sender() is self.socket:
             reconnect = not self.readout
-            self.stop('Gemini Live disconnected. Check Gemini access or start Live Voice again.')
+            reason = self.socket.closeReason().casefold()
+            quota = any(word in reason for word in ('quota', 'resource_exhausted', 'billing'))
+            self.retry_after_ms = 900000 if quota else 0
+            self.retry_not_before = monotonic() + self.retry_after_ms / 1000
+            self.retry_pending = reconnect
+            self.stop('Gemini voice quota is unavailable. Automatic retry in 15 minutes.' if quota else
+                      'Gemini Live disconnected. Check Gemini access or start Live Voice again.')
             if reconnect:
                 self.reconnect_requested.emit()
+            self.retry_pending = False
 
     def connection_timed_out(self):
         reconnect = not self.readout and self.state == 'connecting'
+        self.retry_pending = reconnect
         self.stop('Gemini Live did not connect. Check your provider and network.')
         if reconnect:
             self.reconnect_requested.emit()
+        self.retry_pending = False
 
     def audio_state_changed(self, state):
         if (self.sender() is self.player and state == QAudio.State.IdleState
@@ -292,7 +320,7 @@ class LiveVoice(QObject):
             self.play_timer.start()
             self.set_state('speaking')
             self.send({'realtimeInput': {'text': self.readout}})
-            self.connection_timer.start(12000)
+            self.connection_timer.start(30000 if self.web_search else 12000)
             return
         self.input = self.capture.start()
         if self.capture is None:
@@ -362,9 +390,30 @@ class LiveVoice(QObject):
                 self.open_audio()
                 return
             if 'goAway' in packet:
+                reconnect = not self.readout
+                self.retry_pending = reconnect
                 self.stop('Gemini Live ended this session. Start Live Voice to continue.')
+                if reconnect:
+                    self.reconnect_requested.emit()
+                self.retry_pending = False
                 return
             content = packet.get('serverContent', {})
+            grounding = content.get('groundingMetadata', {})
+            if isinstance(grounding, dict):
+                from news.briefing import safe_link
+                sources = []
+                chunks = grounding.get('groundingChunks', [])
+                for chunk in chunks[:12] if isinstance(chunks, list) else []:
+                    web = chunk.get('web', {}) if isinstance(chunk, dict) else {}
+                    if not isinstance(web, dict) or not isinstance(web.get('uri', ''), str):
+                        continue
+                    url = safe_link(web.get('uri', '')[:2048])
+                    if url:
+                        sources.append({'title': str(web.get('title', 'Web source'))[:200], 'url': url})
+                if sources:
+                    self.web_sources.emit(sources)
+                    if not self.active or self.socket is not socket:
+                        return
             interrupted = bool(content.get('interrupted'))
             new_speech = bool(content.get('inputTranscription', {}).get('text', '').strip())
             if new_speech and self.state == 'thinking':

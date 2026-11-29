@@ -3,6 +3,7 @@ from functools import lru_cache
 from importlib.util import find_spec
 import os
 from pathlib import Path
+import sys
 from time import monotonic
 
 from core.runtime_profile import DATA_FOLDER
@@ -27,7 +28,20 @@ def ready():
 
 
 @lru_cache(maxsize=1)
+def _native_runtime():
+    # The desktop already ships the matching MSVC runtime with Qt. Register
+    # that trusted package directory for optional inference DLLs too; never
+    # search the current directory or ask for a system-wide runtime install.
+    if sys.platform == 'win32' and hasattr(os, 'add_dll_directory'):
+        spec = find_spec('PySide6')
+        if spec is not None and spec.origin:
+            return os.add_dll_directory(str(Path(spec.origin).resolve().parent))
+    return None
+
+
+@lru_cache(maxsize=1)
 def _load_model(path):
+    _native_runtime()
     from faster_whisper import WhisperModel
 
     model = WhisperModel(str(path), device='cpu', compute_type='int8', local_files_only=True)
