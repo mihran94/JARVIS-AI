@@ -11,8 +11,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QStandardPaths, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QStandardPaths, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog
+from shiboken6 import isValid
 
 from automation import capcut_export, capcut_visual
 from desktop import app as desktop_app
@@ -194,12 +195,48 @@ def capcut(tmp_path, monkeypatch, qt_application_session):
             current.finished.emit()
         window.voice_panel.worker = None
         for worker in recognizers:
-            worker.deleteLater()
+            if isValid(worker):
+                worker.deleteLater()
+                QCoreApplication.sendPostedEvents(worker, QEvent.Type.DeferredDelete)
         window.close()
         window.deleteLater()
         qt_application_session.processEvents()
-        # processEvents alone leaves deferred deletes queued without exec().
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        # No exec() loop runs here. Flush only this fixture's owned objects;
+        # unrelated deferred objects may still need their own test teardown.
+        if isValid(window):
+            QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize('recognizer_already_deleted', [False, True])
+def test_fixture_teardown_deletes_only_owned_objects(
+        tmp_path, qt_application_session, recognizer_already_deleted):
+    unrelated = QObject()
+    unrelated_destroyed = Mock()
+    unrelated.destroyed.connect(unrelated_destroyed)
+    owned = []
+    try:
+        with pytest.MonkeyPatch.context() as patches:
+            with contextmanager(capcut.__wrapped__)(
+                    tmp_path, patches, qt_application_session) as case:
+                case.local_turn(VISUAL)
+                first = case.window.voice_panel.worker
+                code = case.window.voice_desktop_approval['code']
+                case.local_turn('decline action ' + code)
+                second = case.window.voice_panel.worker
+                owned = [case.window, first, second, *case.window.findChildren(QTimer)]
+                if recognizer_already_deleted:
+                    first.deleteLater()
+                    QCoreApplication.sendPostedEvents(first, QEvent.Type.DeferredDelete)
+                    assert not isValid(first)
+                # Another fixture may retain an object whose virtual callbacks
+                # require its own teardown. Our cleanup must not delete it.
+                unrelated.deleteLater()
+        assert isValid(unrelated)
+        unrelated_destroyed.assert_not_called()
+        assert all(not isValid(value) for value in owned)
+    finally:
+        if isValid(unrelated):
+            QCoreApplication.sendPostedEvents(unrelated, QEvent.Type.DeferredDelete)
 
 
 def review(case, mode, kind):

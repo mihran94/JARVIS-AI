@@ -2,6 +2,7 @@
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtGui import QTextCursor
+from shiboken6 import isValid
 
 from desktop.approval_review import ApprovalReviewText
 
@@ -26,9 +27,10 @@ def review(qt_application_session):
     try:
         yield settle
     finally:
-        widget.close()
-        widget.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        if isValid(widget):
+            widget.close()
+            widget.deleteLater()
+            QCoreApplication.sendPostedEvents(widget, QEvent.Type.DeferredDelete)
 
 
 @pytest.mark.parametrize('details', [
