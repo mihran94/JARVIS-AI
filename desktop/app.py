@@ -1,6 +1,7 @@
 import json
 import re
 import os
+import secrets
 from pathlib import Path
 import sys
 import uuid
@@ -73,6 +74,7 @@ from desktop.news_panel import NewsPanel
 from news.briefing import fallback_text, fetch_headlines, prompt_messages, source_text
 from desktop.network_metrics import NetworkSampler, format_network
 from desktop.voice_commands import parse_voice_command
+from desktop.voice_approval import is_voice_decision_attempt, parse_voice_decision
 from desktop.task_routing import match_task
 from desktop.video_export import AfterEffectsInputs, PreviewInputs, VideoExportWorker
 from video_studio.after_effects import after_effects_render
@@ -493,6 +495,10 @@ class Window(QMainWindow):
         self.document_under_read = None  # The document being previewed, if any.
         self.video_chat_brief = None
         self.chat_launch = None
+        self.voice_desktop_approval = None
+        self.voice_approval_codes = set()
+        self.voice_approval_timer = QTimer(self, singleShot=True, interval=90000)
+        self.voice_approval_timer.timeout.connect(self.expire_voice_desktop_approval)
         self.conversation_plan = ConversationPlan(self)
         self.launch_verification = None
         self.launch_timer = QTimer(self)
@@ -1433,10 +1439,18 @@ class Window(QMainWindow):
             self.wake_overlay.hide()
 
     def on_wake_detected(self, transcript, command):
-        if not re.match(r'^hey\s+jarvis(?:$|[\s,.!?])', (transcript or '').strip(), re.I):
-            return
         if (self.policy.stopped or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening):
+            return
+        original = (self.voice_panel.final_recognition_text
+                    if self.sender() is self.voice_panel else None)
+        text = (original if original is not None else command or '').strip()[:4000]
+        if self.handle_spoken_desktop_approval(text):
+            return
+        if not re.match(r'^hey\s+jarvis(?:$|[\s,.!?])', (transcript or '').strip(), re.I):
+            # Listen-once may recognize a bare "Jarvis" address. Only the
+            # narrowly parsed calculation review may use that final result.
+            self.prepare_spoken_calculation(text)
             return
         self.show_wake_overlay()
         if self.wake_standby:
@@ -1445,7 +1459,6 @@ class Window(QMainWindow):
             self.voice_panel.stop_continuous()
             self.start_automatic_voice()
             return
-        text = (command or '').strip()[:4000]
         request = addressed_request(text).casefold().strip(' .!?')
         if request in {'open jarvis', 'open jarvis app', 'app open', 'app open pannu', 'app திற',
                        'preview', 'show preview', 'show jarvis preview', 'preview kaattu', 'preview pannu', 'preview காட்டு',
@@ -1457,6 +1470,8 @@ class Window(QMainWindow):
         if not text:
             return
         self.show_hud_text('Heard: ' + text)
+        if self.prepare_spoken_calculation(text):
+            return
         if self.draft_spoken_desktop_action(text):
             return
         if not self.suggestion_mode.isChecked() and suggestion_argument(text) is None:
@@ -1480,12 +1495,14 @@ class Window(QMainWindow):
             self.on_voice_transcript(text)
 
     def on_voice_transcript(self, transcript):
-        """Draft spoken text on the main screen; never automatically send."""
+        """Draft speech, or review a bounded calculation and its exact code."""
         if (self.policy.stopped or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening):
             return
         text = (transcript or '').strip()[:4000]
         if not text:
+            return
+        if self.handle_spoken_desktop_approval(text) or self.prepare_spoken_calculation(text):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
             self.prime_chat.assistant.show_heard(text)
@@ -1629,6 +1646,8 @@ class Window(QMainWindow):
         return True
 
     def set_microphone_muted(self, muted):
+        if muted:
+            self.cancel_voice_desktop_approval('The microphone was muted.')
         if muted and hasattr(self, 'live_reconnect_timer'):
             self.live_reconnect_timer.stop()
         self.voice_panel.microphone_muted = muted
@@ -1679,6 +1698,8 @@ class Window(QMainWindow):
             self.voice_panel.listen('once')
 
     def on_live_mic_consent(self, allowed):
+        if not allowed:
+            self.cancel_voice_desktop_approval('Microphone permission was removed.')
         if not allowed and getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()
         if not allowed and hasattr(self, 'startup_microphone'):
@@ -1882,6 +1903,11 @@ class Window(QMainWindow):
             self.display_m_overlay('listening')
 
     def on_live_voice_state(self, state):
+        review = self.voice_desktop_approval
+        if review is not None and state in ('idle', 'connecting'):
+            live = self.live_voice
+            if review['origin'][0] == 'live' or (live is not None and not live.readout):
+                self.cancel_voice_desktop_approval('The voice connection changed.')
         if state == 'idle' and self.background_news_readout:
             self.background_news_readout = False
             self.hidden_wake_timer.start()
@@ -1922,6 +1948,8 @@ class Window(QMainWindow):
         if self.policy.stopped or self.voice_panel.microphone_muted or not (spoken or reply):
             return
         if spoken:
+            if self.handle_spoken_desktop_approval(spoken):
+                return
             self.prime_chat.assistant.show_heard(spoken)
             if self.route_interface_command(spoken):
                 return
@@ -1936,7 +1964,7 @@ class Window(QMainWindow):
             if request is not None:
                 kind, value = request
                 if kind == 'desktop':
-                    if self.queue_desktop_task(spoken, value):
+                    if self.queue_desktop_task(spoken, value, voice_review=value.app == 'Calculator'):
                         return
                 elif kind == 'launch' and self.chat_launch is None and self.desktop_pending is None:
                     self.queue_chat_launch(spoken, value)
@@ -5452,7 +5480,124 @@ class Window(QMainWindow):
         self.refresh_voice_hud()
         return True
 
+    def spoken_approval_source(self):
+        """Identify an actual final microphone result, never model output."""
+        source = self.sender()
+        panel = self.voice_panel
+        if source is panel:
+            worker = panel.final_recognition_worker
+            if (worker is not None and worker is panel.worker
+                    and not worker.isInterruptionRequested() and not panel.discard_recognition
+                    and not panel.live_voice_active and not panel.playback_busy):
+                return ('local', panel)
+        live = self.live_voice
+        if (source is not None and source is live and live.active and not live.readout
+                and live.socket is not None and live.final_turn_socket is live.socket):
+            return ('live', live, live.socket)
+        return None
+
+    def clear_voice_desktop_approval(self):
+        self.voice_approval_timer.stop()
+        self.voice_desktop_approval = None
+
+    def cancel_voice_desktop_approval(self, reason):
+        review = self.voice_desktop_approval
+        self.clear_voice_desktop_approval()
+        if (review is not None and self.chat_launch is review['pending']
+                and self.session == review['session']):
+            self.finish_chat_launch(False)
+            self.statusBar().showMessage(reason + ' Repeat the calculation request for a new review.', 15000)
+
+    def expire_voice_desktop_approval(self):
+        review = self.voice_desktop_approval
+        if review is None:
+            return
+        remaining = review['expires'] - time.monotonic()
+        if remaining > 0:
+            self.voice_approval_timer.start(max(1, int(remaining * 1000) + 1))
+            return
+        self.cancel_voice_desktop_approval('The 90-second voice review expired.')
+
+    def arm_voice_desktop_approval(self, summary):
+        """Bind a code to the exact Calculator review already on this card."""
+        self.clear_voice_desktop_approval()
+        pending = self.chat_launch
+        panel = self.voice_panel
+        if (pending is None or pending[0] != 'Calculator'
+                or pending[2].kind != 'desktop_plan_approval'
+                or not panel.consent.listening or panel.microphone_muted):
+            return summary
+        code = f'{secrets.randbelow(1_000_000):06d}'
+        while code in self.voice_approval_codes:
+            code = f'{secrets.randbelow(1_000_000):06d}'
+        self.voice_approval_codes.add(code)
+        live = self.live_voice
+        origin = (('live', live, live.socket) if live is not None and live.active
+                  and live.socket is not None and not live.readout else ('local', panel))
+        digits = ' '.join(code)
+        label = (summary + f'\n\nVoice review: say "approve action {digits}" or '
+                 f'"decline action {digits}". This review expires in 90 seconds.')
+        self.voice_desktop_approval = dict(
+            code=code, pending=pending, action=pending[2], digest=pending[2].digest,
+            session=self.session, ticket=pending[1], origin=origin,
+            consent_revision=panel.consent.revision,
+            expires=time.monotonic() + 90, label=label)
+        self.voice_approval_timer.start(90000)
+        return label
+
+    def handle_spoken_desktop_approval(self, text):
+        if not is_voice_decision_attempt(text):
+            return False
+        decision = parse_voice_decision(text)
+        source = self.spoken_approval_source()
+        review = self.voice_desktop_approval
+        panel = self.voice_panel
+        if (decision is None or source is None or review is None
+                or not panel.consent.listening or panel.microphone_muted
+                or self.policy.stopped or self.close_when_done):
+            self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current calculation review.', 15000)
+            return True
+        if decision.code != review['code']:
+            self.statusBar().showMessage('That code does not match the current calculation review. No action ran.', 15000)
+            return True
+        pending = self.chat_launch
+        current = (pending is review['pending'] and self.session == review['session']
+                   and pending[2] is review['action'] and pending[2].digest == review['digest']
+                   and not self.chat_approval.isHidden()
+                   and self.chat_approval_label.text() == review['label']
+                   and source == review['origin']
+                   and panel.consent.revision == review['consent_revision'])
+        try:
+            self.policy.check(review['ticket'])
+        except Stopped:
+            current = False
+        if not current or time.monotonic() >= review['expires']:
+            self.cancel_voice_desktop_approval('The voice review is no longer current.')
+            return True
+        # Consume before the existing gateway: a duplicate final transcript
+        # cannot approve this task again or approve a following plan step.
+        self.clear_voice_desktop_approval()
+        self.finish_chat_launch(decision.approved)
+        return True
+
+    def prepare_spoken_calculation(self, text):
+        """A bounded calculation may create a review, never execute itself."""
+        if self.spoken_approval_source() is None or suggestion_argument(text) is not None:
+            return False
+        try:
+            task = parse_local_desktop_request(text)
+        except ValueError:
+            return False
+        if task is None or task.app != 'Calculator':
+            return False
+        if self.worker is not None or self.prompt.toPlainText().strip():
+            self.statusBar().showMessage('Finish the current task or draft before requesting a calculation.', 15000)
+            return True
+        self.queue_desktop_task(text, task, voice_review=True)
+        return True
+
     def finish_chat_launch(self, approved):
+        self.clear_voice_desktop_approval()
         pending, self.chat_launch = self.chat_launch, None
         self.chat_approval.hide()
         self.refresh_voice_hud()
@@ -5528,7 +5673,7 @@ class Window(QMainWindow):
 
     # ── saved projects, editors and routines ─────────────────────────────
 
-    def queue_desktop_task(self, command, task):
+    def queue_desktop_task(self, command, task, *, voice_review=False):
         """Review exact text before doing anything to a Windows application."""
         if (self.chat_launch is not None or self.desktop_pending is not None
                 or self.launch_verification is not None):
@@ -5543,6 +5688,8 @@ class Window(QMainWindow):
         step = 'open, clear and calculate' if calculator else (
             'open and type' if task.launch else 'type into active window')
         scope = ApprovalScope.ROUTINE if calculator else ApprovalScope.ALWAYS
+        if voice_review and calculator:
+            scope = ApprovalScope.ALWAYS
         if task.app == 'Notepad':
             scope = ApprovalScope.LOCAL_WRITE
         destination = None
@@ -5578,8 +5725,11 @@ class Window(QMainWindow):
                       f'Review desktop task: {step} in {task.app}. '
                       'The full text to be inserted follows; approve only if correct:\n'
                       + task.text + '\nThe target window must be verified before typing.')
-        self.show_local_system_reply(command, review)
-        self.chat_approval_label.setText(summary)
+        # Do not read the acceptance phrase into a live microphone. The full
+        # action and its code remain visible for the owner to say themselves.
+        self.show_local_system_reply(command, review, speak=not calculator)
+        self.chat_approval_label.setText(self.arm_voice_desktop_approval(summary)
+                                        if calculator else summary)
         self.chat_approval_label.setToolTip(f'Exact action content fingerprint: {digest}')
         self.chat_approval.show()
         self.refresh_voice_hud()
@@ -7599,6 +7749,7 @@ class Window(QMainWindow):
         if self.worker is not None:
             return
         if self.confirm(Action('delete_conversation', self.session)):
+            self.cancel_voice_desktop_approval('The conversation was deleted.')
             if self.live_voice is not None:
                 self.live_voice.stop()
             self.prime_chat.assistant.clear_voice_preview()
@@ -8187,6 +8338,7 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        self.clear_voice_desktop_approval()
         mission_in_flight = self.policy.stop()
         controller = getattr(self, 'mission_controller', None)
         if controller is not None:
@@ -8384,6 +8536,7 @@ class Window(QMainWindow):
         self.request_exit()
 
     def closeEvent(self, event):
+        self.cancel_voice_desktop_approval('The JARVIS window was closed.')
         self.selected_app_window = None
         if getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()

@@ -289,6 +289,10 @@ class VoicePanel(QWidget):
         self._recognizer_factory = recognizer_factory or default_recognizer_factory
         self._speaker_factory = speaker_factory or default_speaker_factory
         self.worker = None
+        # Set only while a final result from the current recognizer is emitted.
+        # Desktop approval handling uses this provenance, never arbitrary text.
+        self.final_recognition_worker = None
+        self.final_recognition_text = None
         self.audio_test_active = False
         self.live_voice_active = False
         self.speaker_worker = None
@@ -552,6 +556,18 @@ class VoicePanel(QWidget):
         return (self.consent.listening and
                 (source is None or (source is self.worker and not self.discard_recognition)))
 
+    def emit_final_recognition(self, signal, *values, utterance=None):
+        source = self.sender()
+        verified = (source is not None and source is self.worker
+                    and self.accepts_recognition() and not source.isInterruptionRequested())
+        self.final_recognition_worker = source if verified else None
+        self.final_recognition_text = utterance if verified else None
+        try:
+            signal.emit(*values)
+        finally:
+            self.final_recognition_worker = None
+            self.final_recognition_text = None
+
     def on_transcript(self, text):
         """Show what was heard and whether it was a wake call."""
         if self.sender() is not None and not self.accepts_recognition():
@@ -571,9 +587,9 @@ class VoicePanel(QWidget):
         if not self.accepts_recognition():
             return
         if match.is_wake_call:
-            self.wake_detected.emit(text, command or '')
+            self.emit_final_recognition(self.wake_detected, text, command or '', utterance=text)
         elif text.strip():
-            self.utterance_detected.emit(text.strip())
+            self.emit_final_recognition(self.utterance_detected, text.strip(), utterance=text)
 
     def on_wake_started(self):
         if self.accepts_recognition() and not self.microphone_muted:
@@ -590,7 +606,7 @@ class VoicePanel(QWidget):
         if command:
             line += f'\nCommand: {command}'
         self.append(line)
-        self.wake_detected.emit(transcript, command)
+        self.emit_final_recognition(self.wake_detected, transcript, command, utterance=command)
 
     def speak(self):
         """Start optional text-to-speech without blocking Emergency Stop."""

@@ -114,6 +114,8 @@ class LiveVoice(QObject):
         self.pending = bytearray()
         self.buffer_until = None
         self.completed_turns = []
+        # Valid only during a final user-turn signal from this exact socket.
+        self.final_turn_socket = None
         self.echo_filter = PlaybackEchoFilter()
         self.noise_filter = MicrophoneRumbleFilter()
         self.noise_reduction = True
@@ -370,6 +372,15 @@ class LiveVoice(QObject):
         if self.socket is socket:
             self.receive(raw)
 
+    def emit_finished_turn(self, turn, socket):
+        if not self.active or self.socket is not socket:
+            return
+        self.final_turn_socket = socket if not self.readout else None
+        try:
+            self.turn_finished.emit(*turn)
+        finally:
+            self.final_turn_socket = None
+
     def receive(self, raw):
         if not self.active:
             return
@@ -471,7 +482,7 @@ class LiveVoice(QObject):
                             return
                         self.completed_turns.append(turn)
                     else:
-                        self.turn_finished.emit(*turn)
+                        self.emit_finished_turn(turn, socket)
         except (AttributeError, KeyError, ValueError, TypeError, binascii.Error):
             self.stop('Gemini Live returned an unsupported audio response.')
 
@@ -540,7 +551,7 @@ class LiveVoice(QObject):
         for turn in turns:
             if self.state != 'listening' or self.socket is not socket:
                 break
-            self.turn_finished.emit(*turn)
+            self.emit_finished_turn(turn, socket)
 
     def interrupt(self):
         if self.state != 'speaking':
@@ -578,6 +589,7 @@ class LiveVoice(QObject):
 
 
     def stop(self, message='Live Voice stopped. The microphone is closed.'):
+        self.final_turn_socket = None
         self.look_timer.stop()
         self.look_request = None
         if not self.active:

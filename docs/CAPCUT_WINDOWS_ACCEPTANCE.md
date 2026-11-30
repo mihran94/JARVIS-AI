@@ -1,11 +1,10 @@
 # Windows acceptance handoff: CapCut and a spoken calculation note
 
-Prepared on 30 November 2026 (Europe/Paris) for a Windows-connected development
-agent, including **Jarvis development** if that agent becomes available.
+Prepared on 30 November 2026 (Europe/Paris) for a Windows-connected test agent.
 
-**Execution status: NOT RUN in this session.** The available desktop was Linux;
-no Windows executor or callable task for the named dot was exposed. Preparing
-this document does not mean it was delivered to that dot or that a PC test ran.
+**Physical execution status: NOT RUN for these review changes.** The source
+review environment provided a Linux desktop and no Windows executor. This
+document is an execution handoff, not evidence that a PC test ran.
 
 Use the existing JARVIS-AI repository and the reviewed source for
 [PR #135](https://github.com/mihran94/JARVIS-AI/pull/135), together with its
@@ -27,8 +26,8 @@ export test. This handoff closes that remaining acceptance gap.
 - Use saved, already-authorized Gemini, microphone and device settings. The
   visual editor sends the reviewed CapCut client-area images and task text to
   Gemini. Do not copy keys into a test report or bypass a sharing/approval gate.
-- The user has gone to sleep. Continue quiet checks that are already authorized.
-  Do not start loud playback or a microphone acceptance session unless the
+- For unattended runs, continue quiet checks that are already authorized.
+  Do not start audible playback or a microphone acceptance session unless the
   existing authorization and environment support it. A real spoken-input or
   audible-response check can remain **BLOCKED — owner/device participation**.
 - Preserve the user's approval mode and permission settings. If a check requires
@@ -69,7 +68,7 @@ The reviewed source has these specific boundaries:
 | Visual approval | `Window.start_capcut_visual` calls the existing `self.confirm` dialog | No dedicated spoken approval route was found in the inspected command handlers. Do not invent an `approve` command or click the dialog and label the run voice-only. |
 | Current-project export | `export current capcut project` or `save open capcut export` through `route_video_brief`/`route_task` | The one-shot/typed path exists. Gemini Live's completed-turn handler does not call `route_task`; its spoken export routing needs a real check. |
 | Export destination and approval | `QFileDialog.getSaveFileName`, then `self.confirm` | A manual file selection or confirmation makes this stage a component test. Record a missing spoken path/approval as a voice-only blocker. |
-| Calculation note | `local_voice_request` parses the complete calculation-and-filename request; `queue_desktop_task` shows the exact expression and Documents path | The inspected flow uses the chat Approve/Decline controls. Keep spoken approval acceptance separate from the already-tested parser and save/readback code. |
+| Calculation note | Final Live/local recognition prepares a reviewed Calculator action. The card shows the expression, Documents path and current six-digit code | Say `approve action` or `decline action` with that exact code within 90 seconds. Only the current final microphone turn can answer it. Keep physical speech acceptance separate from the synthetic routing tests. |
 
 Do not enable automatic/full-control mode as a substitute for implementing and
 testing the requested voice approval. If a voice-only stage stops at a dialog,
@@ -148,8 +147,11 @@ implemented grammar accepts this exact shape; substitute a fresh allowed name:
 
 Record the microphone Heard text before any correction. The reviewed approval
 must show `17 * 23` and the full destination under Windows Documents. Check that
-no action occurs before the required approval. Record how approval was given;
-the current chat-button route alone does not pass spoken approval acceptance.
+no action occurs before the required approval. On the candidate containing
+[spoken Calculator approval](VOICE_ACTION_APPROVAL.md), say `approve action`
+followed by the six digits on the current card. The exact code is consumed once
+and expires after 90 seconds. Record the actual heard phrase and approval
+method; clicking the existing button alone does not pass spoken acceptance.
 
 After the authorized action runs, require all of the following:
 

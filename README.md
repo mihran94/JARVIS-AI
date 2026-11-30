@@ -30,6 +30,13 @@ editor contents. JARVIS exports those contents to a new UTF-8 text file and
 reads it back before offering **Open saved file**. Choose a fresh filename for
 each run. The open Notepad tab remains a separate draft.
 
+With an already enabled Live Voice or local listening session, a Calculator
+review can also show a six-digit action code. Review the expression and save
+path, then say `approve action` followed by the current six digits, or
+`decline action` to refuse it. The code expires after 90 seconds and can be
+used once. See [spoken Calculator approval](docs/VOICE_ACTION_APPROVAL.md)
+for supported phrases and the remaining physical microphone checks.
+
 ### Control an installed Windows app
 
 From JARVIS Chat or Live Voice, use these local commands:
