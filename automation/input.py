@@ -332,17 +332,23 @@ def activate_window(process_id: int, *, foreground=None, title=None) -> str:
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL('user32', use_last_error=True)
+    from automation.inspection import is_cloaked
     found = []
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetWindowTextW.restype = ctypes.c_int
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def collect(hwnd, _):
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value == process_id and user32.IsWindowVisible(hwnd):
+        if pid.value == process_id and user32.IsWindowVisible(hwnd) and not is_cloaked(hwnd):
             if title is not None:
                 label = ctypes.create_unicode_buffer(32768)
                 user32.GetWindowTextW(hwnd, label, len(label))
@@ -360,7 +366,21 @@ def activate_window(process_id: int, *, foreground=None, title=None) -> str:
             'which one to bring forward. Close the extra one and try again.')
     user32.ShowWindow(found[0], 9)  # SW_RESTORE
     user32.SetForegroundWindow(found[0])
-    time.sleep(SETTLE_SECONDS)
+    from automation.win_controls import foreground_window, window_process
+    import os
+    deadline = time.monotonic() + 0.75
+    while foreground_window() != found[0]:
+        if time.monotonic() >= deadline:
+            raise FocusLost('Windows did not bring the requested app to the front. No input was sent.')
+        time.sleep(0.01)
+        current = foreground_window()
+        # The closing approval dialog can reactivate its JARVIS owner after
+        # the first foreground request. Retry only during that transition;
+        # never override a different application that the owner switched to.
+        if current is None or window_process(current) == os.getpid():
+            user32.SetForegroundWindow(found[0])
+        elif current != found[0]:
+            raise FocusLost('Another app took focus. No input was sent.')
     return f'Process {process_id} was brought forward.'
 
 

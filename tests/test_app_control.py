@@ -9,12 +9,61 @@ from automation.input import InputRefused
 from security.policy import Stopped
 
 
+def test_focus_waits_for_approval_owner(monkeypatch):
+    states = iter([None, None, app_control.os.getpid()])
+    monkeypatch.setattr(app_control, '_application', lambda _: 'CalculatorApp.exe')
+    monkeypatch.setattr(app_control.win_controls, 'foreground_process', lambda: next(states))
+    monkeypatch.setattr(app_control.time, 'sleep', lambda _: None)
+    activate = Mock()
+    monkeypatch.setattr(app_control, 'activate_window', activate)
+    app_control.focus_selected(42, 'Calculator')
+    activate.assert_called_once_with(42, title='Calculator')
+
+
+def test_focus_never_steals_from_another_app(monkeypatch):
+    monkeypatch.setattr(app_control, '_application', lambda _: 'CalculatorApp.exe')
+    monkeypatch.setattr(app_control.win_controls, 'foreground_process', lambda: 999999)
+    activate = Mock()
+    monkeypatch.setattr(app_control, 'activate_window', activate)
+    app_control.focus_selected(42, 'Calculator')
+    activate.assert_not_called()
+
+
+def test_calculator_frame_requires_system_host_and_exact_title(monkeypatch, tmp_path):
+    from automation import windows
+    monkeypatch.setattr(app_control, '_application', Mock(side_effect=InputRefused('blocked')))
+    monkeypatch.setattr(windows, 'system_app_directory', lambda: tmp_path)
+    process = SimpleNamespace(name=lambda: 'ApplicationFrameHost.exe',
+                              exe=lambda: str(tmp_path / 'ApplicationFrameHost.exe'))
+    monkeypatch.setattr(app_control.psutil, 'Process', lambda _: process)
+    assert app_control._window_application(42, 'Calculator') == 'ApplicationFrameHost.exe'
+    with pytest.raises(InputRefused):
+        app_control._window_application(42, 'Settings')
+    process.exe = lambda: str(tmp_path / 'fake' / 'ApplicationFrameHost.exe')
+    with pytest.raises(InputRefused):
+        app_control._window_application(42, 'Calculator')
+
+
 def item(name, kind, *, automation_id='', password=False, pid=42):
     return SimpleNamespace(Current=SimpleNamespace(
         Name=name, AutomationId=automation_id, ProcessId=pid, IsEnabled=True,
         IsOffscreen=False, IsPassword=password,
         ControlType=SimpleNamespace(ProgrammaticName=f'ControlType.{kind}'),
     ))
+
+
+def test_calculator_frame_only_accepts_its_verified_child_pid():
+    seven = item('Seven', 'Button', pid=84)
+    other = item('Seven', 'Button', pid=85)
+    assert app_control._usable(seven, 42) is None
+    token = app_control._calculator_frame_pids.set((42, 84))
+    try:
+        assert app_control._usable(seven, 42) == ('Seven', '', 'Button')
+        assert app_control._usable(other, 42) is None
+        assert app_control._usable(seven, 43) is None
+    finally:
+        app_control._calculator_frame_pids.reset(token)
+    assert app_control._usable(seven, 42) is None
 
 
 @pytest.fixture

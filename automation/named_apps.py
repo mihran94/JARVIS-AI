@@ -141,7 +141,7 @@ def resolve_window(name):
     matches = []
     for row in inspect_windows():
         try:
-            process = app_control._application(row['pid'])
+            process = app_control._window_application(row['pid'], row['title'])
             started = psutil.Process(row['pid']).create_time()
         except (psutil.Error, InputRefused):
             continue

@@ -7642,8 +7642,8 @@ class Window(QMainWindow):
             self.prompt.clear()
             return
         requested_mission = mission_argument(text)
-        if requested_mission is not None or self.mission_mode.isChecked():
-            goal = text if requested_mission is None else requested_mission
+        if requested_mission is not None:
+            goal = requested_mission
             if not goal:
                 self.statusBar().showMessage(
                     'Usage: /mission followed by the goal you want JARVIS to work on.',
@@ -7761,6 +7761,10 @@ class Window(QMainWindow):
             if self.route_task(text):
                 self.prompt.clear()
                 return
+        if analysis is None and self.mission_mode.isChecked():
+            self.prompt.clear()
+            self.start_mission_from_chat(text)
+            return
         self.send_chat_reply(text, analysis=analysis, use_notes=use_notes)
 
     def route_youtube(self, text):
