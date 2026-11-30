@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QObject, QStandardPaths, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QStandardPaths, Signal
 from PySide6.QtWidgets import QFileDialog
 
 from automation import capcut_export, capcut_visual
@@ -198,6 +198,8 @@ def capcut(tmp_path, monkeypatch, qt_application_session):
         window.close()
         window.deleteLater()
         qt_application_session.processEvents()
+        # processEvents alone leaves deferred deletes queued without exec().
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def review(case, mode, kind):
