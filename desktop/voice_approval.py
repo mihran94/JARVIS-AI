@@ -56,6 +56,11 @@ def is_voice_decision_attempt(text):
     return _PREFIX.match(_utterance(text)) is not None
 
 
+def parse_voice_review_navigation(text):
+    """Page a displayed review without deciding or changing its action."""
+    return {'review down': 'down', 'review up': 'up'}.get(_utterance(text))
+
+
 def parse_voice_decision(text):
     """Return an exact approve/decline decision with a six-ASCII-digit code.
 

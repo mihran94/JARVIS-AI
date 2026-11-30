@@ -74,7 +74,9 @@ from desktop.news_panel import NewsPanel
 from news.briefing import fallback_text, fetch_headlines, prompt_messages, source_text
 from desktop.network_metrics import NetworkSampler, format_network
 from desktop.voice_commands import parse_voice_command
-from desktop.voice_approval import is_voice_decision_attempt, parse_voice_decision
+from desktop.voice_approval import (is_voice_decision_attempt, parse_voice_decision,
+                                    parse_voice_review_navigation)
+from desktop.approval_review import ApprovalReviewText
 from desktop.capcut_voice import capcut_output_identity, parse_capcut_voice, resolve_capcut_output
 from desktop.task_routing import match_task
 from desktop.video_export import AfterEffectsInputs, PreviewInputs, VideoExportWorker
@@ -1459,6 +1461,7 @@ class Window(QMainWindow):
         text = (original if original is not None else command or '').strip()[:4000]
         if (self.handle_capcut_voice_interrupt(text)
                 or self.handle_spoken_desktop_approval(text)
+                or self.handle_voice_review_navigation(text)
                 or self.defer_capcut_voice_command(text)
                 or self.prepare_spoken_capcut(text)):
             return
@@ -1519,6 +1522,7 @@ class Window(QMainWindow):
             return
         if (self.handle_capcut_voice_interrupt(text)
                 or self.handle_spoken_desktop_approval(text)
+                or self.handle_voice_review_navigation(text)
                 or self.defer_capcut_voice_command(text)
                 or self.prepare_spoken_capcut(text)
                 or self.prepare_spoken_calculation(text)):
@@ -1972,6 +1976,7 @@ class Window(QMainWindow):
         if spoken:
             if (self.handle_capcut_voice_interrupt(spoken)
                     or self.handle_spoken_desktop_approval(spoken)
+                    or self.handle_voice_review_navigation(spoken)
                     or self.defer_capcut_voice_command(spoken)
                     or self.prepare_spoken_capcut(spoken)):
                 return
@@ -2888,10 +2893,7 @@ class Window(QMainWindow):
         approval_layout.addWidget(approval_title)
         approval_row = QHBoxLayout()
         approval_layout.addLayout(approval_row)
-        self.chat_approval_label = QLabel()
-        self.chat_approval_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.chat_approval_label.setWordWrap(True)
-        self.chat_approval_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.chat_approval_label = ApprovalReviewText()
         approval_row.addWidget(self.chat_approval_label, 1)
         self.chat_approve_button = self.button(
             approval_row, 'Approve', lambda: self.finish_chat_launch(True))
@@ -4031,6 +4033,7 @@ class Window(QMainWindow):
         self.chat_approval_label.setText(self.arm_voice_desktop_approval(action.target))
         self.chat_approval_label.setToolTip('Exact action content fingerprint: ' + action.digest)
         self.chat_approval.show()
+        self.reveal_voice_desktop_review()
         self.refresh_voice_hud()
 
     def prepare_spoken_capcut(self, text):
@@ -5792,6 +5795,17 @@ class Window(QMainWindow):
         self.voice_approval_timer.stop()
         self.voice_desktop_approval = None
 
+    def reveal_voice_desktop_review(self):
+        """Bring the code into view without replacing its microphone session."""
+        if self.voice_desktop_approval is None:
+            return
+        if self.omega is not None and self.omega.mode != 'Omega':
+            self.omega.switch('Omega', persist=False)
+        elif self.isMinimized() or not self.isVisible():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
     def cancel_voice_desktop_approval(self, reason):
         review = self.voice_desktop_approval
         self.clear_voice_desktop_approval()
@@ -5835,6 +5849,33 @@ class Window(QMainWindow):
             expires=time.monotonic() + 90, label=label)
         self.voice_approval_timer.start(90000)
         return label
+
+    def handle_voice_review_navigation(self, text):
+        direction = parse_voice_review_navigation(text)
+        review = self.voice_desktop_approval
+        if direction is None or review is None:
+            return False
+        panel = self.voice_panel
+        source = self.spoken_approval_source()
+        if (source is None or source != review['origin']
+                or not panel.consent.listening or panel.microphone_muted
+                or self.policy.stopped or self.close_when_done):
+            return True
+        pending = self.chat_launch
+        current = (pending is review['pending'] and self.session == review['session']
+                   and pending[2] is review['action'] and pending[2].digest == review['digest']
+                   and not self.chat_approval.isHidden()
+                   and self.chat_approval_label.text() == review['label']
+                   and panel.consent.revision == review['consent_revision'])
+        try:
+            self.policy.check(review['ticket'])
+        except Stopped:
+            current = False
+        if not current or time.monotonic() >= review['expires']:
+            self.cancel_voice_desktop_approval('The voice review is no longer current.')
+            return True
+        self.chat_approval_label.scroll_details(direction)
+        return True
 
     def handle_spoken_desktop_approval(self, text):
         if not is_voice_decision_attempt(text):
@@ -6023,6 +6064,7 @@ class Window(QMainWindow):
                                         if calculator else summary)
         self.chat_approval_label.setToolTip(f'Exact action content fingerprint: {digest}')
         self.chat_approval.show()
+        self.reveal_voice_desktop_review()
         self.refresh_voice_hud()
         return True
 

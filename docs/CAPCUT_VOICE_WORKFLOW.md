@@ -32,6 +32,10 @@ Visual editing also requires the configured Gemini provider and approval to
 share the visible CapCut client area and editing goal. This feature does not
 enable microphone permission or continuous listening for you.
 
+A spoken review brings the JARVIS window into view if it is hidden or minimized,
+while preserving the current recognition session. It does not start a new
+listener or reconnect Live Voice.
+
 ## Supported requests
 
 Keywords are case-insensitive. An optional leading address may be `Jarvis`,
@@ -79,6 +83,18 @@ current-project export and full MP4 destination. Check the intended project in
 CapCut as well. The adapter binds the editor window, but it does not fingerprint
 the project or timeline contents. If the project changes while the card is
 pending, decline that review and request a fresh one.
+
+Long goals and paths wrap in the review's plain-text details area, including
+long filenames without spaces. If the details overflow, say the exact phrase
+`review down` or `review up` from the current trusted voice session. Repeat as
+needed to inspect the full path before deciding. Only the current pending
+spoken review can be paged; these phrases scroll JARVIS's details, never the
+native CapCut window. The action code and Approve/Decline buttons remain
+visible outside the scrolling area.
+
+Paging does not approve, change the reviewed action or extend its lifetime.
+The original **90-second** expiry continues from when the card was prepared.
+If it expires before you finish reading, repeat the request for a fresh review.
 
 The card displays a six-digit code. Say `approve action` followed by **the six
 digits on the current card**, or `decline action` followed by that same code.

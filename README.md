@@ -53,6 +53,12 @@ seconds and one use. The intended CapCut editor is bound internally; the
 review does not fingerprint the project contents, so keep the intended project
 open until the action finishes.
 
+If long review details overflow, say `review down` or `review up` through the
+current listening session to read the rest. These phrases scroll only JARVIS's
+pending review; the code and Approve/Decline buttons stay visible. Paging does
+not control CapCut, approve or change the action, or restart the original
+90-second expiry.
+
 Export defaults to Windows Videos; `in documents` selects Documents. Safe
 filename spaces and case are preserved, and a terminal `dot mp4` becomes
 `.mp4`. The file must be new. The canonical folder and its complete parent

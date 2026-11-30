@@ -23,8 +23,9 @@ or local listening session. For example, say:
 
 > Jarvis, 17 times 23 calculate panni, ‘விடை’ன்னு போட்டு result-a Kanakku.txt-la save pannu
 
-The Chat card shows the expression, the destination, and a six-digit action
-code. Check that review, then speak the code **on that card**. If its example
+The review brings the JARVIS window into view without restarting its current
+microphone session. The Chat card shows the expression, the destination, and a
+six-digit action code. Check that review, then speak the code **on that card**. If its example
 code were `427619`, either of these would approve it:
 
 - `Jarvis approve action 427619`
@@ -54,6 +55,18 @@ an already enabled Live or local continuous listening session for successive
 utterances without another Talk-once interaction. CapCut keeps that existing
 Live session available for `stop CapCut` or `emergency stop`, and retains
 configured local continuous rearm. It does not enable an unconfigured listener.
+
+## Read a long review by voice
+
+Long details are plain text and wrap inside a bounded scrolling area. The full
+goal or destination remains available, including an unbroken long filename.
+For the current pending spoken review, say exactly `review down` or `review up`
+through its trusted final local/Live input. The action code and Approve/Decline
+buttons stay visible while the details scroll.
+
+These phrases page only the JARVIS review, never CapCut or another app. They do
+not approve, change the pending action or reset its original 90-second expiry.
+If the review expires, repeat the action request; paging cannot revive it.
 
 ## CapCut reviews
 

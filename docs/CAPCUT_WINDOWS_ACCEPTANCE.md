@@ -125,6 +125,21 @@ approve this export. Record any required manual interaction as partial
 acceptance. Repeat the path-selection check with a different fresh basename
 and `in documents`; do not overwrite the first run.
 
+Run a separate **long-review boundary check** with another fresh, accepted long
+filename and the actual supported window size/display scaling. This check is
+also **NOT RUN** until recorded on Windows:
+
+1. Compare the full recognized filename and canonical path with the review.
+   Long text, including a basename without spaces, must wrap without losing
+   characters. Inspect the beginning, middle and `.mp4` ending across pages.
+2. Speak `review down` and `review up` through the current final voice input.
+   Only the pending JARVIS details should scroll. The code and Approve/Decline
+   buttons must remain visible; no native CapCut input or export may occur.
+3. Confirm that paging preserves the exact action, destination and code. Keep
+   paging near the original 90-second deadline, then verify expiry still occurs
+   from initial review creation and the old code cannot approve afterward.
+   Use a fresh request for the subsequent happy-path export.
+
 Observe the separate export operation through completion. Record the actual
 output path, final size, modification time and SHA-256. Confirm that no existing
 file was overwritten. The current-project route does not receive an expected
@@ -192,6 +207,8 @@ failure checks from the hands-free happy-path record.
 | Say `decline action` with the current code | The review ends without CapCut input/export or calculation-note writes. |
 | Say “yes”, a wrong code, the previous task's code, or an already consumed code | No action starts. A code cannot migrate from visual editing to export or from one action to another. |
 | Wait past 90 seconds, then speak the old code | The expired review cannot execute. A repeated request produces a fresh review. |
+| Page an overflowing pending review with `review down` / `review up` | Full long details remain readable, code/buttons stay visible, and only JARVIS details scroll. The action/code and original 90-second expiry remain unchanged. |
+| Prepare a spoken review while JARVIS is hidden or minimized, using an already active voice session | JARVIS brings the review into view without replacing the microphone/Live session or enabling a new listener. |
 | Quote/negate a command, ask a question, or place the wake phrase inside another sentence | No embedded CapCut action is extracted from the raw final speech. A model reply or partial transcript cannot prepare or approve a review. |
 | Request another actionable task while CapCut is pending or running | The competing speech is refused. It does not replace the CapCut review/worker, create another code or queue a later action. |
 | A different task obtains the worker slot during review | CapCut reports busy and preserves that task without native dispatch. Exercise with a controlled harness if the normal UI cannot create this race. |
@@ -247,6 +264,7 @@ link for each outcome. The physical entries below intentionally start **NOT RUN*
 | Physical CapCut trim and pause | NOT RUN | Heard text, approval method, receipts, timeline state |
 | Current-project export and full file verification | NOT RUN | Output hash, probe/decode results, content check |
 | Voice-only export route, named path and one-use approval | NOT RUN | Raw speech, exact visible path/code, no manual picker/approval |
+| Long filename review and voice paging | NOT RUN | Complete path across pages, fixed code/buttons, no native input and original 90-second expiry |
 | Spoken calculation and Tamil file readback | NOT RUN | Heard text, approval, Calculator/Notepad/file evidence |
 | Spoken interruption/Emergency Stop | NOT RUN | Active task state, stop transcript, absence of later input |
 | Wrong/declined/stale code and competing speech | NOT RUN | Each review state, final recognized phrase and absence of dispatch |
