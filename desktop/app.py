@@ -1432,12 +1432,36 @@ class Window(QMainWindow):
         overlay.show()
         self.wake_overlay_timer.start(12000)
 
+    def wake_review_needs_live_voice(self, voice):
+        panel = self.voice_panel
+        if (voice is None or not voice.active or voice.readout or voice.socket is None
+                or self.policy.stopped or self.close_when_done
+                or not panel.consent.listening or panel.microphone_muted):
+            return False
+        review = self.voice_desktop_approval
+        if review is not None:
+            return (self.chat_launch is review['pending'] and self.session == review['session']
+                    and review['origin'] == ('live', voice, voice.socket)
+                    and panel.consent.revision == review['consent_revision']
+                    and time.monotonic() < review['expires'])
+        if self.capcut_voice_task_active() and not self.worker.isInterruptionRequested():
+            try:
+                self.capcut_voice_context['voice_check']()
+            except Stopped:
+                return False
+            return True
+        return False
+
     def finish_wake_overlay(self):
         if self.background_news_readout and self.live_voice and self.live_voice.active:
             self.wake_overlay_timer.start(1500)
             return
         if self.overlay_voice_session:
             voice = self.live_voice
+            if self.wake_review_needs_live_voice(voice):
+                self.wake_overlay.hide()
+                self.wake_overlay_timer.start(1500)
+                return
             if self.offline_voice_session and (self.worker is not None or self.voice_panel.playback_busy):
                 self.wake_overlay_timer.start(1500)
                 return
@@ -4115,7 +4139,7 @@ class Window(QMainWindow):
                 return save_open_capcut_export(output, checkpoint, expected_target=target)
 
             self.start_video_export(output, 'Exporting the reviewed CapCut project…', export,
-                                    capcut_context=dict(check=check_output, session=session))
+                                    capcut_context=dict(check=check_output, voice_check=check, session=session))
             return 'CapCut export started. Waiting for the verified MP4 result.'
 
         self.queue_capcut_voice_review(command, ticket, action, start)
@@ -4224,7 +4248,7 @@ class Window(QMainWindow):
                 self.render_chat()
             if voice_review:
                 self.capcut_voice_context = dict(
-                    worker=self.worker, check=check, session=session, task=self.chat_task)
+                    worker=self.worker, check=check, voice_check=voice_check, session=session, task=self.chat_task)
                 self.worker.progress.connect(self.on_capcut_voice_progress)
                 self.worker.result.connect(self.on_capcut_voice_visual_result)
                 self.worker.finished.connect(self.on_capcut_voice_finished)

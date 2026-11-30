@@ -228,3 +228,38 @@ def test_capcut_does_not_enable_unconfigured_local_listening(capcut, monkeypatch
     capcut.window.rearm_local_voice()
     assert not capcut.window.voice_rearm_timer.isActive()
     listen.assert_not_called()
+
+
+@pytest.mark.parametrize('stage', ['calculator', 'capcut', 'visual', 'export', 'ordinary'])
+def test_hidden_wake_timeout_preserves_only_current_live_review_or_work(capcut, stage):
+    from test_voice_action_approval import COMMAND
+
+    window = capcut.window
+    live, socket = capcut.live_session()
+    window.wake_standby = window.overlay_voice_session = True
+    window.display_m_overlay('listening')
+    if stage == 'calculator':
+        capcut.live_turn(COMMAND)
+    elif stage == 'capcut':
+        review(capcut, 'live', 'visual')
+    elif stage in ('visual', 'export'):
+        approve(capcut, stage, 'live')
+    pending = window.voice_desktop_approval
+    expiry = pending['expires'] if pending else None
+    window.finish_wake_overlay()
+    if stage == 'ordinary':
+        assert not window.overlay_voice_session
+        assert not live.active
+        return
+    assert window.overlay_voice_session and live.socket is socket and live.active
+    if stage in ('calculator', 'capcut'):
+        assert pending is not None and window.voice_desktop_approval is pending
+        assert pending['expires'] == expiry
+        pending['expires'] = 0
+        window.expire_voice_desktop_approval()
+    else:
+        assert window.capcut_voice_task_active()
+        assert not capcut.workers[-1].interrupted
+        window.cancel_capcut_voice_task('Stop')
+    window.finish_wake_overlay()
+    assert not live.active
