@@ -57,6 +57,7 @@ def project(tmp_path):
 def window(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     win = desktop.Window(tmp_path)
+    win.coding_provider.setCurrentText('Codex')
     monkeypatch.setattr(win, 'get_key', lambda provider: 'fake-key')
     # Trusted project steps must not open a real editor during tests.
     monkeypatch.setattr(desktop, 'open_project_in_editor',
@@ -303,6 +304,8 @@ def test_emergency_stop_cancels_the_task_and_it_stays_cancelled(tmp_path, monkey
             return 'should not get here'
 
         monkeypatch.setattr('developer_studio.codex_task.run_codex', refuse)
+        monkeypatch.setattr('developer_studio.codex_task.codex_executable',
+                            lambda: '/usr/bin/true')
         request = win.coding_request(ACCEPTANCE)
         win.start_coding_task(request, ACCEPTANCE)
         win.finish_coding_approval(True)

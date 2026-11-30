@@ -52,6 +52,7 @@ def project(tmp_path):
 def window(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     win = desktop.Window(tmp_path)
+    win.coding_provider.setCurrentText('Codex')
     monkeypatch.setattr(win, 'get_key', lambda provider: 'fake-key')
     # Routine task tests must never launch an editor on the owner's desktop.
     monkeypatch.setattr(desktop, 'open_project_in_editor',
@@ -233,6 +234,8 @@ def test_stop_cancels_the_task_and_resume_does_not_restart_it(tmp_path, monkeypa
             return 'should not get here'
 
         monkeypatch.setattr('developer_studio.codex_task.run_codex', refuse)
+        monkeypatch.setattr('developer_studio.codex_task.codex_executable',
+                            lambda: '/usr/bin/true')
         request = win.coding_request('open project-a and fix the login validation')
         win.start_coding_task(request, 'fix the login validation')
         win.finish_coding_approval(True)

@@ -6776,6 +6776,7 @@ class Window(QMainWindow):
         configured = next((item for item in launchers if item['name'] == editor), None)
         status = editor_status(editor, configured, self.assistant_language)
         routines = trusted_routines(self.store)
+        agent = self.selected_coding_provider() if request.make_change else None
         steps = []
         if request.open_project:
             steps.append({
@@ -6798,8 +6799,8 @@ class Window(QMainWindow):
                     command=project.test_command or '(none configured)'),
                 # A test command the owner has not trusted is approved on its
                 # own, separately from the change that produced it.
-                'approval': request.make_change or not (routines.get('tests:' + project.name)
-                                                         and project.test_command),
+                'approval': agent not in (None, 'Codex') or not (
+                    routines.get('tests:' + project.name) and project.test_command),
             })
         # The project is looked at before the model is called, so the report
         # can say what was found instead of what was assumed. This reads
@@ -6807,7 +6808,7 @@ class Window(QMainWindow):
         inspection = inspect_project(project.path)
         self.coding = {
             'request': request, 'project': project, 'editor': editor,
-            'coding_provider': self.selected_coding_provider() if request.make_change else None,
+            'coding_provider': agent,
             'editor_status': status, 'steps': steps, 'index': 0,
             'outcome': None, 'text': text,
             'inspection': inspection,
@@ -6844,7 +6845,7 @@ class Window(QMainWindow):
                           f'{project.name} · {self.coding_test_folder()} · {project.test_command}')
         change = request.change or project.name
         provider = coding['coding_provider']
-        return Action('coding_task',
+        return Action('codex_task' if provider == 'Codex' else 'coding_task',
                       f'{provider} may read project source · {project.name} · {project.path} · {change}')
 
     def render_coding_card(self):
@@ -6989,7 +6990,7 @@ class Window(QMainWindow):
             # separately from the change that produced it.
             self.queue_coding_approval(step, self.coding_action(step), None)
             return
-        self.run_coding_tests_for(project, project.folder)
+        self.run_coding_tests_for(project, self.coding_test_folder())
 
     def coding_action_gate(self, action, operation, *, trusted=False, read_only=False):
         """Run one task-card action through the approval gateway and Emergency Stop.
@@ -7548,7 +7549,8 @@ class Window(QMainWindow):
         self.coding_action_gate(
             action,
             lambda: self.start_test_run(project, folder, command),
-            trusted=not coding['request'].make_change and self.test_command_trusted(project, command))
+            trusted=(coding.get('coding_provider') in (None, 'Codex')
+                     and self.test_command_trusted(project, command)))
 
     def run_coding_tests_for(self, project, folder):
         """Start the project's configured tests in the background."""

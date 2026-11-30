@@ -64,6 +64,7 @@ def jarvis(tmp_path, monkeypatch):
     """
     app = QApplication.instance() or QApplication([])
     window = desktop.Window(tmp_path)
+    window.coding_provider.setCurrentText('Codex')
     monkeypatch.setattr(window, 'get_key', lambda provider: 'fake-key')
     # The workflow may approve an editor step; never launch the owner's editor.
     window.test_editor_launches = []
