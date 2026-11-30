@@ -151,6 +151,7 @@ class CodingMission:
         self.max_steps = max_steps
         self.worktree_root = Path(worktree_root) if worktree_root is not None else None
         self.workspace = None if self.worktree_root is not None else CodingWorkspace(folder)
+        self._git_config = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false']
 
     # ------------------------------------------------------------------
 
@@ -227,7 +228,8 @@ class CodingMission:
                 result.summary = f'Could not isolate the project. No edits were made. {error}'
                 return result
         registry = build_coding_registry(self.workspace, cancel=self.cancel,
-                                         review_only=self.worktree_root is not None)
+                                         review_only=self.worktree_root is not None,
+                                         git_reader=self._read_git if self.worktree_root is not None else None)
         runtime = AgentRuntime(registry, self.gateway, self.planner,
                                max_steps=self.max_steps,
                                on_event=self.on_event,
@@ -297,12 +299,18 @@ class CodingMission:
         result.summary = repair_outcome.message
         return result
 
-    @staticmethod
-    def _git(folder, *arguments, timeout=60):
+    def _git(self, folder, *arguments, timeout=60):
         completed = subprocess.run(
-            ['git', '-C', str(folder), *arguments], capture_output=True,
+            ['git', *self._git_config, '-C', str(folder), *arguments], capture_output=True,
             text=True, encoding='utf-8', errors='replace', timeout=timeout, check=True)
         return completed.stdout
+
+    def _read_git(self, folder, *arguments):
+        try:
+            return self._git(folder, *arguments, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            from core.mission_tools import ToolError
+            raise ToolError('Git could not return the requested review information.') from error
 
     def _isolate(self, result):
         source = Path(self.folder).resolve(strict=True)
@@ -313,12 +321,22 @@ class CodingMission:
         if root == source or source in root.parents:
             raise ValueError('The review worktree must be outside the original project.')
         root.mkdir(parents=True, exist_ok=True)
-        target = root / f'coding-review-{uuid.uuid4().hex}'
+        ident = uuid.uuid4().hex
+        target = root / f'coding-review-{ident}'
+        # Checkout and staging must not silently call project hooks, filters,
+        # or diff helpers. Tests are the only separately approved execution.
+        self._git_config += ['-c', f'core.hooksPath={root / ("hooks-disabled-" + ident)}']
+        keys = self._git(source, 'config', '--null', '--name-only', '--list')
+        filters = {key.rsplit('.', 1)[0] for key in keys.split('\0')
+                   if key.casefold().startswith('filter.') and key.count('.') >= 2}
+        for prefix in sorted(filters):
+            for name, value in (('process', ''), ('smudge', ''), ('clean', ''), ('required', 'false')):
+                self._git_config += ['-c', f'{prefix}.{name}={value}']
         base = self._git(source, 'rev-parse', '--verify', 'HEAD').strip()
         self._git(source, 'worktree', 'add', '--detach', str(target), base, timeout=120)
         result.worktree = str(target)
         result.starting_commit = base
-        self.workspace = CodingWorkspace(target)
+        self.workspace = CodingWorkspace(target, extra_protected=('.git',))
 
     def _prepare_review(self, result, mission):
         try:
