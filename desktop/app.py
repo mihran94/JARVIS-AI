@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from hashlib import sha256
 
-from PySide6.QtCore import QProcess, QThread, Signal, QTimer, Qt, QLockFile, QUrl, QEvent, QStandardPaths
+from PySide6.QtCore import QProcess, QThread, Signal, Slot, QTimer, Qt, QLockFile, QUrl, QEvent, QStandardPaths
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSizePolicy,
@@ -1004,7 +1004,7 @@ class Window(QMainWindow):
         if controller is not None and controller.worker is not None and controller.worker.isRunning():
             return 'working'
         if (self.worker is not None or self.coding_worker is not None or self.test_worker is not None
-                or self.browser.task is not None or self.desktop_pending is not None
+                or self.coding_mission_worker is not None or self.browser.task is not None or self.desktop_pending is not None
                 or self.launch_verification is not None):
             return 'working'
         return 'standby' if self.voice_panel.waiting_for_wake else 'idle'
@@ -6606,6 +6606,8 @@ class Window(QMainWindow):
         record = context.last_task
         if self.coding_worker is not None:
             self.coding_worker.requestInterruption()
+        if self.coding_mission_worker is not None:
+            self.coding_mission_worker.cancel()
         if self.test_worker is not None:
             self.test_worker.requestInterruption()
         if record and record.ident:
@@ -6746,7 +6748,8 @@ class Window(QMainWindow):
         flight: the running job would report its result into the new task's
         card, and a pending approval would be silently lost.
         """
-        if self.coding_worker is not None or self.test_worker is not None:
+        if (self.coding_worker is not None or self.coding_mission_worker is not None
+                or self.test_worker is not None):
             return True
         if getattr(self, 'coding_pending', None) is not None:
             return True
@@ -6795,8 +6798,8 @@ class Window(QMainWindow):
                     command=project.test_command or '(none configured)'),
                 # A test command the owner has not trusted is approved on its
                 # own, separately from the change that produced it.
-                'approval': not (routines.get('tests:' + project.name)
-                                 and project.test_command),
+                'approval': request.make_change or not (routines.get('tests:' + project.name)
+                                                         and project.test_command),
             })
         # The project is looked at before the model is called, so the report
         # can say what was found instead of what was assumed. This reads
@@ -6804,6 +6807,7 @@ class Window(QMainWindow):
         inspection = inspect_project(project.path)
         self.coding = {
             'request': request, 'project': project, 'editor': editor,
+            'coding_provider': self.selected_coding_provider() if request.make_change else None,
             'editor_status': status, 'steps': steps, 'index': 0,
             'outcome': None, 'text': text,
             'inspection': inspection,
@@ -6836,9 +6840,12 @@ class Window(QMainWindow):
         if step['key'] == 'open':
             return Action('open_project', f'{coding["editor"]} · {project.path}')
         if step['key'] == 'tests':
-            return Action('run_project_tests', f'{project.name}: {project.test_command}')
+            return Action('run_project_tests',
+                          f'{project.name} · {self.coding_test_folder()} · {project.test_command}')
         change = request.change or project.name
-        return Action('codex_task', f'{project.name} · {project.path} · {change}')
+        provider = coding['coding_provider']
+        return Action('coding_task',
+                      f'{provider} may read project source · {project.name} · {project.path} · {change}')
 
     def render_coding_card(self):
         """The task card: project, requested change and the steps."""
@@ -6962,6 +6969,15 @@ class Window(QMainWindow):
     def step_run_tests(self, step):
         coding = self.coding
         project = coding['project']
+        outcome = coding.get('outcome')
+        if coding['request'].make_change and (
+                outcome is None or outcome.status != 'completed' or not outcome.worktree):
+            step['state'] = 'failed'
+            step['done'] = True
+            self.show_local_system_reply(coding['text'],
+                                         'Tests did not run: there is no completed review worktree.')
+            self.advance_coding_task()
+            return
         if not project.test_command:
             step['done'] = True
             step['state'] = 'done'
@@ -7057,8 +7073,15 @@ class Window(QMainWindow):
                 # An action the owner started from the task card was declined.
                 self.show_local_system_reply(coding['text'], 'Declined. Nothing was changed.')
                 return
-            # Declining one step declines the whole task. Nothing is left half
-            # done and nothing is changed.
+            if step['key'] == 'tests' and coding.get('outcome') is not None:
+                step['state'] = 'declined'
+                step['done'] = True
+                coding['outcome'].test_status = 'declined'
+                self.show_local_system_reply(coding['text'],
+                                             'Tests declined; the isolated change is kept for review.')
+                self.advance_coding_task()
+                return
+            # Declining the change or project-opening step declines the rest.
             for item in coding['steps']:
                 item['state'] = 'declined'
                 item['done'] = True
@@ -7074,6 +7097,10 @@ class Window(QMainWindow):
             except (Denied, Stopped, ValueError, OSError, RuntimeError) as error:
                 result = str(error)
             self.show_local_system_reply(coding['text'], result)
+            return
+        if step['key'] in ('change', 'tests') and self.coding_action(step) != action:
+            self.show_local_system_reply(coding['text'], 'The approved task changed; review it again.')
+            self.advance_coding_task()
             return
         if step['key'] == 'change':
             self.start_codex_task(step)
@@ -7123,57 +7150,64 @@ class Window(QMainWindow):
             return False
         return True
 
-    def start_jarvis_coding_task(self, step):
-        """Do the coding work with JARVIS's own model and the coding tools.
-
-        This is the path taken when the Codex CLI is not installed. The
-        same approval boundary, the same evidence and the same repair
-        loop are used; only the worker is JARVIS itself.
-        """
+    def start_jarvis_coding_task(self, step, provider):
+        """Let the selected API Coding Agent prepare an isolated review."""
         from core.coding_mission import CodingMission
 
         coding = self.coding
         project = coding['project']
         request = coding['request']
-        if self.worker is not None or self.coding_mission_worker is not None:
-            self.show_local_system_reply(coding['text'],
-                                         'Wait for the current request to finish.')
-            return
         try:
-            provider = self.chat_provider.currentText()
-            model = self.selected_model(provider)
-            key = self.get_key(provider)
+            model = self.coding_model(provider)
+            key = self.coding_key(provider)
             ticket = self.policy.ticket()
-        except Exception as error:
-            self.show_local_system_reply(coding['text'], str(error))
+            spec = self.router.spec(provider)
+        except (ValueError, KeyError, Stopped) as error:
+            self.fail_coding_start(step, str(error))
             return
-
-        goal = request.change or project.name
         router = self.router
 
         def planner(messages):
-            def check():
-                self.policy.check(ticket)
-
-            return router.stream(router.spec(provider), model, key, messages, check,
+            worker.check()
+            return router.stream(spec, model, key, messages, worker.check,
                                  lambda _chunk: None)
 
-        try:
-            mission = CodingMission(project.path, goal, planner=planner, gateway=self.gateway,
-                                    confirm=self.confirm,
-                                    test_command=project.test_command or 'python -m pytest')
-        except Exception as error:
-            self.show_local_system_reply(coding['text'],
-                                         f'The project could not be opened. {error}')
-            return
+        mission = CodingMission(project.path, request.change or project.name,
+                                planner=planner, gateway=self.gateway,
+                                worktree_root=self.root / 'worktrees')
         self.worker_kind = 'coding_mission'
-        self.coding_mission_worker = CodingMissionWorker(mission, self.policy, ticket, self)
-        self.coding_mission_worker.event.connect(self.on_mission_event)
-        self.coding_mission_worker.result.connect(self.on_coding_mission_result)
-        self.coding_mission_worker.failed.connect(self.on_coding_mission_failed)
+        worker = CodingMissionWorker(mission, self.policy, ticket, self)
+        self.coding_mission_worker = worker
+        worker.approval_requested.connect(self.confirm_coding_mission,
+                                          Qt.ConnectionType.QueuedConnection)
+        worker.event.connect(self.on_mission_event)
+        worker.result.connect(self.on_coding_result)
+        worker.failed.connect(self.on_coding_mission_failed)
+        worker.finished.connect(self.on_coding_mission_finished)
         step['state'] = 'running'
         self.render_coding_card()
-        self.coding_mission_worker.start()
+        worker.start()
+
+    @Slot(object, object, object)
+    def confirm_coding_mission(self, action, done, answer):
+        """Display an exact coding approval only on the window's Qt thread."""
+        worker = self.sender()
+        try:
+            if worker is None or worker is not self.coding_mission_worker:
+                return
+            worker.check()
+            review = replace(action,
+                             target=f'{action.target}\nIsolated worktree: {worker.mission.workspace.root}',
+                             digest=Workspace.digest(action.arguments))
+            approved = self.confirm(review)
+            worker.check()
+            if worker is self.coding_mission_worker:
+                answer.append(approved)
+        except Exception:
+            # A cancelled, stale or unavailable dialog never authorizes work.
+            pass
+        finally:
+            done.set()
 
     def on_mission_event(self, event):
         """One step of a coding mission, shown in the console."""
@@ -7183,54 +7217,56 @@ class Window(QMainWindow):
         self.store.message(self.session, 'system', '· ' + event.label)
         self.render_chat()
 
-    def on_coding_mission_result(self, result):
-        """The coding mission finished."""
-        self.worker_kind = 'chat'
-        answer = result.summary or 'The coding mission finished.'
-        if result.status != 'verified':
-            answer = ('The coding mission did not reach a verified result. '
-                      + answer)
-        self.store.message(self.session, 'assistant', answer)
-        self.render_chat()
-        self.show_hud_text(answer)
-        coding = self.coding
-        if coding is not None:
-            coding['outcome'] = result
-            for item in coding['steps']:
-                if item['state'] == 'running':
-                    item['state'] = 'done' if result.status == 'verified' else 'failed'
-            self.render_coding_card()
-        self.record_coding_history(result)
+    def on_coding_mission_failed(self, message):
+        status = 'cancelled' if self.policy.stopped else 'failed'
+        self.on_coding_result(TaskOutcome(status=status, message=message))
+
+    def on_coding_mission_finished(self):
         worker = self.coding_mission_worker
         self.coding_mission_worker = None
+        self.worker_kind = 'chat'
         if worker is not None:
             worker.deleteLater()
+        if self.close_when_done:
+            self.close()
+        elif self.policy.stopped and self.coding is not None:
+            for item in self.coding['steps']:
+                if not item['done']:
+                    item['done'] = True
+                    item['state'] = 'declined'
+            self.coding['index'] = len(self.coding['steps'])
+            self.render_coding_card()
+            self.finish_coding_task()
+        else:
+            self.advance_coding_task()
 
-    def on_coding_mission_failed(self, message):
-        """The coding mission could not run at all."""
-        self.worker_kind = 'chat'
-        self.coding_mission_worker = None
-        self.show_local_system_reply(self.coding['text'] if self.coding else '',
-                                     f'The coding mission could not run. {message}')
+    def fail_coding_start(self, step, message):
+        self.on_coding_result(TaskOutcome(status='blocked', message=message))
+        step['done'] = True
+        step['state'] = 'failed'
+        self.advance_coding_task()
 
     def start_codex_task(self, step):
-        """Start the Codex task in an isolated worktree."""
+        """Use the approved Coding Agent without falling back to chat."""
         coding = self.coding
         project = coding['project']
         request = coding['request']
-        if self.worker is not None:
-            self.show_local_system_reply(coding['text'],
-                                         'Wait for the current request to finish.')
+        if self.worker is not None or self.coding_mission_worker is not None:
+            self.fail_coding_start(step, 'Wait for the current request to finish.')
+            return
+        provider = coding['coding_provider']
+        if provider != self.selected_coding_provider():
+            self.fail_coding_start(step, 'The Coding Agent changed. Submit the request again to review it.')
+            return
+        if provider != 'Codex':
+            self.start_jarvis_coding_task(step, provider)
             return
         if not self.codex_is_available():
-            # The Codex CLI is not on this machine. JARVIS does the work
-            # itself, with its own model and the coding tools, rather
-            # than stopping and asking the owner to install something.
-            self.start_jarvis_coding_task(step)
+            self.fail_coding_start(
+                step, 'The selected Codex CLI is not available. Select another Coding Agent and approve a new request.')
             return
-        # The change does NOT run the tests. An untrusted test command needs
-        # its own approval, and a test command bundled inside the change
-        # approval would never get one.
+        # The change does NOT run the tests. The test command gets its own
+        # exact approval and runs only from the resulting worktree.
         task = CodexTask(project, request.change or project.name,
                          test_command='',
                          worktree_root=self.root / 'worktrees',
@@ -7245,8 +7281,6 @@ class Window(QMainWindow):
         self.coding_worker.result.connect(self.on_coding_result)
         self.coding_worker.finished.connect(self.on_coding_finished)
         if self.omega is not None:
-            # The Omega presentation shows that coding work is in progress.
-            # It is refreshed AFTER the worker exists, so the state is real.
             self.omega.refresh_state()
         step['state'] = 'running'
         self.render_coding_card()
@@ -7503,11 +7537,18 @@ class Window(QMainWindow):
             self.show_local_system_reply(project.name,
                                          'No test command is configured for this project.')
             return
-        action = Action('run_project_tests', f'{project.name}: {command}')
+        outcome = coding.get('outcome')
+        if coding['request'].make_change and (
+                outcome is None or not outcome.worktree or outcome.status != 'completed'):
+            self.show_local_system_reply(project.name,
+                                         'Tests did not run: there is no completed review worktree.')
+            return
+        folder = self.coding_test_folder()
+        action = Action('run_project_tests', f'{project.name} · {folder} · {command}')
         self.coding_action_gate(
             action,
-            lambda: self.start_test_run(project, self.coding_test_folder(), command),
-            trusted=self.test_command_trusted(project, command))
+            lambda: self.start_test_run(project, folder, command),
+            trusted=not coding['request'].make_change and self.test_command_trusted(project, command))
 
     def run_coding_tests_for(self, project, folder):
         """Start the project's configured tests in the background."""
@@ -8953,6 +8994,7 @@ class Window(QMainWindow):
                             for worker in (self.voice_panel.worker,
                                            self.voice_panel.speaker_worker))
         work_running = (self.worker is not None or self.coding_worker is not None
+                or self.coding_mission_worker is not None
                 or self.browser.worker is not None
                 or (self.research_dialog and self.research_dialog.worker is not None)
                 or self.test_worker is not None or self.release_checker.source_worker is not None

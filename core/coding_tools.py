@@ -272,7 +272,7 @@ def git_output(folder, *arguments) -> str:
 # ── the tools ─────────────────────────────────────────────────────────────
 
 
-def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=None) -> ToolRegistry:
+def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=None, review_only=False) -> ToolRegistry:
     """The coding agent's tools, bound to one workspace."""
     registry = ToolRegistry(root=workspace.root)
     run = runner or (lambda command: run_command(command, workspace.root, cancel=cancel))
@@ -524,39 +524,40 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
             'required': ['patch']},
         read_only=False, run=apply_patch, returns='Which files were changed.'))
 
-    registry.register(Tool(
-        name='create_branch',
-        description='Create a branch in the project and move onto it.',
-        parameters={'type': 'object', 'properties': {
-            'name': {'type': 'string', 'description': 'The branch name.'}},
-            'required': ['name']},
-        read_only=False, run=create_branch, returns='What was created.'))
+    if not review_only:
+        registry.register(Tool(
+            name='create_branch',
+            description='Create a branch in the project and move onto it.',
+            parameters={'type': 'object', 'properties': {
+                'name': {'type': 'string', 'description': 'The branch name.'}},
+                'required': ['name']},
+            read_only=False, run=create_branch, returns='What was created.'))
 
-    registry.register(Tool(
-        name='create_worktree',
-        description='Create an isolated worktree of the project, leaving the folder alone.',
-        parameters={'type': 'object', 'properties': {
-            'name': {'type': 'string', 'description': 'The name of the worktree.'},
-            'path': {'type': 'string', 'description': 'Where the worktree is put.'}},
-            'required': []},
-        read_only=False, run=create_worktree, returns='Where the worktree is.'))
+        registry.register(Tool(
+            name='create_worktree',
+            description='Create an isolated worktree of the project, leaving the folder alone.',
+            parameters={'type': 'object', 'properties': {
+                'name': {'type': 'string', 'description': 'The name of the worktree.'},
+                'path': {'type': 'string', 'description': 'Where the worktree is put.'}},
+                'required': []},
+            read_only=False, run=create_worktree, returns='Where the worktree is.'))
 
-    registry.register(Tool(
-        name='run_tests',
-        description="Run the project's own tests and report what they printed.",
-        parameters={'type': 'object', 'properties': {
-            'command': {'type': 'string',
-                        'description': 'The test command, for example "python -m pytest".'}},
-            'required': []},
-        read_only=False, run=run_tests, returns='The real output of the test run.'))
+        registry.register(Tool(
+            name='run_tests',
+            description="Run the project's own tests and report what they printed.",
+            parameters={'type': 'object', 'properties': {
+                'command': {'type': 'string',
+                            'description': 'The test command, for example "python -m pytest".'}},
+                'required': []},
+            read_only=False, run=run_tests, returns='The real output of the test run.'))
 
-    registry.register(Tool(
-        name='run_command',
-        description='Run one allowed command in the project, such as a build.',
-        parameters={'type': 'object', 'properties': {
-            'command': {'type': 'string', 'description': 'The command to run.'}},
-            'required': ['command']},
-        read_only=False, run=run_any, returns='The real output of the command.'))
+        registry.register(Tool(
+            name='run_command',
+            description='Run one allowed command in the project, such as a build.',
+            parameters={'type': 'object', 'properties': {
+                'command': {'type': 'string', 'description': 'The command to run.'}},
+                'required': ['command']},
+            read_only=False, run=run_any, returns='The real output of the command.'))
 
     registry.register(Tool(
         name='prepare_pull_request',

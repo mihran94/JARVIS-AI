@@ -33,11 +33,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+from pathlib import Path
+import subprocess
+import uuid
 
 from core.coding_repair import RepairOutcome, repair
 from core.coding_tools import build_coding_registry, run_command
 from core.coding_workspace import CodingWorkspace, WorkspaceRefused
 from core.mission import AgentRuntime, Mission
+from security.policy import Stopped
 
 #: The default test command of a project.
 DEFAULT_TEST_COMMAND = 'python -m pytest'
@@ -134,7 +138,8 @@ class CodingMission:
     """One coding request, worked through to a result that is proved."""
 
     def __init__(self, folder, goal, *, planner, gateway, confirm=None, on_event=None,
-                 cancel=None, test_command=DEFAULT_TEST_COMMAND, max_steps=6):
+                 cancel=None, test_command=DEFAULT_TEST_COMMAND, max_steps=6,
+                 worktree_root=None):
         self.folder = folder
         self.goal = goal
         self.planner = planner
@@ -144,8 +149,8 @@ class CodingMission:
         self.cancel = cancel
         self.test_command = test_command
         self.max_steps = max_steps
-        self.workspace = CodingWorkspace(folder)
-        self.registry = build_coding_registry(self.workspace, cancel=cancel)
+        self.worktree_root = Path(worktree_root) if worktree_root is not None else None
+        self.workspace = None if self.worktree_root is not None else CodingWorkspace(folder)
 
     # ------------------------------------------------------------------
 
@@ -208,12 +213,32 @@ class CodingMission:
     def run(self) -> CodingMissionResult:
         """Work through the request, and prove what came of it."""
         result = CodingMissionResult()
-        runtime = AgentRuntime(self.registry, self.gateway, self.planner,
+        if self.worktree_root is not None:
+            try:
+                self._check()
+                self._isolate(result)
+                self._check()
+            except Stopped:
+                result.status = 'cancelled'
+                result.summary = 'Cancelled before editing. The original project was not edited.'
+                return result
+            except (OSError, ValueError, WorkspaceRefused, subprocess.SubprocessError) as error:
+                result.status = 'blocked'
+                result.summary = f'Could not isolate the project. No edits were made. {error}'
+                return result
+        registry = build_coding_registry(self.workspace, cancel=self.cancel,
+                                         review_only=self.worktree_root is not None)
+        runtime = AgentRuntime(registry, self.gateway, self.planner,
                                max_steps=self.max_steps,
                                on_event=self.on_event,
                                check=self._check)
         try:
             mission = runtime.run(self.goal, confirm=self.confirm, check=self._check)
+        except Stopped:
+            result.status = 'cancelled'
+            result.summary = ('Coding cancelled. Any partial edits are in the review worktree.'
+                              if result.worktree else 'The coding mission was cancelled.')
+            return result
         except Exception as error:
             result.status = 'failed'
             result.summary = f'The coding mission could not run. {error}'
@@ -222,12 +247,18 @@ class CodingMission:
         result.steps = [event.label for event in mission.events]
         if mission.status == 'cancelled':
             result.status = 'cancelled'
-            result.summary = 'The coding mission was cancelled. Nothing was left half done.'
+            result.summary = ('Coding cancelled. Any partial edits are in the review worktree.'
+                              if result.worktree else 'The coding mission was cancelled.')
             return result
         result.files_inspected = len([entry for entry in mission.tools_used
                                       if entry['tool'] in ('read_file', 'list_files',
                                                            'search_code')])
         result.protected = self.workspace._protection.protected_files()
+
+        if self.worktree_root is not None:
+            # The GUI owns the separately approved configured test step. The
+            # planner cannot invoke tests or any build command in this mode.
+            return self._prepare_review(result, mission)
 
         # The mission may already have run the tests. If they still fail,
         # the failure is read and one bounded repair is attempted.
@@ -266,6 +297,60 @@ class CodingMission:
         result.summary = repair_outcome.message
         return result
 
+    @staticmethod
+    def _git(folder, *arguments, timeout=60):
+        completed = subprocess.run(
+            ['git', '-C', str(folder), *arguments], capture_output=True,
+            text=True, encoding='utf-8', errors='replace', timeout=timeout, check=True)
+        return completed.stdout
+
+    def _isolate(self, result):
+        source = Path(self.folder).resolve(strict=True)
+        top = Path(self._git(source, 'rev-parse', '--show-toplevel').strip()).resolve()
+        if source != top:
+            raise ValueError('Save the Git repository root as the project folder.')
+        root = self.worktree_root.resolve()
+        if root == source or source in root.parents:
+            raise ValueError('The review worktree must be outside the original project.')
+        root.mkdir(parents=True, exist_ok=True)
+        target = root / f'coding-review-{uuid.uuid4().hex}'
+        base = self._git(source, 'rev-parse', '--verify', 'HEAD').strip()
+        self._git(source, 'worktree', 'add', '--detach', str(target), base, timeout=120)
+        result.worktree = str(target)
+        result.starting_commit = base
+        self.workspace = CodingWorkspace(target)
+
+    def _prepare_review(self, result, mission):
+        try:
+            self._check()
+            # Stage only in the detached worktree, so the review includes
+            # newly created files. No commit is needed to view the patch.
+            self._git(self.workspace.root, 'add', '-A')
+            flags = ('--cached', '--no-ext-diff', '--no-textconv', result.starting_commit)
+            names = self._git(self.workspace.root, 'diff', '--name-only', '-z', *flags)
+            changed = [name for name in names.split('\0') if name]
+            if any(self.workspace.is_protected(name) for name in changed):
+                raise WorkspaceRefused('A protected file appeared in the review. Check the worktree.')
+            result.diff = self._git(self.workspace.root, 'diff', *flags)
+            result.changed_files = changed
+        except Stopped:
+            result.status = 'cancelled'
+            result.summary = 'Coding cancelled. Inspect the separate worktree for partial edits.'
+            return result
+        except (OSError, ValueError, WorkspaceRefused, subprocess.SubprocessError) as error:
+            result.status = 'blocked'
+            result.summary = f'Could not collect a reviewable diff. {error}'
+            return result
+        if mission.status == 'completed' and result.diff:
+            answer = (mission.answer or '').strip()
+            result.status = 'completed'
+            result.summary = ((answer + '\n\n') if answer else '') + (
+                'Changes are in the isolated worktree. Tests have not run.')
+        else:
+            result.status = 'failed'
+            result.summary = 'No completed coding change was verified. Tests have not run.'
+        return result
+
     def _changed_files(self) -> list:
         """The files the mission really changed, read from Git."""
         from core.coding_tools import git_output
@@ -290,6 +375,4 @@ class CodingMission:
     def _check(self):
         """The cancellation and the emergency stop, checked between steps."""
         if self.cancel is not None and self.cancel():
-            from security.policy import Stopped
-
             raise Stopped('The coding mission was cancelled.')
