@@ -2006,6 +2006,13 @@ class Window(QMainWindow):
         return True
 
     def route_interface_command(self, spoken):
+        visual = re.fullmatch(r'(?:/capcut|capcut visual|capcut-la)\s+(.+)', spoken.strip(), re.I | re.S)
+        if visual:
+            try:
+                self.start_capcut_visual(visual[1])
+            except Exception as error:
+                self.show_local_system_reply(spoken, str(error), speak=False)
+            return True
         calendar = re.fullmatch(r'(?:google calendar|கூகுள் காலண்டர்) ([a-f0-9]{8})',
                                 addressed_request(spoken), re.I)
         if calendar and not self.policy.stopped:
@@ -3880,6 +3887,77 @@ class Window(QMainWindow):
                     lambda check: exporter(edit_plan, clips, output, check, narration=narration)))
 
         self.notify(operation)
+
+    def start_capcut_visual(self, goal):
+        from desktop.capcut_visual import CapCutCapture, CapCutVisualWorker
+        if self.worker is not None or self.policy.stopped:
+            raise ValueError('Wait for the current task or stop it first.')
+        if not 1 <= len(goal) <= 1500:
+            raise ValueError('Describe one CapCut editing task in up to 1500 characters.')
+        if not self.store.get('automation:self_control', True):
+            raise ValueError('PC control is disabled.')
+        key = self.get_key('Gemini')
+        model = self.selected_model('Gemini')
+        # CapCut has same-named floating widgets; bind its full editor window.
+        from automation.capcut_export import _capcut_ui
+        with _capcut_ui(lambda: None) as ui:
+            ui.bind_existing()
+            target = (ui.pid, ui.editor)
+        ticket = self.policy.ticket()
+        session = self.session
+
+        def check():
+            self.policy.check(ticket)
+            if self.session != session or not self.store.get('automation:self_control', True):
+                raise Stopped('The conversation or PC control changed.')
+
+        def start():
+            check()
+            if self.live_voice is not None and self.live_voice.active:
+                self.live_voice.stop('Editing in CapCut.')
+            # Activate from the GUI thread that received the review click.
+            from automation.capcut_visual import CapCutSession
+            with _capcut_ui(check) as ui:
+                CapCutSession(ui, check, target).activate()
+            self.capcut_capture = CapCutCapture(self)
+            self.worker_kind = 'capcut_visual'
+            self.active_provider, self.active_model = 'Gemini', model
+            self.chat_ticket = ticket
+            self.chat_task = self.store.task('capcut_visual', goal)
+            self.store.finish(self.chat_task, 'running')
+            self.store.message(self.session, 'user', 'CapCut visual: ' + goal)
+            self.worker = CapCutVisualWorker(goal, key, model, self.capcut_capture, check,
+                lambda kind: bool(self.store.get('input:' + kind, True)), target, self)
+            def progress(text):
+                self.statusBar().showMessage(text)
+                self.store.message(self.session, 'assistant', 'CapCut · ' + text)
+                self.render_chat()
+            self.worker.progress.connect(progress)
+            self.worker.result.connect(self.on_result)
+            self.worker.finished.connect(self.on_finished)
+            self.worker.finished.connect(self.capcut_capture.deleteLater)
+            try:
+                self.render_chat()
+                self.refresh_draft_buttons()
+                self.set_ai_visual_state('thinking')
+                self.worker.start()
+            except Exception:
+                if not self.worker.isRunning():
+                    self.worker.key = ''
+                    self.worker.deleteLater()
+                    self.worker = None
+                    self.capcut_capture.deleteLater()
+                    self.store.finish(self.chat_task, 'failed')
+                    self.set_ai_visual_state('idle')
+                    self.refresh_draft_buttons()
+                else:
+                    self.worker.requestInterruption()
+                raise
+
+        self.gateway.run(Action('capcut_visual_edit',
+            'Send only the visible CapCut client-area images and this goal to Gemini; '
+            'operate mouse/keyboard in that CapCut window for at most 12 actions.\n' + goal),
+            self.confirm, start)
 
     def edit_in_capcut(self):
         if self.worker is not None or self.policy.stopped:
@@ -8000,6 +8078,10 @@ class Window(QMainWindow):
                 self.business_status.setText('Gemini returned an empty draft. Try again.')
             else:
                 self.business_status.setText(status + ': ' + text)
+        elif self.worker_kind == 'capcut_visual':
+            self.store.message(self.session, 'assistant', text)
+            self.render_chat()
+            self.statusBar().showMessage(text, 30000)
         elif self.worker_kind in ('chat', 'suggestion'):
             if status == 'completed':
                 if self.worker_kind == 'suggestion':
