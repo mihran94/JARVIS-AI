@@ -6,6 +6,7 @@ import time
 
 from automation import win_controls
 from automation.input import InputRefused, InputTarget, click_at, drag_between, press_key, type_text
+from security.policy import Stopped
 
 KEYS = {'space', 'left', 'right', 'home', 'end', 'ctrl+b', 'ctrl+z', 'ctrl+y', 'escape'}
 KINDS = {'click', 'drag', 'key', 'type', 'done'}
@@ -105,34 +106,45 @@ class CapCutSession:
             raise InputRefused('CapCut focus or process changed. No further input was sent.')
         return self.pid
 
-    def apply(self, action, frame):
+    def validate_frame(self, frame):
+        pid = self.check()
+        age = time.monotonic() - frame.captured
+        if not 0 <= age <= 30 or self.geometry() != frame.geometry:
+            raise InputRefused('The CapCut frame is stale or the window moved. Observe it again.')
+        return pid
+
+    def apply(self, action, frame, *, allowed=None):
         import ctypes
         from ctypes import wintypes
-        self.check()
-        if time.monotonic() - frame.captured > 30 or self.geometry() != frame.geometry:
-            raise InputRefused('The CapCut frame is stale or the window moved. Observe it again.')
+        kind = action['action']
+        input_kind = 'keyboard' if kind in {'key', 'type'} else 'mouse'
+
+        def guard():
+            pid = self.validate_frame(frame)
+            if allowed is not None and not allowed(input_kind):
+                raise Stopped('CapCut input is disabled in Mouse & Keyboard settings.')
+            return pid
+
+        guard()
         left, top, width, height = frame.geometry
 
         def point(x, y):
             return left + round(x * (width - 1) / 1000), top + round(y * (height - 1) / 1000)
 
         def guard_at(x, y):
-            self.check()
-            if self.geometry() != frame.geometry:
-                raise InputRefused('CapCut moved before input. Observe it again.')
+            guard()
             hit = self.ui.user.WindowFromPoint(wintypes.POINT(x, y))
             if self.ui.user.GetAncestor(hit, 2) != self.hwnd:
                 raise InputRefused('The visual target is covered by another window.')
             return self.pid
 
-        kind = action['action']
         if kind in {'click', 'drag'}:
             start = point(action['x'], action['y'])
             guard_at(*start)
             if kind == 'drag':
                 end = point(action['to_x'], action['to_y'])
                 guard_at(*end)
-                drag_between(start, end, self.target, foreground=self.check)
+                drag_between(start, end, self.target, foreground=guard)
             else:
                 if not self.ui.user.SetCursorPos(*start):
                     raise InputRefused('Windows could not move the mouse.')
@@ -146,6 +158,6 @@ class CapCutSession:
 
                 click_at(*start, self.target, foreground=on_target)
         elif kind == 'key':
-            press_key(action['key'], self.target, foreground=self.check)
+            press_key(action['key'], self.target, foreground=guard)
         elif kind == 'type':
-            type_text(action['text'], self.target, foreground=self.check)
+            type_text(action['text'], self.target, foreground=guard)

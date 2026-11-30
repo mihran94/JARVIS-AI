@@ -5,6 +5,7 @@ from ctypes import wintypes
 import math
 import os
 from pathlib import Path, PureWindowsPath
+import stat
 import sys
 import time
 
@@ -13,7 +14,8 @@ import psutil
 from automation import win_controls
 from automation.input import InputTarget, _keyboard_event, click_at, press_key, send_input, type_text
 from automation.windows import editor_executable, launch_editor
-from video_studio.verification import ffprobe_executable, probe, verify_media
+from video_studio.preview import media_tools, run_media_command
+from video_studio.verification import probe, verify_media
 
 
 # CapCut Desktop 9.9 paints its own controls. Coordinates are relative to
@@ -633,16 +635,43 @@ def prepare_capcut_project(source, executable, check_cancelled):
     return f'CapCut project opened and timeline insert requested for {source.name}. Review it in CapCut.'
 
 
-def _verify_export(output, source_info):
+def _verify_export(output, source_info, check_cancelled=None):
+    check = check_cancelled or (lambda: None)
+    check()
     result = verify_media(
         output, expect_duration=source_info.duration if source_info else None,
         expect_audio=True if source_info and source_info.has_audio else None)
+    check()
     if result.ok:
         info = result.info
         if ('mp4' not in info.format_name.split(',') or not math.isfinite(info.duration)
                 or info.duration <= 0 or min(info.width, info.height) <= 0):
             raise RuntimeError('CapCut produced a file without a verified MP4 video timeline.')
+        # Faststart MP4s expose their final duration before the media data has
+        # finished arriving. Metadata alone can therefore accept a truncated
+        # export. Decode every video/audio stream before reporting completion.
+        ffmpeg, _ = media_tools()
+        try:
+            run_media_command([
+                ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-xerror',
+                '-err_detect', 'explode', '-protocol_whitelist', 'file',
+                '-i', str(output), '-map', '0:v', '-map', '0:a?', '-f', 'null', '-',
+            ], Path(output).parent, check)
+        except ValueError as error:
+            result.ok = False
+            result.problems.append('The CapCut MP4 could not be decoded completely.')
+            result.message = result.problems[-1] + ' ' + str(error)
     return result
+
+
+def _export_identity(output):
+    try:
+        info = output.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError('CapCut export verification requires a regular local file.')
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 def save_open_capcut_export(path, check_cancelled, *, source=None, executable=None):
@@ -650,7 +679,7 @@ def save_open_capcut_export(path, check_cancelled, *, source=None, executable=No
     if sys.platform != 'win32':
         raise RuntimeError('CapCut Desktop export is available on Windows only.')
     output = new_mp4(path)
-    ffprobe_executable()
+    media_tools()
     source_info = None
     if source is not None:
         source = Path(source).resolve(strict=True)
@@ -666,21 +695,33 @@ def save_open_capcut_export(path, check_cancelled, *, source=None, executable=No
         ui.export(output)
 
     deadline = time.monotonic() + 600
-    last_size = 0
+    last_identity = None
+    last_problem = ''
+
+    def check_verification():
+        check_cancelled()
+        if time.monotonic() >= deadline:
+            raise TimeoutError('CapCut export verification timed out.')
+
     while time.monotonic() < deadline:
         check_cancelled()
-        if output.is_symlink():
-            raise RuntimeError('CapCut export verification requires a regular local file.')
-        if output.is_file():
-            size = output.stat().st_size
-            if size and size == last_size:
-                verified = _verify_export(output, source_info)
-                if verified.ok:
-                    check_cancelled()
-                    return output
-                if verified.info.has_video:
-                    raise RuntimeError(verified.message)
-            last_size = size
+        identity = _export_identity(output)
+        if identity is not None and identity[2] and identity == last_identity:
+            try:
+                verified = _verify_export(output, source_info, check_verification)
+                check_verification()
+            except TimeoutError:
+                break
+            if _export_identity(output) != identity:
+                last_problem = 'The export changed during verification.'
+            elif verified.ok:
+                return output
+            else:
+                # The encoder may pause while writing. Keep waiting for a
+                # complete file within the same bounded, cancellable export.
+                last_problem = verified.message
+        last_identity = _export_identity(output)
         time.sleep(0.5)
+    detail = f' Last check: {last_problem}' if last_problem else ''
     raise RuntimeError(f'CapCut was asked to export, but no playable MP4 was verified at {output}. '
-                       'Check CapCut before retrying.')
+                       'Check CapCut before retrying.' + detail)

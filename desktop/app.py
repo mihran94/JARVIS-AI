@@ -3896,6 +3896,8 @@ class Window(QMainWindow):
             raise ValueError('Describe one CapCut editing task in up to 1500 characters.')
         if not self.store.get('automation:self_control', True):
             raise ValueError('PC control is disabled.')
+        if not self.plugin_enabled('CapCut'):
+            raise ValueError('Enable CapCut in Settings → Plugins before starting a visual edit.')
         key = self.get_key('Gemini')
         model = self.selected_model('Gemini')
         # CapCut has same-named floating widgets; bind its full editor window.
@@ -3908,11 +3910,14 @@ class Window(QMainWindow):
 
         def check():
             self.policy.check(ticket)
-            if self.session != session or not self.store.get('automation:self_control', True):
-                raise Stopped('The conversation or PC control changed.')
+            if (self.session != session or not self.store.get('automation:self_control', True)
+                    or not self.plugin_enabled('CapCut')):
+                raise Stopped('The conversation, PC control or CapCut permission changed.')
 
         def start():
             check()
+            if self.worker is not None:
+                raise ValueError('Another task started while CapCut was being reviewed. Wait for it or stop it first.')
             if self.live_voice is not None and self.live_voice.active:
                 self.live_voice.stop('Editing in CapCut.')
             # Activate from the GUI thread that received the review click.
