@@ -75,6 +75,7 @@ from news.briefing import fallback_text, fetch_headlines, prompt_messages, sourc
 from desktop.network_metrics import NetworkSampler, format_network
 from desktop.voice_commands import parse_voice_command
 from desktop.voice_approval import is_voice_decision_attempt, parse_voice_decision
+from desktop.capcut_voice import capcut_output_identity, parse_capcut_voice, resolve_capcut_output
 from desktop.task_routing import match_task
 from desktop.video_export import AfterEffectsInputs, PreviewInputs, VideoExportWorker
 from video_studio.after_effects import after_effects_render
@@ -153,6 +154,15 @@ CONTROL_START_COMMANDS = {
 CONTROL_STOP_COMMANDS = {
     'stop control', 'release control', 'ஸ்டாப் கண்ட்ரோல்', 'control நிறுத்து',
     'கண்ட்ரோல் நிறுத்து', 'கண்ட்ரோலை நிறுத்து', 'கட்டுப்பாட்டை நிறுத்து',
+}
+CAPCUT_STOP_COMMANDS = {
+    'stop capcut', 'cancel capcut', 'capcut stop', 'capcut stop pannu',
+    'capcut cancel pannu', 'capcut நிறுத்து', 'கேப்கட் நிறுத்து',
+}
+VOICE_REVIEW_ACTIONS = {
+    ('Calculator', 'desktop_plan_approval'),
+    ('CapCut', 'capcut_visual_edit'),
+    ('CapCut', 'Save CapCut export'),
 }
 
 #: The worker that starts the on-device model. It lives here and not in
@@ -496,6 +506,7 @@ class Window(QMainWindow):
         self.video_chat_brief = None
         self.chat_launch = None
         self.voice_desktop_approval = None
+        self.capcut_voice_context = None
         self.voice_approval_codes = set()
         self.voice_approval_timer = QTimer(self, singleShot=True, interval=90000)
         self.voice_approval_timer.timeout.connect(self.expire_voice_desktop_approval)
@@ -1289,13 +1300,14 @@ class Window(QMainWindow):
     def schedule_local_voice_rearm(self):
         # Do not reopen the microphone while speech is still playing.
         speaking = self.voice_panel.speaker_worker
-        if (self.local_voice_allowed() and self.worker is None
+        if (self.local_voice_allowed() and (self.worker is None or self.capcut_voice_task_active())
                 and (speaking is None or not speaking.isRunning())):
             self.voice_rearm_timer.start(350)
 
     def rearm_local_voice(self):
         """Only listen again after the previous answer and speech have ended."""
-        if not self.local_voice_allowed() or self.worker is not None:
+        if (not self.local_voice_allowed()
+                or (self.worker is not None and not self.capcut_voice_task_active())):
             return
         speaking = self.voice_panel.speaker_worker
         if speaking is not None and speaking.isRunning():
@@ -1445,11 +1457,14 @@ class Window(QMainWindow):
         original = (self.voice_panel.final_recognition_text
                     if self.sender() is self.voice_panel else None)
         text = (original if original is not None else command or '').strip()[:4000]
-        if self.handle_spoken_desktop_approval(text):
+        if (self.handle_capcut_voice_interrupt(text)
+                or self.handle_spoken_desktop_approval(text)
+                or self.defer_capcut_voice_command(text)
+                or self.prepare_spoken_capcut(text)):
             return
         if not re.match(r'^hey\s+jarvis(?:$|[\s,.!?])', (transcript or '').strip(), re.I):
             # Listen-once may recognize a bare "Jarvis" address. Only the
-            # narrowly parsed calculation review may use that final result.
+            # narrowly parsed local reviews may use that final result.
             self.prepare_spoken_calculation(text)
             return
         self.show_wake_overlay()
@@ -1495,14 +1510,18 @@ class Window(QMainWindow):
             self.on_voice_transcript(text)
 
     def on_voice_transcript(self, transcript):
-        """Draft speech, or review a bounded calculation and its exact code."""
+        """Draft speech, or review one bounded local action and its exact code."""
         if (self.policy.stopped or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening):
             return
         text = (transcript or '').strip()[:4000]
         if not text:
             return
-        if self.handle_spoken_desktop_approval(text) or self.prepare_spoken_calculation(text):
+        if (self.handle_capcut_voice_interrupt(text)
+                or self.handle_spoken_desktop_approval(text)
+                or self.defer_capcut_voice_command(text)
+                or self.prepare_spoken_capcut(text)
+                or self.prepare_spoken_calculation(text)):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
             self.prime_chat.assistant.show_heard(text)
@@ -1819,7 +1838,7 @@ class Window(QMainWindow):
         return self.live_voice
 
     def on_live_heard(self, text):
-        if self.overlay_voice_session:
+        if self.overlay_voice_session and not self.capcut_voice_task_active():
             # Gemini can deliver input transcription after reply audio starts.
             # The transcript must not replace the actual playback state.
             self.display_m_overlay(self.live_voice.state if self.live_voice else 'listening')
@@ -1828,6 +1847,8 @@ class Window(QMainWindow):
             self.stop()
         elif addressed_request(text).casefold().strip(' .!?') in CONTROL_STOP_COMMANDS:
             self.set_desktop_control(False)
+        else:
+            self.handle_capcut_voice_interrupt(text)
 
     def read_with_gemini(self, text, *, scheduled_news=False):
         news_allowed = scheduled_news and self.news_panel.speech.isChecked()
@@ -1918,7 +1939,8 @@ class Window(QMainWindow):
                 self.offline_voice_session = False
                 self.hands_free_voice.setChecked(False)
                 self.voice_panel.cancel_listening()
-        if self.overlay_voice_session and self.wake_overlay is not None:
+        if (self.overlay_voice_session and self.wake_overlay is not None
+                and not self.capcut_voice_task_active()):
             self.wake_overlay.set_state('idle' if state == 'idle' else state)
             if state == 'listening':
                 self.wake_overlay_timer.start(12000)
@@ -1948,7 +1970,10 @@ class Window(QMainWindow):
         if self.policy.stopped or self.voice_panel.microphone_muted or not (spoken or reply):
             return
         if spoken:
-            if self.handle_spoken_desktop_approval(spoken):
+            if (self.handle_capcut_voice_interrupt(spoken)
+                    or self.handle_spoken_desktop_approval(spoken)
+                    or self.defer_capcut_voice_command(spoken)
+                    or self.prepare_spoken_capcut(spoken)):
                 return
             self.prime_chat.assistant.show_heard(spoken)
             if self.route_interface_command(spoken):
@@ -2212,6 +2237,7 @@ class Window(QMainWindow):
         self.desktop_control_active = bool(enabled)
         self.desktop_control_ticket = self.policy.ticket() if enabled else None
         if not enabled:
+            self.cancel_capcut_voice_task('Desktop control released.')
             self.selected_app_window = None
             preference = getattr(self, 'keep_desktop_control', None)
             if preference is not None and preference.isChecked():
@@ -3916,10 +3942,234 @@ class Window(QMainWindow):
 
         self.notify(operation)
 
-    def start_capcut_visual(self, goal):
+    def capcut_voice_task_active(self):
+        context = self.capcut_voice_context
+        return context is not None and self.worker is context['worker']
+
+    def capcut_voice_review_pending(self):
+        pending = self.chat_launch
+        return (self.voice_desktop_approval is not None and pending is not None
+                and pending[0] == 'CapCut'
+                and (pending[0], pending[2].kind) in VOICE_REVIEW_ACTIONS)
+
+    def cancel_capcut_voice_task(self, reason):
+        if self.capcut_voice_review_pending():
+            self.cancel_voice_desktop_approval(reason)
+        if self.capcut_voice_task_active():
+            self.worker.requestInterruption()
+            self.statusBar().showMessage(reason + ' Waiting for CapCut work to stop.', 15000)
+
+    def handle_capcut_voice_interrupt(self, text):
+        if not (self.capcut_voice_review_pending() or self.capcut_voice_task_active()):
+            return False
+        command = addressed_request(text).casefold().strip(' .!?')
+        if self.is_emergency_stop(command):
+            self.stop()
+            return True
+        if command in CONTROL_STOP_COMMANDS:
+            self.set_desktop_control(False)
+            return True
+        if command in CAPCUT_STOP_COMMANDS:
+            self.cancel_capcut_voice_task('CapCut task cancelled by voice.')
+            return True
+        return False
+
+    def defer_capcut_voice_command(self, text):
+        if not (self.capcut_voice_review_pending() or self.capcut_voice_task_active()):
+            return False
+        self.statusBar().showMessage(
+            'Finish or decline the current CapCut review first. While it runs, say '
+            '"stop CapCut" or "emergency stop" before requesting another action.', 15000)
+        return True
+
+    def require_capcut_task_slot(self):
+        mission = getattr(getattr(self, 'mission_controller', None), 'worker', None)
+        if (self.worker is not None or self.chat_launch is not None
+                or self.desktop_pending is not None or self.launch_verification is not None
+                or self.conversation_plan.active is not None or mission is not None):
+            raise ValueError('Finish the current task or review before requesting CapCut work.')
+        if self.policy.stopped:
+            raise Stopped('Emergency Stop is active. Resume explicitly.')
+
+    def capcut_voice_checkpoint(self, ticket, session):
+        origin = self.spoken_approval_source()
+        panel = self.voice_panel
+        revision = panel.consent.revision
+        if origin is None:
+            raise ValueError('Repeat the CapCut request through the current microphone session.')
+
+        def check():
+            self.policy.check(ticket)
+            if (self.session != session or not self.store.get('automation:self_control', True)
+                    or not self.plugin_enabled('CapCut')):
+                raise Stopped('The conversation, PC control or CapCut permission changed.')
+            if not all(self.store.get('input:' + kind, True) for kind in ('mouse', 'keyboard')):
+                raise Stopped('CapCut requires the existing mouse and keyboard permissions.')
+            if (not panel.consent.listening or panel.microphone_muted
+                    or panel.consent.revision != revision or self.close_when_done):
+                raise Stopped('Microphone permission changed. Repeat the CapCut request.')
+            live = self.live_voice
+            if origin[0] == 'live':
+                if (live is not origin[1] or not live.active or live.readout
+                        or live.socket is not origin[2]):
+                    raise Stopped('The reviewed voice connection changed.')
+            elif panel is not self.voice_panel or panel.live_voice_active:
+                raise Stopped('The reviewed microphone session changed.')
+
+        check()
+        return check
+
+    def queue_capcut_voice_review(self, command, ticket, action, operation):
+        self.require_capcut_task_slot()
+        if ('CapCut', action.kind) not in VOICE_REVIEW_ACTIONS:
+            raise ValueError('This CapCut action does not support spoken approval.')
+        if self.spoken_approval_source() is None:
+            raise ValueError('Use a final microphone turn to prepare a CapCut review.')
+        self.open_section('JARVIS Chat')
+        self.chat_launch = ('CapCut', ticket, action, operation)
+        self.show_local_system_reply(command, action.target, speak=False)
+        self.chat_approval_label.setText(self.arm_voice_desktop_approval(action.target))
+        self.chat_approval_label.setToolTip('Exact action content fingerprint: ' + action.digest)
+        self.chat_approval.show()
+        self.refresh_voice_hud()
+
+    def prepare_spoken_capcut(self, text):
+        if suggestion_argument(text) is not None:
+            return False
+        try:
+            request = parse_capcut_voice(text)
+        except ValueError as error:
+            self.show_local_system_reply(text, str(error), speak=False)
+            return True
+        if request is None:
+            return False
+        if self.spoken_approval_source() is None:
+            self.statusBar().showMessage(
+                'No CapCut action ran. Repeat the request through the current microphone session.', 15000)
+            return True
+        try:
+            self.require_capcut_task_slot()
+            if self.prompt.toPlainText().strip():
+                raise ValueError('Finish or clear the current draft before requesting CapCut work.')
+            if request.kind == 'visual':
+                self.start_capcut_visual(request.goal, voice_review=True, command=text)
+            else:
+                self.prepare_capcut_voice_export(text, request)
+        except (Stopped, Denied, ValueError, OSError, RuntimeError) as error:
+            self.show_local_system_reply(text, str(error), speak=False)
+        return True
+
+    def capcut_voice_output(self, request):
+        return resolve_capcut_output(request,
+            videos=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation),
+            documents=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+
+    def prepare_capcut_voice_export(self, command, request):
+        self.require_capcut_task_slot()
+        if sys.platform != 'win32':
+            raise ValueError('CapCut Desktop export is available on Windows only.')
+        ticket, session = self.policy.ticket(), self.session
+        check = self.capcut_voice_checkpoint(ticket, session)
+        output = self.capcut_voice_output(request)
+        output_identity = capcut_output_identity(output)
+
+        def check_output():
+            check()
+            try:
+                current_identity = capcut_output_identity(output)
+            except (ValueError, OSError) as error:
+                raise Stopped('The reviewed export folder is unavailable or unsafe. Repeat the request.') from error
+            if current_identity != output_identity:
+                raise Stopped('The reviewed export folder changed. Repeat the request.')
+
+        from automation.capcut_export import _capcut_ui
+        with _capcut_ui(check_output) as ui:
+            ui.bind_existing()
+            target = (ui.pid, ui.editor)
+        check_output()
+        description = ('Export the current project in the reviewed CapCut editor window.\n'
+                       f'Save a new local MP4 to {output}\n'
+                       'Existing files will not be overwritten. The export must pass full media verification.')
+        digest = sha256(json.dumps([str(output), output_identity, target], ensure_ascii=False).encode('utf-8')).hexdigest()
+        action = Action('Save CapCut export', description, digest)
+
+        def start():
+            check_output()
+            self.require_capcut_task_slot()
+            if self.capcut_voice_output(request) != output:
+                raise ValueError('The export folder changed. Repeat the request for a new review.')
+            if self.wake_overlay is not None:
+                self.wake_overlay.hide()
+
+            def export(check_cancelled):
+                def checkpoint():
+                    check_cancelled()
+                    check_output()
+                checkpoint()
+                if self.capcut_voice_output(request) != output:
+                    raise Stopped('The export folder changed before dispatch. Repeat the request.')
+                checkpoint()
+                return save_open_capcut_export(output, checkpoint, expected_target=target)
+
+            self.start_video_export(output, 'Exporting the reviewed CapCut project…', export,
+                                    capcut_context=dict(check=check_output, session=session))
+            return 'CapCut export started. Waiting for the verified MP4 result.'
+
+        self.queue_capcut_voice_review(command, ticket, action, start)
+
+    def current_capcut_voice_result(self, status, text):
+        context = self.capcut_voice_context
+        if (context is None or self.sender() is not context['worker']
+                or self.worker is not context['worker']):
+            return None
+        if self.session != context['session']:
+            self.store.finish(context['task'], 'cancelled', 'The conversation changed.')
+            return None
+        try:
+            context['check']()
+            if context['worker'].isInterruptionRequested():
+                raise Stopped('CapCut work was cancelled. Check the project and output before retrying.')
+        except Stopped as error:
+            return 'cancelled', str(error)
+        return status, text
+
+    def on_capcut_voice_visual_result(self, status, text):
+        result = self.current_capcut_voice_result(status, text)
+        if result is not None:
+            self.on_result(*result)
+
+    def on_capcut_voice_export_result(self, status, text):
+        result = self.current_capcut_voice_result(status, text)
+        if result is None:
+            return
+        status, text = result
+        self.on_video_export_result(status, text)
+        detail = self.video_result_prefix + text if status == 'completed' else text
+        self.store.message(self.session, 'assistant', 'CapCut · ' + status + ': ' + detail)
+        self.render_chat()
+
+    def on_capcut_voice_progress(self, text):
+        if self.current_capcut_voice_result('running', text) != ('running', text):
+            return
+        self.statusBar().showMessage(text)
+        self.store.message(self.session, 'assistant', 'CapCut · ' + text)
+        self.render_chat()
+
+    def on_capcut_voice_finished(self):
+        context = self.capcut_voice_context
+        source = self.sender()
+        if context is None or source is not context['worker'] or self.worker is not source:
+            if context is not None and source is context['worker']:
+                self.capcut_voice_context = None
+            if source is not None:
+                source.deleteLater()
+            return
+        self.capcut_voice_context = None
+        self.on_finished()
+
+    def start_capcut_visual(self, goal, *, voice_review=False, command=None):
         from desktop.capcut_visual import CapCutCapture, CapCutVisualWorker
-        if self.worker is not None or self.policy.stopped:
-            raise ValueError('Wait for the current task or stop it first.')
+        self.require_capcut_task_slot()
         if not 1 <= len(goal) <= 1500:
             raise ValueError('Describe one CapCut editing task in up to 1500 characters.')
         if not self.store.get('automation:self_control', True):
@@ -3928,26 +4178,30 @@ class Window(QMainWindow):
             raise ValueError('Enable CapCut in Settings → Plugins before starting a visual edit.')
         key = self.get_key('Gemini')
         model = self.selected_model('Gemini')
-        # CapCut has same-named floating widgets; bind its full editor window.
-        from automation.capcut_export import _capcut_ui
-        with _capcut_ui(lambda: None) as ui:
-            ui.bind_existing()
-            target = (ui.pid, ui.editor)
         ticket = self.policy.ticket()
         session = self.session
+        voice_check = self.capcut_voice_checkpoint(ticket, session) if voice_review else None
+        # CapCut has same-named floating widgets; bind its full editor window.
+        from automation.capcut_export import _capcut_ui
+        with _capcut_ui(voice_check or (lambda: None)) as ui:
+            ui.bind_existing()
+            target = (ui.pid, ui.editor)
 
         def check():
             self.policy.check(ticket)
+            if voice_check is not None:
+                voice_check()
             if (self.session != session or not self.store.get('automation:self_control', True)
                     or not self.plugin_enabled('CapCut')):
                 raise Stopped('The conversation, PC control or CapCut permission changed.')
 
         def start():
             check()
-            if self.worker is not None:
-                raise ValueError('Another task started while CapCut was being reviewed. Wait for it or stop it first.')
-            if self.live_voice is not None and self.live_voice.active:
+            self.require_capcut_task_slot()
+            if not voice_review and self.live_voice is not None and self.live_voice.active:
                 self.live_voice.stop('Editing in CapCut.')
+            if voice_review and self.wake_overlay is not None:
+                self.wake_overlay.hide()
             # Activate from the GUI thread that received the review click.
             from automation.capcut_visual import CapCutSession
             with _capcut_ui(check) as ui:
@@ -3965,20 +4219,30 @@ class Window(QMainWindow):
                 self.statusBar().showMessage(text)
                 self.store.message(self.session, 'assistant', 'CapCut · ' + text)
                 self.render_chat()
-            self.worker.progress.connect(progress)
-            self.worker.result.connect(self.on_result)
-            self.worker.finished.connect(self.on_finished)
+            if voice_review:
+                self.capcut_voice_context = dict(
+                    worker=self.worker, check=check, session=session, task=self.chat_task)
+                self.worker.progress.connect(self.on_capcut_voice_progress)
+                self.worker.result.connect(self.on_capcut_voice_visual_result)
+                self.worker.finished.connect(self.on_capcut_voice_finished)
+            else:
+                self.worker.progress.connect(progress)
+                self.worker.result.connect(self.on_result)
+                self.worker.finished.connect(self.on_finished)
             self.worker.finished.connect(self.capcut_capture.deleteLater)
             try:
                 self.render_chat()
                 self.refresh_draft_buttons()
                 self.set_ai_visual_state('thinking')
                 self.worker.start()
+                if voice_review:
+                    self.schedule_local_voice_rearm()
             except Exception:
                 if not self.worker.isRunning():
                     self.worker.key = ''
                     self.worker.deleteLater()
                     self.worker = None
+                    self.capcut_voice_context = None
                     self.capcut_capture.deleteLater()
                     self.store.finish(self.chat_task, 'failed')
                     self.set_ai_visual_state('idle')
@@ -3986,11 +4250,18 @@ class Window(QMainWindow):
                 else:
                     self.worker.requestInterruption()
                 raise
+            return 'CapCut visual task started. Waiting for the observed result.'
 
-        self.gateway.run(Action('capcut_visual_edit',
+        description = (
             'Send only the visible CapCut client-area images and this goal to Gemini; '
-            'operate mouse/keyboard in that CapCut window for at most 12 actions.\n' + goal),
-            self.confirm, start)
+            'operate mouse/keyboard in the reviewed CapCut window for at most 12 actions.\n' + goal)
+        digest = sha256(json.dumps([goal, target, model], ensure_ascii=False).encode('utf-8')).hexdigest()
+        action = Action('capcut_visual_edit', description, digest)
+        if voice_review:
+            check()
+            self.queue_capcut_voice_review(command or 'CapCut visual: ' + goal, ticket, action, start)
+        else:
+            self.gateway.run(action, self.confirm, start)
 
     def edit_in_capcut(self):
         if self.worker is not None or self.policy.stopped:
@@ -4128,7 +4399,8 @@ class Window(QMainWindow):
 
         self.notify(operation)
 
-    def start_video_export(self, output, message, operation, *, result_prefix='Video saved to '):
+    def start_video_export(self, output, message, operation, *, result_prefix='Video saved to ',
+                           capcut_context=None):
         if self.worker is not None:
             raise ValueError('Wait for the current request to finish.')
         self.worker_kind = 'video_export'
@@ -4136,13 +4408,33 @@ class Window(QMainWindow):
         self.store.finish(self.chat_task, 'running')
         self.worker = VideoExportWorker(operation, self)
         self.video_result_prefix = result_prefix
-        self.worker.result.connect(self.on_video_export_result)
-        self.worker.finished.connect(self.on_finished)
+        if capcut_context is not None:
+            self.capcut_voice_context = dict(
+                capcut_context, worker=self.worker, task=self.chat_task)
+            self.worker.result.connect(self.on_capcut_voice_export_result)
+            self.worker.finished.connect(self.on_capcut_voice_finished)
+        else:
+            self.worker.result.connect(self.on_video_export_result)
+            self.worker.finished.connect(self.on_finished)
         self.video_status.setText(message)
         self.video_cancel_render.setEnabled(True)
         self.video_cancel_render.show()
         self.refresh_draft_buttons()
-        self.worker.start()
+        try:
+            self.worker.start()
+            if capcut_context is not None:
+                self.schedule_local_voice_rearm()
+        except Exception:
+            if not self.worker.isRunning():
+                self.worker.deleteLater()
+                self.worker = None
+                self.capcut_voice_context = None
+                self.store.finish(self.chat_task, 'failed')
+                self.video_cancel_render.hide()
+                self.refresh_draft_buttons()
+            else:
+                self.worker.requestInterruption()
+            raise
 
     def cancel_video_export(self):
         if self.worker is not None and self.worker_kind == 'video_export':
@@ -5506,7 +5798,7 @@ class Window(QMainWindow):
         if (review is not None and self.chat_launch is review['pending']
                 and self.session == review['session']):
             self.finish_chat_launch(False)
-            self.statusBar().showMessage(reason + ' Repeat the calculation request for a new review.', 15000)
+            self.statusBar().showMessage(reason + ' Repeat the action request for a new review.', 15000)
 
     def expire_voice_desktop_approval(self):
         review = self.voice_desktop_approval
@@ -5519,12 +5811,11 @@ class Window(QMainWindow):
         self.cancel_voice_desktop_approval('The 90-second voice review expired.')
 
     def arm_voice_desktop_approval(self, summary):
-        """Bind a code to the exact Calculator review already on this card."""
+        """Bind a code to one explicitly supported action already on this card."""
         self.clear_voice_desktop_approval()
         pending = self.chat_launch
         panel = self.voice_panel
-        if (pending is None or pending[0] != 'Calculator'
-                or pending[2].kind != 'desktop_plan_approval'
+        if (pending is None or (pending[0], pending[2].kind) not in VOICE_REVIEW_ACTIONS
                 or not panel.consent.listening or panel.microphone_muted):
             return summary
         code = f'{secrets.randbelow(1_000_000):06d}'
@@ -5535,7 +5826,7 @@ class Window(QMainWindow):
         origin = (('live', live, live.socket) if live is not None and live.active
                   and live.socket is not None and not live.readout else ('local', panel))
         digits = ' '.join(code)
-        label = (summary + f'\n\nVoice review: say "approve action {digits}" or '
+        label = (summary + f'\nVoice review: say "approve action {digits}" or '
                  f'"decline action {digits}". This review expires in 90 seconds.')
         self.voice_desktop_approval = dict(
             code=code, pending=pending, action=pending[2], digest=pending[2].digest,
@@ -5555,10 +5846,10 @@ class Window(QMainWindow):
         if (decision is None or source is None or review is None
                 or not panel.consent.listening or panel.microphone_muted
                 or self.policy.stopped or self.close_when_done):
-            self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current calculation review.', 15000)
+            self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current action review.', 15000)
             return True
         if decision.code != review['code']:
-            self.statusBar().showMessage('That code does not match the current calculation review. No action ran.', 15000)
+            self.statusBar().showMessage('That code does not match the current action review. No action ran.', 15000)
             return True
         pending = self.chat_launch
         current = (pending is review['pending'] and self.session == review['session']
@@ -5627,7 +5918,7 @@ class Window(QMainWindow):
         self.store.message(self.session, 'system', result)
         self.render_chat()
         self.refresh_history()
-        if self.desktop_pending is None:
+        if self.desktop_pending is None and not (name == 'CapCut' and (name, action.kind) in VOICE_REVIEW_ACTIONS):
             self.conversation_plan.result(success, 'declined' if approved is False else str(result))
 
     def check_chat_launch(self):

@@ -59,6 +59,14 @@ def new_mp4(path):
     return output
 
 
+def _reviewed_mp4(path):
+    """Keep a reviewed destination from silently resolving to another folder."""
+    output = new_mp4(path)
+    if output != Path(path):
+        raise ValueError('The reviewed export folder changed. Repeat the export request.')
+    return output
+
+
 def _window_api():
     user = ctypes.WinDLL('user32', use_last_error=True)
     signatures = {
@@ -108,6 +116,7 @@ class _CapCutExportUI:
     def __init__(self, user, check_cancelled):
         self.user = user
         self.check = check_cancelled
+        self.expected_target = None
         gdi = ctypes.WinDLL('gdi32', use_last_error=True)
         self.get_pixel = gdi.GetPixel
         self.get_pixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
@@ -117,6 +126,16 @@ class _CapCutExportUI:
         self.editor = hwnd
         self.pid = win_controls.window_process(hwnd)
         self.target = InputTarget(self.pid, 'CapCut')
+
+    def _check_binding(self, *, foreground=False):
+        expected = getattr(self, 'expected_target', None)
+        if expected is None:
+            return
+        if ((self.pid, self.editor) != expected
+                or win_controls.window_process(self.editor) != self.pid):
+            raise RuntimeError('The reviewed CapCut window changed. Repeat the export request.')
+        if foreground and self._foreground() is None:
+            raise RuntimeError('Focus left the reviewed CapCut window. Check the project and retry.')
 
     def _title(self, hwnd):
         return self._window_text(self.user.GetWindowTextW, hwnd)
@@ -175,6 +194,9 @@ class _CapCutExportUI:
     def _popup(self):
         popup = self.user.GetWindow(self.editor, _GW_ENABLEDPOPUP)
         if (popup and popup != self.editor and self.user.IsWindowVisible(popup)
+                and (getattr(self, 'expected_target', None) is None
+                     or (win_controls.window_process(popup) == self.pid
+                         and self.user.GetAncestor(popup, _GA_ROOTOWNER) == self.editor))
                 and (self._title(popup).startswith('Export-') or self._class(popup) == '#32770')):
             return popup
         return None
@@ -227,6 +249,8 @@ class _CapCutExportUI:
 
     def _form_ready(self, form):
         return (win_controls.window_process(form) == self.pid
+                and (getattr(self, 'expected_target', None) is None
+                     or self.user.GetAncestor(form, _GA_ROOTOWNER) == self.editor)
                 and win_controls.foreground_window() in (self.editor, form)
                 and self._popup() in (None, form))
 
@@ -238,6 +262,7 @@ class _CapCutExportUI:
 
     def _guard(self, ready, action):
         self.check()
+        self._check_binding(foreground=True)
         if not ready():
             raise RuntimeError(f'CapCut focus changed while trying to {action}. Check the project and retry.')
         return self.pid
@@ -248,8 +273,10 @@ class _CapCutExportUI:
     def _type(self, text, ready):
         type_text(text, self.target, foreground=lambda: self._guard(ready, 'enter the filename'))
 
-    def _click(self, form, coordinate, *, sync=None):
+    def _click(self, form, coordinate, *, sync=None, before_input=None):
         def locate():
+            if before_input is not None:
+                before_input()
             if self._form_ready(form):
                 return self._form_point(form, coordinate, sync=sync)
             return None
@@ -258,6 +285,7 @@ class _CapCutExportUI:
 
     def _click_point(self, locate, action):
         self.check()
+        self._check_binding(foreground=True)
         point = locate()
         if point is None or not self.user.SetCursorPos(*point):
             raise RuntimeError('CapCut lost focus or its Export controls could not be verified.')
@@ -499,6 +527,7 @@ class _CapCutExportUI:
     def _press_picker_button(self, picker, label, current_picker, *, control_id=1):
         button = self.user.GetDlgItem(picker, control_id)
         self.check()
+        self._check_binding(foreground=True)
         caption = win_controls.contents(button) if button else None
         if (current_picker() != picker or not button or not self.user.IsWindowVisible(button)
                 or not self.user.IsWindowEnabled(button) or self._class(button) != 'Button'
@@ -551,6 +580,9 @@ class _CapCutExportUI:
         hit = self.user.GetAncestor(self.user.WindowFromPoint(probe), _GA_ROOT)
         if not hit or hit == self.editor or win_controls.window_process(hit) != self.pid:
             return None
+        if (getattr(self, 'expected_target', None) is not None
+                and self.user.GetAncestor(hit, _GA_ROOTOWNER) != self.editor):
+            return None
         popup = self._geometry(hit)
         if not popup or not (173 <= popup[2] <= 181 and 226 <= popup[3] <= 235):
             return None
@@ -579,6 +611,7 @@ class _CapCutExportUI:
 
     def export(self, output):
         self.check()
+        self._check_binding()
         if self.user.IsIconic(self.editor):
             self.user.ShowWindow(self.editor, 9)  # SW_RESTORE
         self.user.SetForegroundWindow(self._popup() or self.editor)
@@ -605,8 +638,12 @@ class _CapCutExportUI:
             self._click(form, _SYNC_CHECK, sync=_teal)
         if not self._form_point(form, _EXPORT_BUTTON, sync=_unchecked):
             raise RuntimeError('JARVIS could not verify that CapCut’s space sync is off.')
-        new_mp4(output)
-        self._click(form, _EXPORT_BUTTON, sync=_unchecked)
+        bound = getattr(self, 'expected_target', None) is not None
+        def verify_output():
+            return _reviewed_mp4(output) if bound else new_mp4(output)
+        verify_output()
+        self._click(form, _EXPORT_BUTTON, sync=_unchecked,
+                    before_input=verify_output if bound else None)
 
 
 @contextmanager
@@ -674,11 +711,23 @@ def _export_identity(output):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def save_open_capcut_export(path, check_cancelled, *, source=None, executable=None):
-    """Export an open project or build a fresh one from a single approved clip."""
+def save_open_capcut_export(path, check_cancelled, *, source=None, executable=None,
+                           expected_target=None):
+    """Export a project, optionally bound to the existing window reviewed earlier.
+
+    ``expected_target`` is an immutable ``(process_id, editor_handle)`` pair.
+    It cannot describe a source import, which creates a new project/window.
+    """
     if sys.platform != 'win32':
         raise RuntimeError('CapCut Desktop export is available on Windows only.')
-    output = new_mp4(path)
+    if expected_target is not None:
+        if (not isinstance(expected_target, tuple) or len(expected_target) != 2
+                or any(type(value) is not int or value <= 0 for value in expected_target)):
+            raise ValueError('Provide the reviewed CapCut window as its process ID and editor handle.')
+        if source is not None:
+            raise ValueError('An existing-window export review cannot be used to import a source clip.')
+    check_cancelled()
+    output = _reviewed_mp4(path) if expected_target is not None else new_mp4(path)
     media_tools()
     source_info = None
     if source is not None:
@@ -692,6 +741,11 @@ def save_open_capcut_export(path, check_cancelled, *, source=None, executable=No
             ui.bind_existing()
         else:
             ui.create_project(executable, source)
+        check_cancelled()
+        if expected_target is not None:
+            if (ui.pid, ui.editor) != expected_target:
+                raise RuntimeError('The reviewed CapCut window changed. Repeat the export request.')
+            ui.expected_target = expected_target
         ui.export(output)
 
     deadline = time.monotonic() + 600

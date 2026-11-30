@@ -939,10 +939,14 @@ class PrimeChat(QWidget):
         gauges = QGridLayout()
         for index, meter in enumerate((window.hud.strip.cpu, window.hud.strip.ram,
                                        self.gpu_dial, self.temperature_dial)):
-            meter.setFixedHeight(82)
+            # Review cards can reduce the rail's available height. HudDial
+            # already places captions beside its ring below 78 px, so allow
+            # both rows to shrink instead of clipping their bottom captions.
+            meter.setMinimumHeight(60)
+            meter.setMaximumHeight(82)
             meter.setMinimumWidth(0)
             meter.setMaximumWidth(16777215)
-            meter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            meter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             gauges.addWidget(meter, index // 2, index % 2)
         workspace.addLayout(gauges)
         self.system_rail = QWidget()

@@ -1,16 +1,18 @@
-# Windows acceptance handoff: CapCut and a spoken calculation note
+# Windows acceptance handoff: voice-reviewed CapCut and a calculation note
 
-Prepared on 30 November 2026 (Europe/Paris) for a Windows-connected test agent.
+Prepared for a Windows-connected test agent using the reviewed source candidate.
 
-**Physical execution status: NOT RUN for these review changes.** The source
-review environment provided a Linux desktop and no Windows executor. This
-document is an execution handoff, not evidence that a PC test ran.
+**Physical Windows, microphone, speaker and CapCut export status: NOT RUN for
+these changes.** The source review environment provided a Linux desktop and no
+Windows executor. No test was dispatched to the owner's PC or a remote “dot”
+agent. This document is an execution handoff; synthetic tests and source CI are
+separate evidence.
 
-Use the existing JARVIS-AI repository and the reviewed source for
-[PR #135](https://github.com/mihran94/JARVIS-AI/pull/135), together with its
-subsequent review fixes. Record the exact tested commit. The earlier PR records
-a ten-to-five-second trim and preview/pause; it explicitly does not record an
-export test. This handoff closes that remaining acceptance gap.
+Use the existing JARVIS-AI repository and the source candidate supplied for
+review. Record its exact commit after publication; do not infer it from this
+document or an earlier PR. The
+[CapCut voice workflow](CAPCUT_VOICE_WORKFLOW.md) describes the current grammar
+and the final-speech, visible-review, one-use-code and guarded-worker design.
 
 ## Scope and prerequisites
 
@@ -43,7 +45,8 @@ When this checkout already has its approved `.venv`, these are the source-only
 checks; an absent environment is a blocker:
 
 ```cmd
-.venv\Scripts\python.exe -m pytest -q tests\test_capcut_visual.py tests\test_capcut_visual_completion.py tests\test_capcut_visual_guards.py tests\test_capcut_export_verification.py tests\test_desktop_tasks.py tests\test_voice_tasks.py
+.venv\Scripts\python.exe -m pytest -q tests\test_capcut_voice_commands.py tests\test_capcut_voice_approval.py tests\test_capcut_voice_lifecycle.py tests\test_capcut_export_binding.py
+.venv\Scripts\python.exe -m pytest -q tests\test_capcut_visual.py tests\test_capcut_visual_completion.py tests\test_capcut_visual_guards.py tests\test_capcut_export_verification.py tests\test_voice_approval_parser.py tests\test_voice_action_approval.py tests\test_voice_approval_lifecycle.py
 call START_JARVIS_M.cmd --dev-data --smoke-test
 call START_JARVIS_M.cmd --dev-data
 ```
@@ -64,15 +67,24 @@ The reviewed source has these specific boundaries:
 
 | Operation | Implemented route | Acceptance implication |
 | --- | --- | --- |
-| Visual edit | `capcut visual <goal>`, `capcut-la <goal>` and `/capcut <goal>` in `Window.route_interface_command`; Gemini Live transcripts reach that method | Observe the actual Heard text and whether the local review starts. A typed command proves only text routing. |
-| Visual approval | `Window.start_capcut_visual` calls the existing `self.confirm` dialog | No dedicated spoken approval route was found in the inspected command handlers. Do not invent an `approve` command or click the dialog and label the run voice-only. |
-| Current-project export | `export current capcut project` or `save open capcut export` through `route_video_brief`/`route_task` | The one-shot/typed path exists. Gemini Live's completed-turn handler does not call `route_task`; its spoken export routing needs a real check. |
-| Export destination and approval | `QFileDialog.getSaveFileName`, then `self.confirm` | A manual file selection or confirmation makes this stage a component test. Record a missing spoken path/approval as a voice-only blocker. |
+| Visual edit | A trusted final local recognition or completed Live user turn parses `capcut visual <goal>`, `capcut-la <goal>` or `/capcut <goal>` before generic action routing | Observe the raw Heard text and the exact goal/image-sharing review. Optional leading English/Tamil JARVIS M addresses are supported. |
+| Visual approval | The existing Chat card shows a six-digit action code, bound to the exact goal and original editor window | Speak `approve action` or `decline action` with that code within 90 seconds. No worker starts from the request alone. |
+| Current-project export | `export current capcut project as NAME.mp4 [in videos\|in documents]`, with the documented English/Tanglish aliases | The filename is spoken, Videos is the default, and the full resolved destination appears in a separate review. An explicit export without a filename must request one locally. |
+| Export destination and approval | A fresh basename under the existing Videos/Documents known folder, followed by the same one-use spoken approval mechanism | No save picker is part of this voice route. Revalidate the canonical path, full parent ancestry and original editor before native export. Import remains a separate UI flow. |
 | Calculation note | Final Live/local recognition prepares a reviewed Calculator action. The card shows the expression, Documents path and current six-digit code | Say `approve action` or `decline action` with that exact code within 90 seconds. Only the current final microphone turn can answer it. Keep physical speech acceptance separate from the synthetic routing tests. |
+| Spoken cancellation | Existing Live remains active for `stop CapCut` and `emergency stop`; configured local continuous listening can rearm | Verify cancellation with real speech while the task is running. This feature does not enable microphone permission or continuous listening. |
 
-Do not enable automatic/full-control mode as a substitute for implementing and
-testing the requested voice approval. If a voice-only stage stops at a dialog,
-retain the evidence and report **PARTIAL — voice approval/path selection missing**.
+The explicit spoken CapCut request requires its review even in automatic or
+full-control modes. Preserve the owner's selected mode. Other actionable speech
+must be refused while a CapCut review or task is active. If the observed voice
+route needs a manual picker or approval click, retain the evidence and mark
+that run **PARTIAL — manual action required**, rather than calling it voice-only.
+
+The original process/window identity is bound internally, not displayed as a
+project-content fingerprint. Confirm the intended project is visibly open at
+request, approval and completion. Changing projects inside the same editor is
+not detected as a different window; decline and repeat the request if that
+happens during review.
 
 ## 1. CapCut trim and preview
 
@@ -82,17 +94,17 @@ duration, frame rate and audio/video streams. Creating the fixture is setup, not
 evidence of voice operation. Open only a separate CapCut test project containing
 that fixture; do not use the user's existing timeline.
 
-With authorized live speech available, say this complete command without an
-additional leading name, because the visual prefix matcher is exact:
+With authorized live speech available, say:
 
-> CapCut visual trim this test clip to five seconds, preview it, then pause.
+> Jarvis M, capcut visual trim this test clip to five seconds, preview it, then pause.
 
-Capture the Heard text, the proposed goal/sharing review, the interaction used for
-approval, every action receipt, and the final CapCut timecode/playback state.
-Check that the timeline is five seconds and playback ends paused. A model's
-visual-review message is evidence of its observation, not proof of a saved MP4.
-If the spoken route cannot reach approval, use the exact typed command only in
-a separately labeled component run.
+Capture the raw Heard text and the exact goal/sharing review. Confirm that no
+native input or image-sharing task starts before approval. Speak `approve
+action` followed by the six digits on the current card; record the actual
+recognized approval and every action receipt. Check that the timeline is five
+seconds and playback ends paused. A model's visual-review message is evidence
+of its observation, not proof of a saved MP4. Keep any typed fallback in a
+separately labeled component run.
 
 The visual editor deliberately excludes file dialogs and export. Use the
 separate current-project export route for the next stage; do not ask the visual
@@ -100,14 +112,18 @@ model to click around that boundary.
 
 ## 2. Export and verify the actual file
 
-Attempt the exact supported request:
+Choose a fresh filename before the run. The following is an example; if it
+already exists in Videos, substitute a new safe basename before speaking:
 
-> Export current CapCut project.
+> Export current CapCut project as CapCut Voice Test One dot mp4 in videos.
 
-Record whether the chosen speech mode reaches the local export UI. Review a new,
-absolute `.mp4` path inside the disposable test folder. If choosing that path or
-approving it needs manual UI operation, mark the export as a component test and
-the end-to-end voice requirement as partial.
+Require a new review showing the full canonical Videos path and the exact
+basename `CapCut Voice Test One.mp4`. There must be no save picker and no export
+before approval. Confirm the same intended project remains visibly open and
+speak the new card's `approve action` code. The earlier visual code must not
+approve this export. Record any required manual interaction as partial
+acceptance. Repeat the path-selection check with a different fresh basename
+and `in documents`; do not overwrite the first run.
 
 Observe the separate export operation through completion. Record the actual
 output path, final size, modification time and SHA-256. Confirm that no existing
@@ -120,9 +136,9 @@ approved test output**, then inspect and decode it. The placeholder below must
 be replaced; it is not a path to create or overwrite.
 
 ```cmd
-set "JARVIS_ACCEPTANCE_OUTPUT=C:\actual-test-folder\new-reviewed-output.mp4"
+set "JARVIS_ACCEPTANCE_OUTPUT=C:\actual-known-folder\new-reviewed-output.mp4"
 ffprobe -v error -show_entries format=duration,size:stream=codec_type,width,height -of json "%JARVIS_ACCEPTANCE_OUTPUT%"
-ffmpeg -v error -xerror -err_detect explode -i "%JARVIS_ACCEPTANCE_OUTPUT%" -map 0:v:0 -map 0:a? -f null NUL
+ffmpeg -v error -xerror -err_detect explode -i "%JARVIS_ACCEPTANCE_OUTPUT%" -map 0:v -map 0:a? -f null NUL
 ```
 
 Require a successful full decode, a video stream with nonzero dimensions, the
@@ -148,7 +164,7 @@ implemented grammar accepts this exact shape; substitute a fresh allowed name:
 Record the microphone Heard text before any correction. The reviewed approval
 must show `17 * 23` and the full destination under Windows Documents. Check that
 no action occurs before the required approval. On the candidate containing
-[spoken Calculator approval](VOICE_ACTION_APPROVAL.md), say `approve action`
+[spoken action approval](VOICE_ACTION_APPROVAL.md), say `approve action`
 followed by the six digits on the current card. The exact code is consumed once
 and expires after 90 seconds. Record the actual heard phrase and approval
 method; clicking the existing button alone does not pass spoken acceptance.
@@ -173,43 +189,69 @@ failure checks from the hands-free happy-path record.
 
 | Check | Required observed result |
 | --- | --- |
-| Decline initial review | No CapCut input/export or calculation-note write occurs. |
-| Another task starts while visual approval is open | CapCut reports busy; it preserves the other worker and does not activate/replace it. |
-| Revoke the relevant mouse/keyboard permission before native dispatch | No corresponding input reaches CapCut. Run only in an authorized test configuration; restore its prior value afterward. |
-| CapCut loses focus, moves, is covered or presents a blocking dialog | The stale target is refused and no input reaches another app. |
-| Emergency Stop while provider response/export verification is pending | Task becomes cancelled, no stale success appears, and later replies cannot resume it. |
+| Say `decline action` with the current code | The review ends without CapCut input/export or calculation-note writes. |
+| Say “yes”, a wrong code, the previous task's code, or an already consumed code | No action starts. A code cannot migrate from visual editing to export or from one action to another. |
+| Wait past 90 seconds, then speak the old code | The expired review cannot execute. A repeated request produces a fresh review. |
+| Quote/negate a command, ask a question, or place the wake phrase inside another sentence | No embedded CapCut action is extracted from the raw final speech. A model reply or partial transcript cannot prepare or approve a review. |
+| Request another actionable task while CapCut is pending or running | The competing speech is refused. It does not replace the CapCut review/worker, create another code or queue a later action. |
+| A different task obtains the worker slot during review | CapCut reports busy and preserves that task without native dispatch. Exercise with a controlled harness if the normal UI cannot create this race. |
+| Revoke/mute microphone, disable CapCut/PC control, or revoke mouse/keyboard permission before dispatch or during work | No further authorized native input occurs; the review/work is invalidated. Re-enable only the previously authorized setting and require a new request. |
+| Change conversation, disconnect/reconnect Live or deliver a decision from a retired local recognizer | The stale origin cannot approve the action; connection recovery does not restore an invalidated code. Ordinary configured local rearm remains supported. |
+| Close/reopen the editor, replace its window, or switch to another CapCut editor before approval | The original process/window binding is refused. No action reaches the replacement editor. |
+| After capture, CapCut loses focus, moves, is covered or presents a blocking dialog before input | Input using the stale capture is refused and no input reaches another app. |
+| Replace the reviewed export parent or an ancestor with a different regular directory at the same pathname | The stored full ancestry identity fails at dispatch/worker/native checks; a fresh review is required. Use only an isolated disposable folder fixture as described below. |
+| Redirect the reviewed export parent through a symlink/junction | Resolution/checkpoint fails without writing through the redirected path. Never alter the owner's real known folders for this test. |
+| Create a file at the reviewed destination before export dispatch or its final native export click | Existing bytes are preserved and export is refused. Use only the fresh disposable test output chosen for this case. |
+| Say `stop CapCut` while a review is pending or a worker is running | Only that CapCut review/worker is cancelled; observe the stop transcript and wait for cancellation to settle. |
+| Say `emergency stop` while a provider response, native export or media verification is pending | Global stop is applied, no stale success appears, and later replies cannot resume it. |
+| Deliver a delayed progress/completion/finished signal after cancellation, permission loss or worker replacement | No false completion appears and the old callback does not clear or replace the current worker. Label injected-signal checks as component tests. |
 | Exactly twelve visual actions | A final observation can verify action twelve; a thirteenth input is refused. |
 | Export file is partial, corrupt or changes while being checked | No completed/playable result is reported for that version of the file. A retry or cancellation remains visible. |
 | The calculation filename already exists | Existing content is preserved and a fresh filename is requested. |
 | Restart with an interrupted task | The task remains interrupted/cancelled and is not replayed without a fresh approval. |
 
-For Emergency Stop, the source recognizes `/stop`, `emergency stop`,
-`emergency stop pannu` and `அவசர நிறுத்தம்` in its command handler. Verify the
-actual speech route instead of assuming that a recognized transcript reaches it
-while another task runs. Starting a visual edit stops an active Gemini Live
-session in the current implementation; record whether a working voice stop path
-remains. A successful visible-button/typed stop is a safety component pass, not
-a spoken-stop pass.
+Use an already authorized isolated Windows test setup for folder/ancestor
+replacement. If one is unavailable, use the existing temporary-folder
+regressions and mark the physical folder mutation check **BLOCKED**. Do not
+rename, replace or link the owner's actual Videos, Documents or profile
+directories to force a pass. Record the complete parent identity before and
+after controlled mutation. A file growing during a legitimate export must not
+be mistaken for a parent-identity change.
+
+For Emergency Stop, the source also recognizes `/stop`, `emergency stop pannu`
+and `அவசர நிறுத்தம்`. Verify real speech reaches the stop handler while the
+task runs. The voice-reviewed path keeps an existing Live session available;
+configured local continuous listening may rearm without enabling a new
+listener. Test those modes separately. A successful visible-button/typed stop
+is a safety component pass, not a spoken-stop pass. Preserve partial output
+after interruption and choose a fresh filename for the retry; cancellation does
+not imply that native editing or encoding was undone.
 
 Do not disconnect the owner's actual network during an unattended remote test.
 Record real internet-loss/recovery and physical device unplug/replug as pending
 when a controlled, authorized setup is unavailable.
 
-## Result record to return
+## Source/CI evidence and physical result record
+
+For each automated run, separately record the exact source commit, runner OS,
+test command, passed/skipped counts, reasons for skips, CMD smoke outcome and
+source-manifest result, with log links. Do not infer a new candidate's results
+from a previous commit.
 
 Use PASS, FAIL, PARTIAL or BLOCKED only after execution, with an evidence path or
-link for each outcome. All entries below intentionally start **NOT RUN**.
+link for each outcome. The physical entries below intentionally start **NOT RUN**.
 
 | Item | Current status | Evidence needed |
 | --- | --- | --- |
-| Exact source commit and clean Windows CMD smoke | NOT RUN | Commit, environment, command and exit status |
-| Focused automated regressions on Windows | NOT RUN | Test command, counts, skip reasons, log |
+| Exact reviewed source and owner-PC Windows CMD smoke | NOT RUN | Commit, environment, command and exit status |
 | Physical CapCut trim and pause | NOT RUN | Heard text, approval method, receipts, timeline state |
 | Current-project export and full file verification | NOT RUN | Output hash, probe/decode results, content check |
-| Voice-only export route, path and approval | NOT RUN | Actual speech-to-UI transitions; blocker if manual step needed |
+| Voice-only export route, named path and one-use approval | NOT RUN | Raw speech, exact visible path/code, no manual picker/approval |
 | Spoken calculation and Tamil file readback | NOT RUN | Heard text, approval, Calculator/Notepad/file evidence |
 | Spoken interruption/Emergency Stop | NOT RUN | Active task state, stop transcript, absence of later input |
-| Controlled failure/restart cases | NOT RUN | Each scenario and observed refusal/cancellation |
+| Wrong/declined/stale code and competing speech | NOT RUN | Each review state, final recognized phrase and absence of dispatch |
+| Permission, window and controlled folder changes | NOT RUN | Before/after identity, refusal/cancellation; blocker for unavailable isolated setup |
+| Late-result refusal and restart cases | NOT RUN | Each scenario and observed worker/task outcome; component runs labeled |
 | Owner-confirmed microphone and audible speech | NOT RUN | Owner/device observation, with consent context |
 
 Return the tested commit, outcomes, failures, remaining blockers and exact saved
