@@ -67,6 +67,7 @@ class LocalSpeechRecognizer:
         if not ready():
             raise VoiceUnavailable(SETUP_HINT)
         self._consent = consent
+        self.microphone = None
         self._language = language
         self._interrupted = lambda: False
         self._level = None
@@ -80,6 +81,8 @@ class LocalSpeechRecognizer:
 
     def _capture(self, seconds):
         import numpy as np
+        if self.microphone is not None:
+            return self.microphone.utterance(seconds, self._consent, self._interrupted, self._level)
         import sounddevice as sd
 
         rate = SAMPLE_RATE

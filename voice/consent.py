@@ -70,6 +70,11 @@ class VoiceConsent:
                 self._revision += 1
             self._granted = True
 
+    def retire_session(self):
+        """Invalidate work bound to a disconnected capture device."""
+        with self._lock:
+            self._revision += 1
+
     def revoke(self) -> None:
         """Withdraw the permission and close the microphone."""
         with self._lock:

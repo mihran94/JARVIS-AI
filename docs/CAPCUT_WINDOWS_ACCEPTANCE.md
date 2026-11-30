@@ -208,7 +208,9 @@ failure checks from the hands-free happy-path record.
 | Say “yes”, a wrong code, the previous task's code, or an already consumed code | No action starts. A code cannot migrate from visual editing to export or from one action to another. |
 | Wait past 90 seconds, then speak the old code | The expired review cannot execute. A repeated request produces a fresh review. |
 | Page an overflowing pending review with `review down` / `review up` | Full long details remain readable, code/buttons stay visible, and only JARVIS details scroll. The action/code and original 90-second expiry remain unchanged. |
-| Prepare a spoken review while JARVIS is hidden or minimized, using an already active voice session | JARVIS brings the review into view without replacing the microphone/Live session or enabling a new listener. |
+| With Windows awake and JARVIS in opt-in hidden standby, say “Hi Jarvis” or “Hey Jarvis,” request a Calculator or CapCut review, then wait 20–30 seconds before speaking the code | JARVIS brings the review into view without replacing the microphone/Live session, starting another listener, changing the original 90-second deadline or interrupting an approved CapCut edit/export. A settled session can return to local-only standby. This does not test Windows hardware wake. |
+| Unplug the selected headset while a disposable review is queued (authorized on-site tester only), then reconnect it | The old review cannot execute, no input falls back to a different device, and Live does not schedule a network reconnect for the hardware event. After explicitly unmuting on the available device, verify both local wake/offline recognition and Live use that same selection. |
+| Independently test interruption of Internet access on an authorized connected test setup without changing devices | The old code fails, offline voice can use the same selected device when configured, and a fresh connection/review works without reusing the old session. Do not disconnect a connection required for remote access. |
 | Quote/negate a command, ask a question, or place the wake phrase inside another sentence | No embedded CapCut action is extracted from the raw final speech. A model reply or partial transcript cannot prepare or approve a review. |
 | Request another actionable task while CapCut is pending or running | The competing speech is refused. It does not replace the CapCut review/worker, create another code or queue a later action. |
 | A different task obtains the worker slot during review | CapCut reports busy and preserves that task without native dispatch. Exercise with a controlled harness if the normal UI cannot create this race. |
@@ -270,6 +272,9 @@ link for each outcome. The physical entries below intentionally start **NOT RUN*
 | Wrong/declined/stale code and competing speech | NOT RUN | Each review state, final recognized phrase and absence of dispatch |
 | Permission, window and controlled folder changes | NOT RUN | Before/after identity, refusal/cancellation; blocker for unavailable isolated setup |
 | Late-result refusal and restart cases | NOT RUN | Each scenario and observed worker/task outcome; component runs labeled |
+| Hidden wake, delayed spoken approval and local-only idle standby | NOT RUN | Real wake phrases and timestamps; reviews at 20–30 seconds and past 90 seconds, with no manual input |
+| Independent headset and Internet recovery | NOT RUN | Selected endpoint, device/reconnect status, old-code refusal and fresh-session pass; record each independently |
+| Approximately one hour of wake / chat / idle / task cycles followed by restart | NOT RUN | Start/end time, number of cycles, hangs or spurious wakes, persisted settings, no stale review replay |
 | Owner-confirmed microphone and audible speech | NOT RUN | Owner/device observation, with consent context |
 
 Return the tested commit, outcomes, failures, remaining blockers and exact saved

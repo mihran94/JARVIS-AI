@@ -96,6 +96,7 @@ def microphone_pcm(raw, channels, sample_format):
 
 class LiveVoice(QObject):
     reconnect_requested = Signal()
+    audio_device_lost = Signal()
     state_changed = Signal(str)
     status = Signal(str)
     turn_finished = Signal(str, str)
@@ -199,7 +200,7 @@ class LiveVoice(QObject):
         self.input_format = input_format if usable_input else None
         self.output_format = None if speaker.isNull() else AudioTest.pcm_format(speaker)
         if self.output_format is None or (not readout and self.input_format is None):
-            self.status.emit('Live Voice needs a working default Windows microphone and speaker.')
+            self.status.emit('Live Voice needs a working selected Windows microphone and speaker.')
             return
         self.readout = readout
         self.readout_finished = False
@@ -300,7 +301,9 @@ class LiveVoice(QObject):
         if (state == QAudio.State.StoppedState and self.active
                 and self.sender() in (self.capture, self.player)
                 and self.sender().error() != QAudio.Error.NoError):
-            self.stop('Live Voice lost the microphone or speaker. Check Windows audio settings.')
+            self.audio_device_lost.emit()
+            if self.active:
+                self.stop('Live Voice lost the microphone or speaker. Check Windows audio settings.')
 
     def open_audio(self):
         self.connection_timer.stop()

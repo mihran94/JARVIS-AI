@@ -263,3 +263,35 @@ def test_hidden_wake_timeout_preserves_only_current_live_review_or_work(capcut, 
         window.cancel_capcut_voice_task('Stop')
     window.finish_wake_overlay()
     assert not live.active
+
+
+def test_headset_loss_retires_review_without_scheduling_network_retry(capcut, monkeypatch):
+    window = capcut.window
+    pending = review(capcut, 'live', 'visual')
+    revision = window.voice_panel.consent.revision
+    window.live_network_unavailable = False
+    automatic = Mock()
+    window.store.set('voice:auto_gemini', True)
+    monkeypatch.setattr(window, 'start_automatic_voice', automatic)
+    selected = SimpleNamespace(isNull=lambda: True)
+    monkeypatch.setattr(window.audio_test, 'audio_device', lambda _mode: selected)
+
+    window.on_audio_endpoints_changed()
+    assert window.voice_desktop_approval is None
+    assert window.voice_panel.microphone_muted
+    assert window.voice_panel.consent.revision > revision
+    assert not window.live_network_unavailable
+    assert not hasattr(window, 'live_reconnect_timer') or not window.live_reconnect_timer.isActive()
+    window.set_microphone_muted(False)
+    assert window.voice_panel.microphone_muted
+    automatic.assert_not_called()
+
+    selected.isNull = lambda: False
+    window.on_audio_endpoints_changed()
+    assert window.voice_panel.microphone_muted
+    automatic.assert_not_called()
+    window.set_microphone_muted(False)
+    assert not window.voice_panel.microphone_muted
+    automatic.assert_called_once()
+    capcut.live_turn('approve action ' + pending['code'])
+    assert capcut.workers == []

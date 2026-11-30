@@ -79,6 +79,7 @@ class VoiceWorker(QThread):
     def __init__(self, consent, recognizer_factory, mode='once', timeout=5.0, language='en'):
         super().__init__()
         self.consent = consent
+        self.microphone = None
         self._factory = recognizer_factory
         self._mode = mode
         self.waiting_for_wake = mode in ('continuous', 'dialogue', 'wake', 'wake_only')
@@ -101,6 +102,8 @@ class VoiceWorker(QThread):
             else:
                 recognizer = (WindowsSpeechRecognizer(self.consent, 'en') if native_gate
                               else self._factory(self.consent, self._language))
+            if self.microphone is not None:
+                recognizer.microphone = self.microphone
             if native_gate and self._mode == 'wake_only':
                 recognizer.allow_bare_wake = True
         except VoiceUnavailable as error:
@@ -146,6 +149,8 @@ class VoiceWorker(QThread):
                                 if self.isInterruptionRequested() or not self.consent.listening:
                                     break
                                 recognizer = self._factory(self.consent, self._language)
+                                if self.microphone is not None:
+                                    recognizer.microphone = self.microphone
                                 if hasattr(recognizer, 'set_cancel_check'):
                                     recognizer.set_cancel_check(self.isInterruptionRequested)
                             if hasattr(recognizer, 'set_level_listener'):
@@ -471,6 +476,9 @@ class VoicePanel(QWidget):
         self.discard_recognition = False
         self.worker = VoiceWorker(self.consent, self._recognizer_factory, mode=mode,
                                   language=language or self.language_code, timeout=max(.1, min(timeout, 30.0)))
+        if self._recognizer_factory is default_recognizer_factory and getattr(self, 'input_device', None):
+            from voice.qt_input import SelectedMicrophone
+            self.worker.microphone = SelectedMicrophone(self.input_device())
         self.worker.replies_muted = self.muted
         self.worker.audio_level.connect(self.forward_audio_level)
         self.worker.transcript.connect(self.on_transcript)

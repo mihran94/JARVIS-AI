@@ -14,6 +14,7 @@ from pathlib import Path
 from voice.consent import VoiceConsent
 from voice.errors import VoiceUnavailable
 WAKE_PHRASE = "Hey Jarvis"
+ALTERNATE_WAKE_PHRASE = "Hi Jarvis"
 
 #: System.Speech language identifiers for the languages JARVIS speaks.
 SPEECH_LANGUAGES = {
@@ -88,6 +89,11 @@ class WindowsSpeechRecognizer:
         self._engine = None
         self._engine_kind = None
         self._level_listener = None
+        self.microphone = None
+        self._cancelled = lambda: False
+
+    def set_cancel_check(self, check):
+        self._cancelled = check
 
     def set_level_listener(self, listener):
         self._level_listener = listener
@@ -111,6 +117,7 @@ class WindowsSpeechRecognizer:
             if grammar_kind == 'wake':
                 choices = Choices()
                 choices.Add(WAKE_PHRASE)
+                choices.Add(ALTERNATE_WAKE_PHRASE)
                 if self.allow_bare_wake:
                     choices.Add('Jarvis')
                 builder = GrammarBuilder()
@@ -120,7 +127,8 @@ class WindowsSpeechRecognizer:
             else:
                 engine.LoadGrammar(DictationGrammar())
             # Loading the grammar does not select the microphone.
-            engine.SetInputToDefaultAudioDevice()
+            if self.microphone is None:
+                engine.SetInputToDefaultAudioDevice()
             if self._level_listener is not None:
                 try:
                     engine.AudioLevelUpdated += self._emit_level
@@ -152,6 +160,25 @@ class WindowsSpeechRecognizer:
     def _recognize(self, timeout_seconds: float):
         from System import TimeSpan
         seconds = max(0.1, min(float(timeout_seconds), 30.0))
+        if self.microphone is not None:
+            import numpy as np
+            from System import Array, Byte
+            from System.IO import MemoryStream
+            from System.Speech.AudioFormat import AudioBitsPerSample, AudioChannel, SpeechAudioFormatInfo
+            samples = self.microphone.utterance(seconds, self._consent, self._cancelled, self._level_listener)
+            if samples is None or self._cancelled():
+                return None
+            self._consent.require_listening()
+            pcm = (np.clip(samples, -1, 1) * 32767).astype('<i2').tobytes()
+            audio = MemoryStream(Array[Byte](pcm))
+            try:
+                fmt = SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono)
+                self._engine.SetInputToAudioStream(audio, fmt)
+                result = self._engine.Recognize(TimeSpan.FromSeconds(seconds))
+                return result if self._consent.listening and not self._cancelled() else None
+            finally:
+                self._engine.SetInputToNull()
+                audio.Dispose()
         # Recognize(TimeSpan) is the supported .NET API overload.
         return self._engine.Recognize(TimeSpan.FromSeconds(seconds))
 
@@ -174,7 +201,7 @@ class WindowsSpeechRecognizer:
         result = self._recognize(timeout_seconds)
         if result is None:
             return '', ''
-        accepted = {WAKE_PHRASE.casefold()}
+        accepted = {WAKE_PHRASE.casefold(), ALTERNATE_WAKE_PHRASE.casefold()}
         if self.allow_bare_wake:
             accepted.add('jarvis')
         if (str(result.Text).strip().casefold() not in accepted

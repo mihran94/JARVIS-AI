@@ -1692,7 +1692,30 @@ class Window(QMainWindow):
         self.video_status.setText('Review the brief and select Generate with Gemini.')
         return True
 
+    def on_audio_endpoints_changed(self):
+        panel = self.voice_panel
+        reconnect = getattr(self, 'live_reconnect_timer', None)
+        if (self.voice_desktop_approval is not None or self.capcut_voice_task_active()
+                or self.live_voice_starting or panel.continuous
+                or (panel.worker is not None and panel.worker.isRunning())
+                or (self.live_voice is not None and self.live_voice.active)
+                or (reconnect is not None and reconnect.isActive())):
+            self.cancel_capcut_voice_task('Audio device changed.')
+            panel.consent.retire_session()
+            self.live_voice_starting = False
+            self.set_microphone_muted(True)
+            self.audio_recovery_pending = True
+        if getattr(self, 'audio_recovery_pending', False):
+            self.statusBar().showMessage(
+                'Audio device changed. Check the headset in Settings, then unmute to start a fresh session.')
+
     def set_microphone_muted(self, muted):
+        if not muted and getattr(self, 'audio_recovery_pending', False):
+            mic = self.audio_test.audio_device('microphone')
+            if mic is None or mic.isNull():
+                self.statusBar().showMessage('The selected microphone is disconnected. Reconnect it or choose another device.')
+                return
+            self.audio_recovery_pending = False
         if muted:
             self.cancel_voice_desktop_approval('The microphone was muted.')
         if muted and hasattr(self, 'live_reconnect_timer'):
@@ -1709,12 +1732,14 @@ class Window(QMainWindow):
                 self.live_voice.stop('Microphone muted. Live Voice ended.')
             self.voice_panel.audio_level.emit(0)
         self.voice_panel.refresh()
-        if not muted:
-            if self.store.get('voice:auto_gemini', False):
+        if not muted and self.voice_panel.consent.listening:
+            if self.wake_standby and not self.overlay_voice_session:
+                self.hidden_wake_timer.start()
+            elif self.store.get('voice:auto_gemini', False):
                 self.start_automatic_voice()
             else:
                 self.restore_startup_microphone()
-        elif self.wake_overlay is not None:
+        elif muted and self.wake_overlay is not None:
             self.wake_overlay.hide()
 
     def start_automatic_voice(self):
@@ -1854,6 +1879,7 @@ class Window(QMainWindow):
             self.live_voice = LiveVoice(self)
             self.live_voice.noise_reduction = bool(self.store.get('voice:noise_reduction', True))
             self.live_voice.reconnect_requested.connect(self.schedule_live_reconnect)
+            self.live_voice.audio_device_lost.connect(self.on_audio_endpoints_changed)
             self.live_voice.frame_provider = self.camera_panel.snapshot
             self.live_voice.status.connect(lambda text: self.statusBar().showMessage(text, 20000))
             self.live_voice.state_changed.connect(self.on_live_voice_state)
@@ -5474,6 +5500,7 @@ class Window(QMainWindow):
         assistant_layout.addWidget(self.chat_settings_panel)
         self.audio_test = AudioTest(self.voice_panel, self.policy, self.store)
         self.audio_test.finished.connect(self.schedule_local_voice_rearm)
+        self.audio_test.endpoints_changed.connect(self.on_audio_endpoints_changed)
 
         preferences = QGroupBox('Appearance and startup')
         preference_layout = QVBoxLayout(preferences)
