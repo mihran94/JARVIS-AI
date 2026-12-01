@@ -207,15 +207,29 @@ def test_a_cancelled_request_cannot_be_resumed():
 
 
 def test_the_ledger_survives_a_cancelled_workflow():
+    """A cancelled request is recorded, and it is never sent again silently.
+
+    The same request may not be sent twice. A *new* request for the same
+    content is a deliberate repeat, and it is allowed, because the owner
+    approved it again.
+    """
     ledger = pb.ProviderLedger()
     workflow = pb.ProviderWorkflow(plan(), ledger)
     workflow.approve()
     workflow.submit(lambda p: None)
     workflow.cancel()
+    assert ledger.outcome(workflow.digest) == 'dispatched'
+
+    # The same request identity may not be sent again.
+    with pytest.raises(pb.ProviderWorkflowError):
+        ledger.claim(workflow.digest, workflow.request_id)
+
+    # A new request is a new identity, and it needs its own approval.
     again = pb.ProviderWorkflow(plan(), ledger)
     again.approve()
-    with pytest.raises(pb.ProviderWorkflowError):
-        again.submit(lambda p: None)
+    again.submit(lambda p: None)
+    assert ledger.outcome(again.digest) == 'dispatched'
+    assert again.request_id != workflow.request_id
 
 
 # -- the answer --------------------------------------------------------------
@@ -328,3 +342,67 @@ def test_the_summary_says_what_happened():
     assert 'sent' in workflow.summary().lower()
     workflow.cancel()
     assert 'cancelled' in workflow.summary().lower()
+
+
+# -- the dispatch evidence -------------------------------------------------
+
+def test_the_ledger_refuses_the_same_request_twice():
+    ledger = pb.ProviderLedger()
+    ledger.claim('digest-one', 'request-one')
+    with pytest.raises(pb.ProviderWorkflowError):
+        ledger.claim('digest-one', 'request-one')
+
+
+def test_a_deliberate_repeat_is_allowed_and_recorded():
+    """The owner asking the same thing again is a new request."""
+    ledger = pb.ProviderLedger()
+    ledger.claim('digest-one', 'request-one')
+    ledger.record('digest-one', 'request-one', 'sent')
+    ledger.claim('digest-one', 'request-two')
+    ledger.record('digest-one', 'request-two', 'sent')
+    assert ledger.outcome('digest-one') == 'sent'
+
+
+def test_the_dispatch_evidence_survives_a_restart(tmp_path):
+    path = tmp_path / 'provider-dispatches.json'
+    ledger = pb.ProviderLedger(path)
+    ledger.claim('digest-one', 'request-one')
+    ledger.record('digest-one', 'request-one', 'unknown')
+
+    reopened = pb.ProviderLedger(path)
+    assert reopened.claimed('digest-one') is True
+    assert reopened.outcome('digest-one') == 'unknown'
+    with pytest.raises(pb.ProviderWorkflowError):
+        reopened.claim('digest-one', 'request-one')
+
+
+def test_an_unknown_outcome_is_never_given_back():
+    """A prompt that may have reached the provider is not released."""
+    ledger = pb.ProviderLedger()
+    workflow = pb.ProviderWorkflow(plan(), ledger)
+    workflow.approve()
+    with pytest.raises(pb.ProviderDispatchUnknown):
+        workflow.submit(lambda p: (_ for _ in ()).throw(
+            pb.ProviderDispatchUnknown('the click may have gone through')))
+    assert workflow.state == pb.UNKNOWN
+    assert ledger.claimed(workflow.digest) is True
+    assert ledger.outcome(workflow.digest) == 'unknown'
+
+
+def test_a_request_that_never_left_may_be_tried_again():
+    ledger = pb.ProviderLedger()
+    workflow = pb.ProviderWorkflow(plan(), ledger)
+    workflow.approve()
+    with pytest.raises(RuntimeError):
+        workflow.submit(lambda p: (_ for _ in ()).throw(RuntimeError('the browser was not ready')))
+    assert workflow.state == pb.FAILED
+    assert ledger.claimed(workflow.digest) is False
+
+
+def test_a_sent_request_is_recorded_as_sent():
+    ledger = pb.ProviderLedger()
+    workflow = pb.ProviderWorkflow(plan(), ledger)
+    workflow.approve()
+    workflow.submit(lambda p: None)
+    workflow.accept_answer('the answer')
+    assert ledger.outcome(workflow.digest) == 'sent'

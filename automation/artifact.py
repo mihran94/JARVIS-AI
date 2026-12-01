@@ -296,6 +296,69 @@ def finalise(staged, destination, expected_type: str = '', since: float = 0.0) -
     return result
 
 
+def finalise_exclusive(staged, destination, expected_type: str = '', since: float = 0.0,
+                       expected_sha256: str = '') -> Verification:
+    """Write the artifact to the destination, never replacing anything.
+
+    The reviewed file is created with an exclusive request, so a file that
+    appears between the review and the save is never overwritten: the save
+    fails and says so. The content is checked against the bytes that were
+    reviewed, and the written file is read back before the result is
+    reported, so "verified" always means the file on disk was checked.
+
+    ``expected_sha256`` is the digest of the reviewed bytes. When it is
+    given and the staged file no longer matches it, the save is refused.
+    """
+    source = Path(staged)
+    target = Path(destination)
+    if target.is_symlink():
+        return Verification(False, 'The destination is a link, not a file.', str(target))
+    if target.exists():
+        return Verification(False, 'A file is already at that path. Choose a fresh destination.',
+                            str(target))
+    try:
+        contents = read_bytes(source)
+    except ArtifactError as error:
+        return Verification(False, str(error), str(target))
+    digest = sha256(contents).hexdigest()
+    if expected_sha256 and digest != expected_sha256:
+        return Verification(False, 'The staged file changed after it was reviewed.', str(target))
+    kind = kind_of(target, contents)
+    if not type_matches(expected_type, kind):
+        return Verification(False,
+                            f'The file is {kind}, not {expected_type.strip().lower().lstrip(".")}.',
+                            str(target), len(contents), digest, kind, target.name)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # O_EXCL: the file is created only when nothing is there.
+        handle = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        return Verification(False, 'A file is already at that path. Choose a fresh destination.',
+                            str(target))
+    except OSError:
+        return Verification(False, 'The file could not be written to that destination.', str(target))
+    try:
+        with os.fdopen(handle, 'wb') as stream:
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        return Verification(False, 'The file could not be written to that destination.', str(target))
+    result = verify_artifact(target, expected_type, since)
+    if not result.ok:
+        # Never leave a file behind that did not pass its own checks.
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        return result
+    return result
+
+
 def now() -> float:
     """The current time, used as the freshness boundary of a download."""
     return time.time()

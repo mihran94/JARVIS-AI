@@ -25,8 +25,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+import json
+import os
 import re
+import tempfile
 import time
+import uuid
 
 from voice.tanglish import language_for, is_tanglish
 
@@ -43,6 +47,16 @@ class ProviderRequestError(ValueError):
 
 class ProviderWorkflowError(ValueError):
     """A workflow step was refused because it would have broken a rule."""
+
+
+class ProviderDispatchUnknown(ProviderWorkflowError):
+    """The prompt may have reached the provider; nobody may say it did not.
+
+    This is the difference between "the browser never pressed Send" and
+    "Send was pressed and the answer never came back". Only the first may
+    be retried silently. The second needs a fresh approval, because the
+    provider may already have the prompt.
+    """
 
 
 @dataclass(frozen=True)
@@ -365,27 +379,97 @@ def normalise_response(text: str) -> str:
 class ProviderLedger:
     """Remembers what has already been sent, so it is never sent twice.
 
-    The ledger is held for the session. A plan that has been claimed cannot
-    be claimed again, which is what makes "submit exactly once" true even
-    after a cancellation, a timeout or a crash.
+    The ledger is the dispatch evidence. It records, for every plan, which
+    request sent it and how that sending ended:
+
+        'sent'      the provider was reached and the answer came back;
+        'unknown'   the prompt may have reached the provider, so nobody may
+                    say it did not;
+        'failed'    the provider was definitely never contacted.
+
+    A record is kept even when the process dies, so a crash cannot turn into
+    a silent second sending. The record can be written to a file, which is
+    what makes that true across a restart.
     """
 
-    def __init__(self):
-        self._claimed = set()
+    def __init__(self, path=None):
+        self._records = {}
+        self._path = str(path) if path else ''
+        self._load()
 
-    def claim(self, digest: str) -> None:
-        """Reserve a plan for sending, or refuse it."""
-        if digest in self._claimed:
+    # -- the persistent record -------------------------------------------
+
+    def _load(self) -> None:
+        if not self._path or not os.path.isfile(self._path):
+            return
+        try:
+            with open(self._path, encoding='utf-8') as stream:
+                data = json.load(stream)
+        except (OSError, ValueError):
+            return
+        records = data.get('dispatches') if isinstance(data, dict) else None
+        if isinstance(records, dict):
+            self._records = {str(key): dict(value) for key, value in records.items()
+                             if isinstance(value, dict)}
+
+    def _save(self) -> None:
+        if not self._path:
+            return
+        try:
+            folder = os.path.dirname(self._path)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            handle, temporary = tempfile.mkstemp(prefix='provider-ledger-',
+                                                 dir=folder or '.')
+            with os.fdopen(handle, 'w', encoding='utf-8') as stream:
+                json.dump({'dispatches': self._records}, stream, ensure_ascii=False,
+                          indent=1, sort_keys=True)
+            os.replace(temporary, self._path)
+        except OSError:
+            # The record in memory is still the truth for this run. Losing the
+            # file is reported by the caller through the audit log, not by a
+            # silent refusal to send.
+            pass
+
+    # -- the claims -------------------------------------------------------
+
+    def claim(self, digest: str, request_id: str = '') -> None:
+        """Reserve a plan for sending, or refuse it.
+
+        The same request may never be dispatched twice. A *different*
+        request for the same content is a deliberate repeat, and it is
+        allowed, because the owner approved it again; it is recorded, so
+        the repeat is visible afterwards.
+        """
+        record = self._records.get(digest)
+        if record is not None and record.get('request_id') == request_id:
             raise ProviderWorkflowError(
                 'That request was already sent. Review the answer, or ask again in new words.')
-        self._claimed.add(digest)
+        self._records[digest] = {'request_id': request_id or '', 'outcome': 'claiming',
+                                 'at': time.time()}
+        self._save()
 
-    def release(self, digest: str) -> None:
+    def record(self, digest: str, request_id: str, outcome: str) -> None:
+        """Record how a sending ended."""
+        self._records[digest] = {'request_id': request_id or '', 'outcome': outcome,
+                                 'at': time.time()}
+        self._save()
+
+    def release(self, digest: str, request_id: str = '') -> None:
         """Give a plan back, when the provider was definitely never contacted."""
-        self._claimed.discard(digest)
+        record = self._records.get(digest)
+        if record is not None and record.get('request_id') not in ('', request_id):
+            return
+        self._records.pop(digest, None)
+        self._save()
 
     def claimed(self, digest: str) -> bool:
-        return digest in self._claimed
+        return digest in self._records
+
+    def outcome(self, digest: str) -> str:
+        """How the last sending of a plan ended."""
+        record = self._records.get(digest)
+        return str(record.get('outcome')) if record else ''
 
 
 #: The states a workflow passes through.
@@ -396,9 +480,10 @@ COMPLETED = 'completed'
 CANCELLED = 'cancelled'
 TIMED_OUT = 'timed_out'
 FAILED = 'failed'
+UNKNOWN = 'unknown'
 
 #: The states in which nothing more may be sent.
-FINAL_STATES = (COMPLETED, CANCELLED, TIMED_OUT, FAILED)
+FINAL_STATES = (COMPLETED, CANCELLED, TIMED_OUT, FAILED, UNKNOWN)
 
 
 class ProviderWorkflow:
@@ -416,16 +501,20 @@ class ProviderWorkflow:
     """
 
     def __init__(self, plan: ProviderPlan, ledger: ProviderLedger = None, *,
-                 clock=time.monotonic, sleeper=time.sleep):
+                 request_id: str = '', clock=time.monotonic, sleeper=time.sleep):
         self.plan = plan
         self.ledger = ledger if ledger is not None else ProviderLedger()
         self.state = PREPARED
         self.response = ''
         self.reason = ''
         self.attempt = 1
+        # Every request has its own identity, so the ledger can tell a
+        # repeated sending of one request from a deliberate second request.
+        self.request_id = request_id or uuid.uuid4().hex
         self._clock = clock
         self._sleep = sleeper
         self._dispatched = False
+        self._outcome = ''
 
     # -- the plan ---------------------------------------------------------
 
@@ -457,6 +546,9 @@ class ProviderWorkflow:
         self._begin_submit()
         try:
             send(self.plan)
+        except ProviderDispatchUnknown:
+            self._fail_submit(unknown=True)
+            raise
         except Exception:
             self._fail_submit()
             raise
@@ -471,6 +563,9 @@ class ProviderWorkflow:
         self._begin_submit()
         try:
             await send(self.plan)
+        except ProviderDispatchUnknown:
+            self._fail_submit(unknown=True)
+            raise
         except Exception:
             self._fail_submit()
             raise
@@ -484,18 +579,40 @@ class ProviderWorkflow:
             raise ProviderWorkflowError('This request has already finished.')
         if self.state != APPROVED:
             raise ProviderWorkflowError('The owner must approve the request first.')
-        self.ledger.claim(self.digest)
+        self.ledger.claim(self.digest, self.request_id)
 
-    def _fail_submit(self) -> None:
-        """Give the plan back: the provider was not reached."""
-        self.ledger.release(self.digest)
+    def _fail_submit(self, unknown: bool = False) -> None:
+        """Record how the sending ended.
+
+        A failure that happened before the prompt could leave gives the plan
+        back, because the provider was definitely never contacted. A failure
+        that happened after the prompt was handed over keeps the claim: the
+        outcome is unknown, and an unknown outcome is never retried without
+        a fresh approval.
+        """
+        if unknown:
+            self._outcome = 'unknown'
+            self.ledger.record(self.digest, self.request_id, 'unknown')
+            self.state = UNKNOWN
+            self.reason = ('The prompt may have reached the provider, so it was not '
+                           'sent again. Check the provider page before asking again.')
+            return
+        self._outcome = 'failed'
+        self.ledger.release(self.digest, self.request_id)
         self.state = FAILED
         self.reason = 'The prompt could not be sent.'
 
     def _finish_submit(self) -> None:
-        """The prompt is with the provider now."""
+        """The prompt is with the provider now.
+
+        The dispatch is recorded at this moment, not when the answer comes
+        back, so the evidence exists even when the request is cancelled or
+        the process dies.
+        """
         self._dispatched = True
         self.state = SUBMITTED
+        self._outcome = 'dispatched'
+        self.ledger.record(self.digest, self.request_id, 'dispatched')
 
     # -- the answer --------------------------------------------------------
 
@@ -541,6 +658,8 @@ class ProviderWorkflow:
             raise ProviderWorkflowError('The provider gave no answer.')
         self.response = value
         self.state = COMPLETED
+        self._outcome = 'sent'
+        self.ledger.record(self.digest, self.request_id, 'sent')
         return ProviderResponse(text=value, complete=True)
 
     def timeout(self) -> None:
@@ -557,10 +676,23 @@ class ProviderWorkflow:
         self.state = CANCELLED
         self.reason = reason
 
-    def fail(self, reason: str) -> None:
-        """Record a failure without inventing a result."""
+    def fail(self, reason: str, unknown: bool = False) -> None:
+        """Record a failure without inventing a result.
+
+        An unknown failure keeps the dispatch claim: the prompt may have
+        reached the provider, so it is not sent again on its own.
+        """
         if self.state in FINAL_STATES:
             return
+        if unknown:
+            self._outcome = 'unknown'
+            self.ledger.record(self.digest, self.request_id, 'unknown')
+            self.state = UNKNOWN
+            self.reason = (reason + ' It was not sent again. Check the provider page '
+                           'before asking again.')
+            return
+        self._outcome = 'failed'
+        self.ledger.release(self.digest, self.request_id)
         self.state = FAILED
         self.reason = reason
 
@@ -586,6 +718,8 @@ class ProviderWorkflow:
             return 'The provider did not answer in time.'
         if self.state == CANCELLED:
             return self.reason or 'The request was cancelled.'
+        if self.state == UNKNOWN:
+            return self.reason or 'The outcome of the request is unknown.'
         if self.state == FAILED:
             return self.reason or 'The request failed.'
         if self.state == SUBMITTED:
@@ -597,6 +731,7 @@ class ProviderWorkflow:
 
 __all__ = [
     'APPROVED', 'CANCELLED', 'COMPLETED', 'DEFAULT_PROVIDER', 'FAILED', 'FINAL_STATES',
+    'ProviderDispatchUnknown', 'UNKNOWN',
     'MAX_PROMPT_CHARS', 'MAX_RESPONSE_CHARS', 'PREPARED', 'PROVIDERS', 'SUBMITTED',
     'TIMED_OUT', 'ProviderLedger', 'ProviderPlan', 'ProviderRequest', 'ProviderRequestError',
     'ProviderResponse', 'ProviderTarget', 'ProviderWorkflow', 'ProviderWorkflowError',
