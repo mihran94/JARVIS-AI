@@ -24,7 +24,7 @@ from voice import azure_tts
 from voice.echo_guard import EchoGuard
 from voice.errors import VoiceError, VoiceUnavailable
 from voice import local_stt
-from voice.wake import DEFAULT_PHRASE, WakePhraseMatcher
+from voice.wake import DEFAULT_PHRASE, WakePhraseMatcher, is_wake_call_text
 from voice.windows_stt import WindowsSpeechRecognizer
 from voice.windows_tts import WindowsTextToSpeech, speak_tamil_winrt
 
@@ -79,6 +79,7 @@ class VoiceWorker(QThread):
     def __init__(self, consent, recognizer_factory, mode='once', timeout=5.0, language='en'):
         super().__init__()
         self.consent = consent
+        self.microphone = None
         self._factory = recognizer_factory
         self._mode = mode
         self.waiting_for_wake = mode in ('continuous', 'dialogue', 'wake', 'wake_only')
@@ -101,6 +102,8 @@ class VoiceWorker(QThread):
             else:
                 recognizer = (WindowsSpeechRecognizer(self.consent, 'en') if native_gate
                               else self._factory(self.consent, self._language))
+            if self.microphone is not None:
+                recognizer.microphone = self.microphone
             if native_gate and self._mode == 'wake_only':
                 recognizer.allow_bare_wake = True
         except VoiceUnavailable as error:
@@ -121,7 +124,7 @@ class VoiceWorker(QThread):
                 # it never opens dictation, speaks through SAPI or calls AI.
                 while self.consent.listening and not self.isInterruptionRequested():
                     wake, _ = recognizer.wait_for_wake_phrase(self._timeout)
-                    if (wake or '').strip().casefold() == 'hey jarvis':
+                    if is_wake_call_text(wake):
                         if self.consent.listening and not self.isInterruptionRequested():
                             self.wake_call.emit(wake, '')
                         break
@@ -133,7 +136,7 @@ class VoiceWorker(QThread):
                 # calls providers or launches a PC action.
                 while self.consent.listening and not self.isInterruptionRequested():
                     wake, command = recognizer.wait_for_wake_phrase(self._timeout)
-                    if (wake or '').strip().casefold() == 'hey jarvis':
+                    if is_wake_call_text(wake):
                         if self.isInterruptionRequested() or not self.consent.listening:
                             break
                         self.wake_started.emit()
@@ -146,6 +149,8 @@ class VoiceWorker(QThread):
                                 if self.isInterruptionRequested() or not self.consent.listening:
                                     break
                                 recognizer = self._factory(self.consent, self._language)
+                                if self.microphone is not None:
+                                    recognizer.microphone = self.microphone
                                 if hasattr(recognizer, 'set_cancel_check'):
                                     recognizer.set_cancel_check(self.isInterruptionRequested)
                             if hasattr(recognizer, 'set_level_listener'):
@@ -160,7 +165,7 @@ class VoiceWorker(QThread):
                     QThread.msleep(120)
             elif self._mode == 'wake':
                 transcript, command = recognizer.wait_for_wake_phrase(self._timeout)
-                if (transcript or '').strip().casefold() == 'hey jarvis' and not self.isInterruptionRequested():
+                if is_wake_call_text(transcript) and not self.isInterruptionRequested():
                     self.wake_call.emit(transcript, command or '')
             else:
                 transcript = recognizer.recognize_once(self._timeout)
@@ -289,6 +294,10 @@ class VoicePanel(QWidget):
         self._recognizer_factory = recognizer_factory or default_recognizer_factory
         self._speaker_factory = speaker_factory or default_speaker_factory
         self.worker = None
+        # Set only while a final result from the current recognizer is emitted.
+        # Desktop approval handling uses this provenance, never arbitrary text.
+        self.final_recognition_worker = None
+        self.final_recognition_text = None
         self.audio_test_active = False
         self.live_voice_active = False
         self.speaker_worker = None
@@ -467,6 +476,9 @@ class VoicePanel(QWidget):
         self.discard_recognition = False
         self.worker = VoiceWorker(self.consent, self._recognizer_factory, mode=mode,
                                   language=language or self.language_code, timeout=max(.1, min(timeout, 30.0)))
+        if self._recognizer_factory is default_recognizer_factory and getattr(self, 'input_device', None):
+            from voice.qt_input import SelectedMicrophone
+            self.worker.microphone = SelectedMicrophone(self.input_device())
         self.worker.replies_muted = self.muted
         self.worker.audio_level.connect(self.forward_audio_level)
         self.worker.transcript.connect(self.on_transcript)
@@ -552,6 +564,18 @@ class VoicePanel(QWidget):
         return (self.consent.listening and
                 (source is None or (source is self.worker and not self.discard_recognition)))
 
+    def emit_final_recognition(self, signal, *values, utterance=None):
+        source = self.sender()
+        verified = (source is not None and source is self.worker
+                    and self.accepts_recognition() and not source.isInterruptionRequested())
+        self.final_recognition_worker = source if verified else None
+        self.final_recognition_text = utterance if verified else None
+        try:
+            signal.emit(*values)
+        finally:
+            self.final_recognition_worker = None
+            self.final_recognition_text = None
+
     def on_transcript(self, text):
         """Show what was heard and whether it was a wake call."""
         if self.sender() is not None and not self.accepts_recognition():
@@ -571,9 +595,9 @@ class VoicePanel(QWidget):
         if not self.accepts_recognition():
             return
         if match.is_wake_call:
-            self.wake_detected.emit(text, command or '')
+            self.emit_final_recognition(self.wake_detected, text, command or '', utterance=text)
         elif text.strip():
-            self.utterance_detected.emit(text.strip())
+            self.emit_final_recognition(self.utterance_detected, text.strip(), utterance=text)
 
     def on_wake_started(self):
         if self.accepts_recognition() and not self.microphone_muted:
@@ -590,7 +614,7 @@ class VoicePanel(QWidget):
         if command:
             line += f'\nCommand: {command}'
         self.append(line)
-        self.wake_detected.emit(transcript, command)
+        self.emit_final_recognition(self.wake_detected, transcript, command, utterance=command)
 
     def speak(self):
         """Start optional text-to-speech without blocking Emergency Stop."""

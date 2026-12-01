@@ -284,3 +284,12 @@ def test_the_cache_is_cleared_before_the_tests_run(tmp_path):
     assert result.passed
     # A plain command does not clear it.
     assert cache.exists()
+
+
+def test_review_registry_cannot_run_commands_or_change_git_metadata(tmp_path):
+    from core.coding_tools import build_coding_registry
+    from core.coding_workspace import CodingWorkspace
+
+    registry = build_coding_registry(CodingWorkspace(tmp_path), review_only=True)
+    assert 'write_file' in registry.names()
+    assert not {'run_tests', 'run_command', 'create_branch', 'create_worktree'} & set(registry.names())

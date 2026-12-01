@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs>
+<linearGradient id="mfill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EAF7FF"/><stop offset=".42" stop-color="#39E7FF"/><stop offset="1" stop-color="#6E8CFF"/></linearGradient>
+<linearGradient id="panelgrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0C2030"/><stop offset="1" stop-color="#081522"/></linearGradient>
+<radialGradient id="corehalo"><stop stop-color="#39E7FF" stop-opacity=".19"/><stop offset=".55" stop-color="#185A7A" stop-opacity=".09"/><stop offset="1" stop-color="#030810" stop-opacity="0"/></radialGradient>
+<filter id="soft" x="-80%" y="-80%" width="260%" height="260%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5"/></filter>
+</defs><g transform="translate(0 0) scale(1.0)"><path d="M40 116V44L80 92L120 44V116" fill="none" stroke="#030810" stroke-width="13" stroke-linejoin="bevel" stroke-linecap="square"/></g></svg>

@@ -4,7 +4,8 @@ JARVIS M is a Windows desktop assistant built from the existing JARVIS AI
 task and approval backend. This checkout has its own desktop layout, artwork,
 data folder and Windows Credential Manager entries.
 
-Run `setup.cmd` once from this folder, then start `START_JARVIS_M.cmd`.
+From an already prepared source folder, open Windows CMD and run
+`START_JARVIS_M.cmd`.
 For wake-only standby, enable **Allow the microphone** and **Hey Jarvis** in
 Voice settings. Windows listens locally for the exact English phrase “Hey Jarvis”
 using an installed English speech recognizer. Say it, wait for the floating M and the short local spoken cue,
@@ -30,6 +31,55 @@ editor contents. JARVIS exports those contents to a new UTF-8 text file and
 reads it back before offering **Open saved file**. Choose a fresh filename for
 each run. The open Notepad tab remains a separate draft.
 
+With an already enabled Live Voice or local listening session, a Calculator
+review can also show a six-digit action code. Review the expression and save
+path, then say `approve action` followed by the current six digits, or
+`decline action` to refuse it. The code expires after 90 seconds and can be
+used once. See [spoken action approval](docs/VOICE_ACTION_APPROVAL.md)
+for supported phrases and the remaining physical microphone checks.
+
+### Edit and export the current CapCut project by voice
+
+With the intended test project already open in one CapCut window and an
+existing Live Voice or local listening session, say:
+
+- `Jarvis M, capcut visual trim this test clip to five seconds, preview it, then pause.`
+- After checking that result, `export current capcut project as Sunday clip dot mp4 in videos`.
+
+Each request prepares its own visible review. Check the exact goal/sharing
+scope or full output path, then say `approve action` and the six digits on
+that card, or `decline action` with the same code. The code is valid for 90
+seconds and one use. The intended CapCut editor is bound internally; the
+review does not fingerprint the project contents, so keep the intended project
+open until the action finishes.
+
+If long review details overflow, say `review down` or `review up` through the
+current listening session to read the rest. These phrases scroll only JARVIS's
+pending review; the code and Approve/Decline buttons stay visible. Paging does
+not control CapCut, approve or change the action, or restart the original
+90-second expiry.
+
+Export defaults to Windows Videos; `in documents` selects Documents. Safe
+filename spaces and case are preserved, and a terminal `dot mp4` becomes
+`.mp4`. The file must be new. The canonical folder and its complete parent
+identity are checked again before and during execution. Voice export uses
+the current project; media import remains a separate existing UI flow.
+
+Live Voice remains available for `stop CapCut` or `emergency stop`. Already
+configured local continuous listening can rearm; this feature does not enable
+microphone access or continuous listening. Other actionable speech is refused
+while the CapCut review or task is active. A completed export is reported only
+after full media decoding and stable-file verification; confirm the intended
+edited content separately.
+
+See [CapCut voice workflow](docs/CAPCUT_VOICE_WORKFLOW.md) for exact English and
+Tanglish aliases, the approval design and test commands.
+**Physical Windows/microphone/speaker/export acceptance is NOT RUN for this
+change**; source CI and synthetic transcripts do not establish it. The
+[Windows handoff](docs/CAPCUT_WINDOWS_ACCEPTANCE.md) records those remaining
+checks. Use the existing Windows CMD environment; this change does not install
+software, build an EXE/APK, merge to main or dispatch a remote PC/dot test.
+
 ### Control an installed Windows app
 
 From JARVIS Chat or Live Voice, use these local commands:
@@ -40,17 +90,19 @@ From JARVIS Chat or Live Voice, use these local commands:
   `inspect app CapCut` or `CapCut-la controls kaattu`. If a process has multiple
   windows, use the unique full window title. The Automation page also lets you
   pick a window before inspecting it.
-- Use a published button or menu label in `CapCut-la Export click pannu`. For a
+- Use the Automation page for published buttons and menu labels. For a
   published editable field, use `in app CapCut, set Project name = My edit`.
   The label must match your installed app. Use `id=...` in place of the label
-  when the app publishes an automation ID.
+  when the app publishes an automation ID. For a spoken current-project CapCut
+  export, use the dedicated named-export request above.
 
 For several actions in the same window, say `CapCut app select pannu`. After
 approval, JARVIS displays the window title and accessible controls. You can
 then say `controls kaattu`, `Export click pannu`, or type
 `set Project name = My edit`. Each action still shows its target for approval.
 Say `app release pannu` to finish. Starting another chat or using Emergency
-Stop also clears the selection.
+Stop also clears the selection. Generic app-control actions retain their
+existing separate approval; they do not receive the bounded CapCut voice code.
 
 With the selected app in front, point at a visible control and say
 `இதை செலக்ட் பண்ணு`, `itha select pannu`, or `select this`. JARVIS shows

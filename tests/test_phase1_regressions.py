@@ -52,6 +52,7 @@ def project(tmp_path):
 def window(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     win = desktop.Window(tmp_path)
+    win.coding_provider.setCurrentText('Codex')
     monkeypatch.setattr(win, 'get_key', lambda provider: 'fake-key')
     # Trusted project steps must not open a real editor during tests.
     monkeypatch.setattr(desktop, 'open_project_in_editor',

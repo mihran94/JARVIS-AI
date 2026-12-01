@@ -214,16 +214,21 @@ def routine_allowed(store, key: str) -> bool:
 
 
 def assistant_language(store) -> str:
-    """The language the owner prefers for spoken and written replies."""
+    """The language the owner prefers for spoken and written replies.
+
+    ``auto`` is the normal policy: the reply language follows the owner's
+    own language, turn by turn (LANG-03). A fixed language is kept when the
+    owner chose one.
+    """
     value = str(store.get(LANGUAGE_KEY) or '').strip().casefold()
-    return value if value in ('en', 'ta', 'fr') else 'ta'
+    return value if value in ('auto', 'en', 'ta', 'fr') else 'auto'
 
 
 def set_assistant_language(store, language: str) -> None:
     """Remember the assistant language."""
     value = str(language or '').strip().casefold()
-    if value not in ('en', 'ta', 'fr'):
-        raise ValueError('Choose English, தமிழ் or Français.')
+    if value not in ('auto', 'en', 'ta', 'fr'):
+        raise ValueError('Choose Automatic, English, Tamil or French.')
     store.set(LANGUAGE_KEY, value)
 
 

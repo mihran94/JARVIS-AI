@@ -481,10 +481,13 @@ def test_native_standby_closes_gate_before_cue_and_command(monkeypatch):
         return command
     monkeypatch.setattr(voice_panel, 'default_recognizer_factory', factory)
     worker = voice_panel.VoiceWorker(consent, factory, mode='continuous', language='ta_en')
+    endpoint = object()
+    worker.microphone = endpoint
     worker.wake_started.connect(lambda: events.append('hologram'))
     worker.wake_call.connect(lambda _, text: events.append(text))
     worker.run()
     assert events == ['hologram', 'gate closed', 'cue', 'command opened', 'என்ன நேரம்?']
+    assert gate.microphone is command.microphone is endpoint
 
 
 def test_wake_only_standby_never_opens_dictation_or_local_speech(monkeypatch):
@@ -504,3 +507,64 @@ def test_wake_only_standby_never_opens_dictation_or_local_speech(monkeypatch):
     worker.run()
     assert calls == [('Hey Jarvis', '')]
     assert gate.stopped
+
+
+def test_saved_microphone_never_falls_back_when_disconnected(monkeypatch):
+    from types import SimpleNamespace
+    from desktop import audio_test
+    selected = SimpleNamespace(id=lambda: b'selected')
+    default = SimpleNamespace(id=lambda: b'other')
+    connected = [selected, default]
+    null = SimpleNamespace(isNull=lambda: True)
+    monkeypatch.setattr(audio_test, 'QMediaDevices', SimpleNamespace(
+        audioInputs=lambda: connected, defaultAudioInput=lambda: default))
+    monkeypatch.setattr(audio_test, 'QAudioDevice', lambda: null)
+    settings = SimpleNamespace(saved_device_id=lambda _: b'selected'.hex())
+    assert audio_test.AudioTest.audio_device(settings, 'microphone') is selected
+    connected.remove(selected)
+    assert audio_test.AudioTest.audio_device(settings, 'microphone') is null
+    connected.append(selected)
+    assert audio_test.AudioTest.audio_device(settings, 'microphone') is selected
+    settings.saved_device_id = lambda _: ''
+    assert audio_test.AudioTest.audio_device(settings, 'microphone') is default
+
+
+def test_selected_microphone_capture_refuses_missing_endpoint_and_closes_exact_source(monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    from PySide6 import QtMultimedia as multimedia
+    from voice.consent import VoiceConsent
+    from voice.errors import VoiceUnavailable
+    from voice.qt_input import SelectedMicrophone
+
+    fmt = multimedia.QAudioFormat()
+    fmt.setSampleRate(16000)
+    fmt.setChannelCount(2)
+    fmt.setSampleFormat(multimedia.QAudioFormat.SampleFormat.Int16)
+    picked = SimpleNamespace(id=lambda: b'selected', isNull=lambda: False,
+                             preferredFormat=lambda: fmt)
+    other = SimpleNamespace(id=lambda: b'other')
+    events = []
+    exposed = [other]
+    monkeypatch.setattr(multimedia, 'QMediaDevices', SimpleNamespace(audioInputs=lambda: exposed))
+    data = np.tile(np.array([0, 16384], dtype='<i2'), 800).tobytes()
+    stream = SimpleNamespace(bytesAvailable=lambda: len(data), read=lambda _: data)
+
+    def source(device, form):
+        assert device is picked and form is fmt
+        events.append('open')
+        return SimpleNamespace(start=lambda: stream,
+                               error=lambda: multimedia.QAudio.Error.NoError,
+                               stop=lambda: events.append('close'))
+    monkeypatch.setattr(multimedia, 'QAudioSource', source)
+    consent = VoiceConsent()
+    consent.grant()
+    mic = SelectedMicrophone(picked)
+    with pytest.raises(VoiceUnavailable, match='disconnected'):
+        next(mic.blocks(1, consent, lambda: False))
+    assert events == []
+    exposed.append(picked)
+    from contextlib import closing
+    with closing(mic.blocks(1, consent, lambda: False)) as capture:
+        np.testing.assert_allclose(next(capture), np.full(800, 0.25))
+    assert events == ['open', 'close']

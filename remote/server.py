@@ -52,6 +52,7 @@ from remote.protocol import (
     verify, wake_secret,
 )
 from remote.replay import ReplayGuard
+from remote.review import ReviewError, ReviewStore
 
 #: Only loopback is reachable unless the owner widens this for a private tunnel.
 DEFAULT_ALLOWED_HOSTS = ('127.0.0.1', '::1')
@@ -113,6 +114,7 @@ class BridgeServer:
                  memory: MemoryStore | None = None,
                  notifications: NotificationStore | None = None,
                  audit: AuditLog | None = None,
+                 reviews: ReviewStore | None = None,
                  chat=None, status_provider=None, memory_allowed=None, wake=None, screen_provider=None):
         self._pairing = pairing
         self._jobs = jobs if jobs is not None else JobStore(now=now)
@@ -120,6 +122,7 @@ class BridgeServer:
         self._memory = memory if memory is not None else MemoryStore(now=now)
         self._notifications = notifications if notifications is not None else NotificationStore(now=now)
         self._audit = audit if audit is not None else AuditLog(now=now)
+        self._reviews = reviews if reviews is not None else ReviewStore(now=now)
         self.screen_provider = screen_provider
         self.wake = wake
         self._chat = chat
@@ -148,6 +151,10 @@ class BridgeServer:
     @property
     def notifications(self) -> NotificationStore:
         return self._notifications
+
+    @property
+    def reviews(self) -> ReviewStore:
+        return self._reviews
 
     @property
     def audit(self) -> AuditLog:
@@ -230,7 +237,42 @@ class BridgeServer:
             if not notification_id or '/' in notification_id:
                 raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
             return {'ok': self._notifications.acknowledge(notification_id)}
+        if method == 'GET' and path == '/api/reviews':
+            return {'reviews': [request.preview()
+                                for request in self._reviews.pending(device.peer_id)]}
+        if method == 'GET' and path.startswith('/api/reviews/'):
+            review_id = path[len('/api/reviews/'):]
+            if not review_id or '/' in review_id:
+                raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
+            try:
+                request = self._reviews.get(review_id, device.peer_id)
+            except ReviewError as error:
+                raise BridgeHandlerError(404, str(error)) from None
+            return request.preview()
+        if method == 'POST' and path.startswith('/api/reviews/') and path.endswith('/decision'):
+            review_id = path[len('/api/reviews/'):-len('/decision')]
+            if not review_id or '/' in review_id:
+                raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
+            return self._decide_review(request, device.peer_id, review_id)
         raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
+
+    def _decide_review(self, request: BridgeRequest, peer_id: str, review_id: str) -> dict:
+        """Record the owner's answer to a pending task review."""
+        try:
+            payload = json.loads(request.body or '{}')
+        except ValueError:
+            raise BridgeHandlerError(400, 'The decision must be a JSON object.') from None
+        if not isinstance(payload, dict):
+            raise BridgeHandlerError(400, 'The decision must be a JSON object.')
+        decision = payload.get('decision')
+        version = payload.get('version', '')
+        if not isinstance(decision, str) or not isinstance(version, str):
+            raise BridgeHandlerError(400, 'The decision needs a decision and a version.')
+        try:
+            record = self._reviews.decide(review_id, peer_id, decision, version)
+        except ReviewError as error:
+            raise BridgeHandlerError(409, str(error)) from None
+        return record.to_json()
 
     def _status(self) -> dict:
         queued, running = self._jobs.counts()

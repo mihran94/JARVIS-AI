@@ -1,6 +1,7 @@
 import json
 import re
 import os
+import secrets
 from pathlib import Path
 import sys
 import uuid
@@ -8,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from hashlib import sha256
 
-from PySide6.QtCore import QProcess, QThread, Signal, QTimer, Qt, QLockFile, QUrl, QEvent, QStandardPaths
+from PySide6.QtCore import QProcess, QThread, Signal, Slot, QTimer, Qt, QLockFile, QUrl, QEvent, QStandardPaths
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSizePolicy,
@@ -23,6 +24,9 @@ from core.store import Store
 from core.conversation import (REPLY_LANGUAGES, REPLY_TONES, SUGGESTION_GUIDANCE,
                                addressed_request, assistant_guidance, mission_argument,
                                self_update_argument, suggestion_argument)
+from core.language_policy import (AUTO as LANGUAGE_AUTO, ReplyLanguagePolicy,
+                                  artifact_instruction, detect_language as detect_turn_language,
+                                  explicit_language_request, is_auto_request, override_scope)
 from desktop.conversation_plan import (ConversationPlan, Step, extract_suggested_plan,
                                        parse_plan as parse_conversation_plan)
 from desktop.browser_control import BrowserControl
@@ -70,6 +74,10 @@ from providers import task_brain
 from providers import pricing
 from desktop import prime_theme
 from desktop.omega_visuals import DEFAULT_THEME, THEMES as OMEGA_THEMES, theme_sheet
+from desktop.mcore_design import (
+    LEGACY_REDUCED_KEY, MOTION_MODE_KEY, MOTION_MODES, NORMAL, REDUCED,
+    normalise_motion_mode,
+)
 from desktop.mcore_binding import MCoreBinding
 from desktop.blue_orb import BlueOrb
 from desktop.omega import Omega
@@ -82,6 +90,10 @@ from desktop.news_panel import NewsPanel
 from news.briefing import fallback_text, fetch_headlines, prompt_messages, source_text
 from desktop.network_metrics import NetworkSampler, format_network
 from desktop.voice_commands import parse_voice_command
+from desktop.voice_approval import (is_voice_decision_attempt, parse_voice_decision,
+                                    parse_voice_review_navigation)
+from desktop.approval_review import ApprovalReviewText
+from desktop.capcut_voice import capcut_output_identity, parse_capcut_voice, resolve_capcut_output
 from desktop.task_routing import match_task
 from desktop.video_export import AfterEffectsInputs, PreviewInputs, VideoExportWorker
 from video_studio.after_effects import after_effects_render
@@ -160,6 +172,15 @@ CONTROL_START_COMMANDS = {
 CONTROL_STOP_COMMANDS = {
     'stop control', 'release control', 'ஸ்டாப் கண்ட்ரோல்', 'control நிறுத்து',
     'கண்ட்ரோல் நிறுத்து', 'கண்ட்ரோலை நிறுத்து', 'கட்டுப்பாட்டை நிறுத்து',
+}
+CAPCUT_STOP_COMMANDS = {
+    'stop capcut', 'cancel capcut', 'capcut stop', 'capcut stop pannu',
+    'capcut cancel pannu', 'capcut நிறுத்து', 'கேப்கட் நிறுத்து',
+}
+VOICE_REVIEW_ACTIONS = {
+    ('Calculator', 'desktop_plan_approval'),
+    ('CapCut', 'capcut_visual_edit'),
+    ('CapCut', 'Save CapCut export'),
 }
 
 #: The worker that starts the on-device model. It lives here and not in
@@ -507,6 +528,11 @@ class Window(QMainWindow):
         self.document_under_read = None  # The document being previewed, if any.
         self.video_chat_brief = None
         self.chat_launch = None
+        self.voice_desktop_approval = None
+        self.capcut_voice_context = None
+        self.voice_approval_codes = set()
+        self.voice_approval_timer = QTimer(self, singleShot=True, interval=90000)
+        self.voice_approval_timer.timeout.connect(self.expire_voice_desktop_approval)
         self.conversation_plan = ConversationPlan(self)
         self.launch_verification = None
         self.launch_timer = QTimer(self)
@@ -524,6 +550,11 @@ class Window(QMainWindow):
         self.memory = ConversationMemory(self.store)
         self.pending_clarification = None
         self.assistant_language = assistant_language(self.store)
+        # The automatic language policy. It decides, per completed turn, which
+        # language the reply is in, and it keeps an explicit spoken override
+        # separate from the standing setting (LANG-03, LANG-05).
+        self.language_policy = ReplyLanguagePolicy(
+            self.assistant_language if self.assistant_language != LANGUAGE_AUTO else LANGUAGE_AUTO)
         self.site_export = None
         self.news_panel = NewsPanel(self)
         self.site_draft = None
@@ -580,8 +611,11 @@ class Window(QMainWindow):
         self.live_speech_language.setAccessibleName('Live speech language')
         self.live_speech_language.addItem('Automatic language detection', 'auto')
         self.live_speech_language.addItem('Tamil + Tanglish', 'ta_en')
+        self.live_speech_language.setToolTip(
+            'Automatic detection lets each turn be in its own language. '
+            'Tamil + Tanglish restricts the input to Tamil and English.')
         self.live_speech_language.setCurrentIndex(max(0, self.live_speech_language.findData(
-            self.store.get('voice:live_language', 'ta_en'))))
+            self.store.get('voice:live_language', 'auto'))))
         self.live_speech_language.currentIndexChanged.connect(
             lambda _index: self.store.set('voice:live_language', self.live_speech_language.currentData()))
         live_voice_row.addWidget(self.live_speech_language, 1)
@@ -944,7 +978,7 @@ class Window(QMainWindow):
             chat.work_state.setVisible(bool(summary))
             chat.timeline.set_live_detail(detail)
             if refresh_motion:
-                chat.assistant.orb.set_motion(not self.store.get('omega:reduced', False))
+                chat.assistant.orb.set_motion_mode(self.motion_mode())
             chat.set_state(state)
 
     def current_desktop_activity(self, state):
@@ -999,7 +1033,7 @@ class Window(QMainWindow):
         if controller is not None and controller.worker is not None and controller.worker.isRunning():
             return 'working'
         if (self.worker is not None or self.coding_worker is not None or self.test_worker is not None
-                or self.browser.task is not None or self.desktop_pending is not None
+                or self.coding_mission_worker is not None or self.browser.task is not None or self.desktop_pending is not None
                 or self.launch_verification is not None):
             return 'working'
         return 'standby' if self.voice_panel.waiting_for_wake else 'idle'
@@ -1153,8 +1187,21 @@ class Window(QMainWindow):
             and not self.close_when_done
         )
 
-    def conversation_guidance(self):
-        guide = assistant_guidance(self.reply_language.currentData(), self.reply_tone.currentData())
+    def conversation_guidance(self, language=None, artifacts=None, tanglish=False):
+        """The system guidance for the next reply.
+
+        `language` is the language resolved for this turn by the automatic
+        policy. When it is not given, the standing setting decides. The
+        interface language never changes; only the reply does (LANG-01).
+        """
+        code = language or self.reply_language.currentData() or LANGUAGE_AUTO
+        if code == 'ta' and tanglish:
+            # Tamil written in Latin script is Tanglish, and the reply
+            # follows the script the owner used.
+            code = 'tanglish'
+        guide = assistant_guidance(code, self.reply_tone.currentData())
+        if artifacts:
+            guide += artifact_instruction(artifacts, code)
         name = self.reply_address_name()
         if name:
             guide += (' When addressing the owner by name, say and write this exact form of '
@@ -1185,12 +1232,26 @@ class Window(QMainWindow):
             self.restore_startup_microphone()
             return
         name = self.reply_address_name()
-        hello = f'வணக்கம், {name}!' if name else 'வணக்கம்!'
-        mic = ('Mic தயாரானதும் Listening காட்டும்.' if self.startup_microphone.isChecked()
-               else 'Mic பயன்படுத்த Voice Settings திறங்க.')
-        message = (f'{hello} நான் ஜார்விஸ். {mic} '
-                   'கோப்புகளைப் பகிர நீங்க அனுமதி கொடுக்கணும். '
-                   'கிளவுட் ஏஐ தேர்வு செய்தா, நீங்க அனுப்புற chat அந்த சேவைக்குப் போகும்.')
+        # The interface is English. The greeting is spoken and shown in the
+        # reply language, so the owner is met in their own language without
+        # the interface ever changing (LANG-01, LANG-07).
+        language = self.reply_voice_language()
+        if language == 'ta':
+            hello = f'வணக்கம், {name}!' if name else 'வணக்கம்!'
+            body = ('நான் ஜார்விஸ். Mic தயாரானதும் Listening காட்டும். '
+                    'கோப்புகளைப் பகிர நீங்கள் அனுமதி கொடுக்க வேண்டும். '
+                    'கிளவுட் ஏஐ தேர்வு செய்தால், நீங்கள் அனுப்புற chat அந்த சேவைக்குப் போகும்.')
+        elif language == 'fr':
+            hello = f'Bonjour, {name} !' if name else 'Bonjour !'
+            body = ("Je suis JARVIS. Le micro sera prêt et l'écoute commencera. "
+                    'Vous devez autoriser le partage de fichiers. '
+                    'Si vous choisissez une clé cloud, votre chat ira à ce service.')
+        else:
+            hello = f'Hello, {name}!' if name else 'Hello!'
+            body = ('I am JARVIS. The microphone will be ready and listening will start. '
+                    'You need to allow file sharing. '
+                    'If you choose a cloud key, your chat will use that service.')
+        message = f'{hello} {body}'
         self.prime_shell.startup_notice.setText(message)
         if not self.read_with_gemini(message):
             self.restore_startup_microphone()
@@ -1297,13 +1358,14 @@ class Window(QMainWindow):
     def schedule_local_voice_rearm(self):
         # Do not reopen the microphone while speech is still playing.
         speaking = self.voice_panel.speaker_worker
-        if (self.local_voice_allowed() and self.worker is None
+        if (self.local_voice_allowed() and (self.worker is None or self.capcut_voice_task_active())
                 and (speaking is None or not speaking.isRunning())):
             self.voice_rearm_timer.start(350)
 
     def rearm_local_voice(self):
         """Only listen again after the previous answer and speech have ended."""
-        if not self.local_voice_allowed() or self.worker is not None:
+        if (not self.local_voice_allowed()
+                or (self.worker is not None and not self.capcut_voice_task_active())):
             return
         speaking = self.voice_panel.speaker_worker
         if speaking is not None and speaking.isRunning():
@@ -1402,6 +1464,34 @@ class Window(QMainWindow):
         if self.store.get('voice:auto_gemini', False):
             self.start_automatic_voice()
 
+    def reply_voice_language(self):
+        """The language the next spoken reply should use.
+
+        It follows the reply language that is in force, and never the
+        interface language (LANG-06, LANG-09).
+        """
+        code = self.language_policy.effective_mode
+        if code in ('en', 'ta', 'fr'):
+            return code
+        return 'en'
+
+    def local_greeting(self):
+        """The short local acknowledgement for the current reply language."""
+        return {
+            'en': 'Yes, I am here.',
+            'ta': 'சொல்லுங்க.',
+            'fr': 'Oui, je suis là.',
+        }[self.reply_voice_language()]
+
+    def overlay_greeting_instruction(self):
+        """The instruction that makes the model say only the greeting."""
+        code = self.reply_voice_language()
+        text = {'en': 'Yes, I am here.', 'ta': 'சொல்லுங்க',
+                'fr': 'Oui, je suis là.'}[code]
+        voice = {'en': 'English', 'ta': 'Tamil', 'fr': 'French'}[code]
+        return ('The user just called Jarvis. Say only "' + text + '" in a friendly '
+                + voice + ' voice. Do not use a name or title.')
+
     def display_m_overlay(self, state):
         if self.wake_overlay is None:
             from desktop.prime_ui import PrimeOrb
@@ -1419,12 +1509,78 @@ class Window(QMainWindow):
             self.voice_session().output_level.connect(
                 lambda level: overlay.set_level(level) if overlay.state == 'speaking' else None)
         overlay = self.wake_overlay
-        overlay.set_motion(not self.store.get('omega:reduced', False))
+        overlay.set_motion_mode(self.motion_mode())
         overlay.set_state(state)
         screen = self.screen().availableGeometry()
         overlay.move(screen.right() - overlay.width() - 20, screen.bottom() - overlay.height() - 20)
         overlay.show()
         self.wake_overlay_timer.start(12000)
+
+    def wake_review_needs_live_voice(self, voice):
+        panel = self.voice_panel
+        if (voice is None or not voice.active or voice.readout or voice.socket is None
+                or self.policy.stopped or self.close_when_done
+                or not panel.consent.listening or panel.microphone_muted):
+            return False
+        review = self.voice_desktop_approval
+        if review is not None:
+            return (self.chat_launch is review['pending'] and self.session == review['session']
+                    and review['origin'] == ('live', voice, voice.socket)
+                    and panel.consent.revision == review['consent_revision']
+                    and time.monotonic() < review['expires'])
+        if self.capcut_voice_task_active() and not self.worker.isInterruptionRequested():
+            try:
+                self.capcut_voice_context['voice_check']()
+            except Stopped:
+                return False
+            return True
+        return False
+
+    def overlay_voice_in_flight(self):
+        """The overlay's own Live session is still a live conversation.
+
+        The wake overlay timer is an *idle* timer. It exists to take the
+        small overlay away again and to return to the local standby. It is
+        not a deadline for the conversation the overlay started.
+
+        There are three cases in which the session is not idle:
+
+        * the model is still connecting, thinking or answering,
+        * the owner has spoken and the turn has not finished, so the request
+          is still on its way,
+        * a review or an approved task is bound to this session, which
+          `wake_review_needs_live_voice` decides.
+
+        Stopping the session in the second case would close the microphone
+        session and change the socket the review is bound to, and the
+        nominal 90-second voice approval would then be invalid before the
+        owner ever saw it (VOICE-01).
+
+        An overlay session with nothing in it is genuinely idle, and the
+        timer ends it and returns to the local standby. That is the
+        behaviour the owner's own lifecycle test expects.
+
+        The consent revision and the approval expiry are not touched here.
+        Only the overlay is suspended; the same authorised session continues.
+        """
+        if not self.overlay_voice_session or self.live_voice is None:
+            return False
+        if self.policy.stopped or self.close_when_done:
+            return False
+        panel = self.voice_panel
+        if not panel.consent.listening or panel.microphone_muted:
+            return False
+        voice = self.live_voice
+        if not voice.active or voice.readout or voice.socket is None:
+            return False
+        if voice.state in ('connecting', 'thinking', 'speaking'):
+            return True
+        # The owner has spoken in this session and the turn has not finished
+        # yet, so the request is still on its way. The input transcript is
+        # cleared when the turn completes, so an empty one means there is
+        # nothing in flight and the idle overlay may end the session.
+        transcript = getattr(voice, 'transcript', None)
+        return bool(transcript) and bool((transcript[0] or '').strip())
 
     def finish_wake_overlay(self):
         if self.background_news_readout and self.live_voice and self.live_voice.active:
@@ -1432,10 +1588,20 @@ class Window(QMainWindow):
             return
         if self.overlay_voice_session:
             voice = self.live_voice
+            if self.wake_review_needs_live_voice(voice):
+                self.wake_overlay.hide()
+                self.wake_overlay_timer.start(1500)
+                return
             if self.offline_voice_session and (self.worker is not None or self.voice_panel.playback_busy):
                 self.wake_overlay_timer.start(1500)
                 return
             if voice is not None and voice.state in ('connecting', 'thinking', 'speaking'):
+                self.wake_overlay_timer.start(1500)
+                return
+            if self.overlay_voice_in_flight():
+                # The owner is still in the conversation the overlay started.
+                # Suspend the idle overlay; keep the session and its consent.
+                self.wake_overlay.hide()
                 self.wake_overlay_timer.start(1500)
                 return
             self.wake_overlay.hide()
@@ -1447,10 +1613,22 @@ class Window(QMainWindow):
             self.wake_overlay.hide()
 
     def on_wake_detected(self, transcript, command):
-        if not re.match(r'^hey\s+jarvis(?:$|[\s,.!?])', (transcript or '').strip(), re.I):
-            return
         if (self.policy.stopped or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening):
+            return
+        original = (self.voice_panel.final_recognition_text
+                    if self.sender() is self.voice_panel else None)
+        text = (original if original is not None else command or '').strip()[:4000]
+        if (self.handle_capcut_voice_interrupt(text)
+                or self.handle_spoken_desktop_approval(text)
+                or self.handle_voice_review_navigation(text)
+                or self.defer_capcut_voice_command(text)
+                or self.prepare_spoken_capcut(text)):
+            return
+        if not re.match(r'^hey\s+jarvis(?:$|[\s,.!?])', (transcript or '').strip(), re.I):
+            # Listen-once may recognize a bare "Jarvis" address. Only the
+            # narrowly parsed local reviews may use that final result.
+            self.prepare_spoken_calculation(text)
             return
         self.show_wake_overlay()
         if self.wake_standby:
@@ -1459,7 +1637,6 @@ class Window(QMainWindow):
             self.voice_panel.stop_continuous()
             self.start_automatic_voice()
             return
-        text = (command or '').strip()[:4000]
         request = addressed_request(text).casefold().strip(' .!?')
         if request in {'open jarvis', 'open jarvis app', 'app open', 'app open pannu', 'app திற',
                        'preview', 'show preview', 'show jarvis preview', 'preview kaattu', 'preview pannu', 'preview காட்டு',
@@ -1471,6 +1648,8 @@ class Window(QMainWindow):
         if not text:
             return
         self.show_hud_text('Heard: ' + text)
+        if self.prepare_spoken_calculation(text):
+            return
         if self.draft_spoken_desktop_action(text):
             return
         if not self.suggestion_mode.isChecked() and suggestion_argument(text) is None:
@@ -1494,12 +1673,19 @@ class Window(QMainWindow):
             self.on_voice_transcript(text)
 
     def on_voice_transcript(self, transcript):
-        """Draft spoken text on the main screen; never automatically send."""
+        """Draft speech, or review one bounded local action and its exact code."""
         if (self.policy.stopped or self.voice_panel.microphone_muted
                 or not self.voice_panel.consent.listening):
             return
         text = (transcript or '').strip()[:4000]
         if not text:
+            return
+        if (self.handle_capcut_voice_interrupt(text)
+                or self.handle_spoken_desktop_approval(text)
+                or self.handle_voice_review_navigation(text)
+                or self.defer_capcut_voice_command(text)
+                or self.prepare_spoken_capcut(text)
+                or self.prepare_spoken_calculation(text)):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
             self.prime_chat.assistant.show_heard(text)
@@ -1642,7 +1828,32 @@ class Window(QMainWindow):
         self.video_status.setText('Review the brief and select Generate with Gemini.')
         return True
 
+    def on_audio_endpoints_changed(self):
+        panel = self.voice_panel
+        reconnect = getattr(self, 'live_reconnect_timer', None)
+        if (self.voice_desktop_approval is not None or self.capcut_voice_task_active()
+                or self.live_voice_starting or panel.continuous
+                or (panel.worker is not None and panel.worker.isRunning())
+                or (self.live_voice is not None and self.live_voice.active)
+                or (reconnect is not None and reconnect.isActive())):
+            self.cancel_capcut_voice_task('Audio device changed.')
+            panel.consent.retire_session()
+            self.live_voice_starting = False
+            self.set_microphone_muted(True)
+            self.audio_recovery_pending = True
+        if getattr(self, 'audio_recovery_pending', False):
+            self.statusBar().showMessage(
+                'Audio device changed. Check the headset in Settings, then unmute to start a fresh session.')
+
     def set_microphone_muted(self, muted):
+        if not muted and getattr(self, 'audio_recovery_pending', False):
+            mic = self.audio_test.audio_device('microphone')
+            if mic is None or mic.isNull():
+                self.statusBar().showMessage('The selected microphone is disconnected. Reconnect it or choose another device.')
+                return
+            self.audio_recovery_pending = False
+        if muted:
+            self.cancel_voice_desktop_approval('The microphone was muted.')
         if muted and hasattr(self, 'live_reconnect_timer'):
             self.live_reconnect_timer.stop()
         self.voice_panel.microphone_muted = muted
@@ -1657,12 +1868,14 @@ class Window(QMainWindow):
                 self.live_voice.stop('Microphone muted. Live Voice ended.')
             self.voice_panel.audio_level.emit(0)
         self.voice_panel.refresh()
-        if not muted:
-            if self.store.get('voice:auto_gemini', False):
+        if not muted and self.voice_panel.consent.listening:
+            if self.wake_standby and not self.overlay_voice_session:
+                self.hidden_wake_timer.start()
+            elif self.store.get('voice:auto_gemini', False):
                 self.start_automatic_voice()
             else:
                 self.restore_startup_microphone()
-        elif self.wake_overlay is not None:
+        elif muted and self.wake_overlay is not None:
             self.wake_overlay.hide()
 
     def start_automatic_voice(self):
@@ -1693,6 +1906,8 @@ class Window(QMainWindow):
             self.voice_panel.listen('once')
 
     def on_live_mic_consent(self, allowed):
+        if not allowed:
+            self.cancel_voice_desktop_approval('Microphone permission was removed.')
         if not allowed and getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()
         if not allowed and hasattr(self, 'startup_microphone'):
@@ -1761,15 +1976,20 @@ class Window(QMainWindow):
         self.voice_panel.stop_continuous()
         if not self.overlay_voice_session:
             self.open_section('JARVIS Chat')
+        reply_language = self.reply_language.currentData() or LANGUAGE_AUTO
         guide = self.conversation_guidance()
         guide += (' This is a spoken conversation. Keep replies brief. '
-                  'Listen to the complete Tamil/Tanglish request including corrections. '
-                  'Follow the selected reply language. For Tamil or Tanglish, use natural spoken Tamil '
-                  'and keep app names and useful technical terms in English. Use the latest correction '
+                  'Listen to the complete request, in whatever language it is spoken, '
+                  'including corrections. '
+                  'Follow the selected reply language. When the reply language is automatic, '
+                  'reply in the language the owner just used and keep app names and useful '
+                  'technical terms in English. Use the latest correction '
                   'when the speaker changes a name, time or requested action mid-sentence. '
                   'Avoid repeating greetings or asking how to help after every turn. '
-                  'The app retrieves current public news, including Vavuniya/Sri Lanka, Forex and world economy. '
-                  'For a new news request without CURRENT_NEWS data, briefly acknowledge in Tamil and finish '
+                  'The app retrieves current public news, including Sri Lanka regional news, '
+                  'Forex and world economy. '
+                  'For a new news request without CURRENT_NEWS data, briefly acknowledge in the '
+                  'reply language and finish '
                   'the turn so the app can fetch it. Do not claim browsing is unavailable or send the user '
                   'to search manually. When CURRENT_NEWS is supplied, read the provided bulletin, attribute '
                   'its sources, and never invent extra reports or live prices. '
@@ -1791,7 +2011,8 @@ class Window(QMainWindow):
             key, guide, tamil_tanglish=self.live_speech_language.currentData() == 'ta_en',
             preferred_name=self.reply_address_name(),
             microphone=self.audio_test.audio_device('microphone'),
-            output_device=self.audio_test.audio_device('speaker'))
+            output_device=self.audio_test.audio_device('speaker'),
+            reply_language=reply_language)
         self.refresh_voice_hud()
 
     def voice_session(self):
@@ -1800,6 +2021,7 @@ class Window(QMainWindow):
             self.live_voice = LiveVoice(self)
             self.live_voice.noise_reduction = bool(self.store.get('voice:noise_reduction', True))
             self.live_voice.reconnect_requested.connect(self.schedule_live_reconnect)
+            self.live_voice.audio_device_lost.connect(self.on_audio_endpoints_changed)
             self.live_voice.frame_provider = self.camera_panel.snapshot
             self.live_voice.status.connect(lambda text: self.statusBar().showMessage(text, 20000))
             self.live_voice.state_changed.connect(self.on_live_voice_state)
@@ -1812,7 +2034,7 @@ class Window(QMainWindow):
         return self.live_voice
 
     def on_live_heard(self, text):
-        if self.overlay_voice_session:
+        if self.overlay_voice_session and not self.capcut_voice_task_active():
             # Gemini can deliver input transcription after reply audio starts.
             # The transcript must not replace the actual playback state.
             self.display_m_overlay(self.live_voice.state if self.live_voice else 'listening')
@@ -1821,6 +2043,8 @@ class Window(QMainWindow):
             self.stop()
         elif addressed_request(text).casefold().strip(' .!?') in CONTROL_STOP_COMMANDS:
             self.set_desktop_control(False)
+        else:
+            self.handle_capcut_voice_interrupt(text)
 
     def read_with_gemini(self, text, *, scheduled_news=False):
         news_allowed = scheduled_news and self.news_panel.speech.isChecked()
@@ -1888,7 +2112,9 @@ class Window(QMainWindow):
         if self.overlay_voice_session and self.overlay_needs_greeting:
             self.overlay_needs_greeting = False
             self.display_m_overlay('speaking')
-            self.voice_panel.speak_response('சொல்லுங்க.', local_only=True, queue_local=True, language='ta')
+            self.voice_panel.speak_response(self.local_greeting(), local_only=True,
+                                            queue_local=True,
+                                            language=self.reply_voice_language())
         self.schedule_local_voice_rearm()
 
     def on_offline_audio_level(self, level):
@@ -1896,6 +2122,11 @@ class Window(QMainWindow):
             self.display_m_overlay('listening')
 
     def on_live_voice_state(self, state):
+        review = self.voice_desktop_approval
+        if review is not None and state in ('idle', 'connecting'):
+            live = self.live_voice
+            if review['origin'][0] == 'live' or (live is not None and not live.readout):
+                self.cancel_voice_desktop_approval('The voice connection changed.')
         if state == 'idle' and self.background_news_readout:
             self.background_news_readout = False
             self.hidden_wake_timer.start()
@@ -1906,15 +2137,15 @@ class Window(QMainWindow):
                 self.offline_voice_session = False
                 self.hands_free_voice.setChecked(False)
                 self.voice_panel.cancel_listening()
-        if self.overlay_voice_session and self.wake_overlay is not None:
+        if (self.overlay_voice_session and self.wake_overlay is not None
+                and not self.capcut_voice_task_active()):
             self.wake_overlay.set_state('idle' if state == 'idle' else state)
             if state == 'listening':
                 self.wake_overlay_timer.start(12000)
                 if self.overlay_needs_greeting:
                     self.overlay_needs_greeting = False
                     self.live_voice.send({'realtimeInput': {'text':
-                        'The user just called Jarvis. Say only சொல்லுங்க in a friendly Tamil voice. '
-                        'Do not use a name or title.'}})
+                        self.overlay_greeting_instruction()}})
             if state == 'idle' and not getattr(self.live_voice, 'retry_pending', False):
                 self.overlay_voice_session = False
                 self.hidden_wake_timer.start()
@@ -1936,6 +2167,12 @@ class Window(QMainWindow):
         if self.policy.stopped or self.voice_panel.microphone_muted or not (spoken or reply):
             return
         if spoken:
+            if (self.handle_capcut_voice_interrupt(spoken)
+                    or self.handle_spoken_desktop_approval(spoken)
+                    or self.handle_voice_review_navigation(spoken)
+                    or self.defer_capcut_voice_command(spoken)
+                    or self.prepare_spoken_capcut(spoken)):
+                return
             self.prime_chat.assistant.show_heard(spoken)
             if self.route_interface_command(spoken):
                 return
@@ -1950,7 +2187,7 @@ class Window(QMainWindow):
             if request is not None:
                 kind, value = request
                 if kind == 'desktop':
-                    if self.queue_desktop_task(spoken, value):
+                    if self.queue_desktop_task(spoken, value, voice_review=value.app == 'Calculator'):
                         return
                 elif kind == 'launch' and self.chat_launch is None and self.desktop_pending is None:
                     self.queue_chat_launch(spoken, value)
@@ -2198,6 +2435,7 @@ class Window(QMainWindow):
         self.desktop_control_active = bool(enabled)
         self.desktop_control_ticket = self.policy.ticket() if enabled else None
         if not enabled:
+            self.cancel_capcut_voice_task('Desktop control released.')
             self.selected_app_window = None
             preference = getattr(self, 'keep_desktop_control', None)
             if preference is not None and preference.isChecked():
@@ -2867,10 +3105,7 @@ class Window(QMainWindow):
         approval_layout.addWidget(approval_title)
         approval_row = QHBoxLayout()
         approval_layout.addLayout(approval_row)
-        self.chat_approval_label = QLabel()
-        self.chat_approval_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.chat_approval_label.setWordWrap(True)
-        self.chat_approval_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.chat_approval_label = ApprovalReviewText()
         approval_row.addWidget(self.chat_approval_label, 1)
         self.chat_approve_button = self.button(
             approval_row, 'Approve', lambda: self.finish_chat_launch(True))
@@ -3310,6 +3545,56 @@ class Window(QMainWindow):
                 18000)
         except AttachmentError as exc:
             self.statusBar().showMessage(str(exc), 15000)
+
+    def stage_dropped_paths(self, paths):
+        """Stage files and folders the owner dropped on the HUD.
+
+        A drop is a local staging gesture. It does not upload anything and
+        it does not approve anything: the staged path still has to go
+        through the ordinary review before it can be used. Each dropped path
+        goes through the same limits as the file picker, so a dropped
+        folder cannot quietly become a whole-disk scan.
+        """
+        if not paths:
+            return
+        staged_any = False
+        skipped = 0
+        for path in paths:
+            try:
+                target = Path(path)
+            except (TypeError, ValueError):
+                skipped += 1
+                continue
+            try:
+                if target.is_dir():
+                    selected, ignored, truncated = stage_folder(str(target), self.attachments)
+                    self.attachments = selected
+                    skipped += len(ignored)
+                    if truncated:
+                        self.statusBar().showMessage(
+                            f'{target.name}: limit reached — not the entire folder', 18000)
+                elif target.is_file():
+                    self.attachments = stage_files([str(target)], self.attachments)
+                else:
+                    skipped += 1
+                    continue
+                staged_any = True
+            except AttachmentError as exc:
+                skipped += 1
+                self.statusBar().showMessage(str(exc), 15000)
+            except OSError:
+                skipped += 1
+        if staged_any:
+            # Selecting new content invalidates earlier one-turn consent.
+            self.files_share_once.setChecked(False)
+        self.update_attachment_display()
+        chat = getattr(self, 'prime_chat', None)
+        if chat is not None:
+            chat.refresh_drop_zone()
+        message = f'Staged {len(self.attachments)} item(s) for review'
+        if skipped:
+            message += f' · {skipped} skipped'
+        self.statusBar().showMessage(message, 12000)
 
     def preview_attachment(self):
         index = self.attachment_list.currentRow()
@@ -3964,33 +4249,267 @@ class Window(QMainWindow):
 
         self.notify(operation)
 
-    def start_capcut_visual(self, goal):
+    def capcut_voice_task_active(self):
+        context = self.capcut_voice_context
+        return context is not None and self.worker is context['worker']
+
+    def capcut_voice_review_pending(self):
+        pending = self.chat_launch
+        return (self.voice_desktop_approval is not None and pending is not None
+                and pending[0] == 'CapCut'
+                and (pending[0], pending[2].kind) in VOICE_REVIEW_ACTIONS)
+
+    def cancel_capcut_voice_task(self, reason):
+        if self.capcut_voice_review_pending():
+            self.cancel_voice_desktop_approval(reason)
+        if self.capcut_voice_task_active():
+            self.worker.requestInterruption()
+            self.statusBar().showMessage(reason + ' Waiting for CapCut work to stop.', 15000)
+
+    def handle_capcut_voice_interrupt(self, text):
+        if not (self.capcut_voice_review_pending() or self.capcut_voice_task_active()):
+            return False
+        command = addressed_request(text).casefold().strip(' .!?')
+        if self.is_emergency_stop(command):
+            self.stop()
+            return True
+        if command in CONTROL_STOP_COMMANDS:
+            self.set_desktop_control(False)
+            return True
+        if command in CAPCUT_STOP_COMMANDS:
+            self.cancel_capcut_voice_task('CapCut task cancelled by voice.')
+            return True
+        return False
+
+    def defer_capcut_voice_command(self, text):
+        if not (self.capcut_voice_review_pending() or self.capcut_voice_task_active()):
+            return False
+        self.statusBar().showMessage(
+            'Finish or decline the current CapCut review first. While it runs, say '
+            '"stop CapCut" or "emergency stop" before requesting another action.', 15000)
+        return True
+
+    def require_capcut_task_slot(self):
+        mission = getattr(getattr(self, 'mission_controller', None), 'worker', None)
+        if (self.worker is not None or self.chat_launch is not None
+                or self.desktop_pending is not None or self.launch_verification is not None
+                or self.conversation_plan.active is not None or mission is not None):
+            raise ValueError('Finish the current task or review before requesting CapCut work.')
+        if self.policy.stopped:
+            raise Stopped('Emergency Stop is active. Resume explicitly.')
+
+    def capcut_voice_checkpoint(self, ticket, session):
+        origin = self.spoken_approval_source()
+        panel = self.voice_panel
+        revision = panel.consent.revision
+        if origin is None:
+            raise ValueError('Repeat the CapCut request through the current microphone session.')
+
+        def check():
+            self.policy.check(ticket)
+            if (self.session != session or not self.store.get('automation:self_control', True)
+                    or not self.plugin_enabled('CapCut')):
+                raise Stopped('The conversation, PC control or CapCut permission changed.')
+            if not all(self.store.get('input:' + kind, True) for kind in ('mouse', 'keyboard')):
+                raise Stopped('CapCut requires the existing mouse and keyboard permissions.')
+            if (not panel.consent.listening or panel.microphone_muted
+                    or panel.consent.revision != revision or self.close_when_done):
+                raise Stopped('Microphone permission changed. Repeat the CapCut request.')
+            live = self.live_voice
+            if origin[0] == 'live':
+                if (live is not origin[1] or not live.active or live.readout
+                        or live.socket is not origin[2]):
+                    raise Stopped('The reviewed voice connection changed.')
+            elif panel is not self.voice_panel or panel.live_voice_active:
+                raise Stopped('The reviewed microphone session changed.')
+
+        check()
+        return check
+
+    def queue_capcut_voice_review(self, command, ticket, action, operation):
+        self.require_capcut_task_slot()
+        if ('CapCut', action.kind) not in VOICE_REVIEW_ACTIONS:
+            raise ValueError('This CapCut action does not support spoken approval.')
+        if self.spoken_approval_source() is None:
+            raise ValueError('Use a final microphone turn to prepare a CapCut review.')
+        self.open_section('JARVIS Chat')
+        self.chat_launch = ('CapCut', ticket, action, operation)
+        self.show_local_system_reply(command, action.target, speak=False)
+        self.chat_approval_label.setText(self.arm_voice_desktop_approval(action.target))
+        self.chat_approval_label.setToolTip('Exact action content fingerprint: ' + action.digest)
+        self.chat_approval.show()
+        self.reveal_voice_desktop_review()
+        self.refresh_voice_hud()
+
+    def prepare_spoken_capcut(self, text):
+        if suggestion_argument(text) is not None:
+            return False
+        try:
+            request = parse_capcut_voice(text)
+        except ValueError as error:
+            self.show_local_system_reply(text, str(error), speak=False)
+            return True
+        if request is None:
+            return False
+        if self.spoken_approval_source() is None:
+            self.statusBar().showMessage(
+                'No CapCut action ran. Repeat the request through the current microphone session.', 15000)
+            return True
+        try:
+            self.require_capcut_task_slot()
+            if self.prompt.toPlainText().strip():
+                raise ValueError('Finish or clear the current draft before requesting CapCut work.')
+            if request.kind == 'visual':
+                self.start_capcut_visual(request.goal, voice_review=True, command=text)
+            else:
+                self.prepare_capcut_voice_export(text, request)
+        except (Stopped, Denied, ValueError, OSError, RuntimeError) as error:
+            self.show_local_system_reply(text, str(error), speak=False)
+        return True
+
+    def capcut_voice_output(self, request):
+        return resolve_capcut_output(request,
+            videos=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation),
+            documents=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+
+    def prepare_capcut_voice_export(self, command, request):
+        self.require_capcut_task_slot()
+        if sys.platform != 'win32':
+            raise ValueError('CapCut Desktop export is available on Windows only.')
+        ticket, session = self.policy.ticket(), self.session
+        check = self.capcut_voice_checkpoint(ticket, session)
+        output = self.capcut_voice_output(request)
+        output_identity = capcut_output_identity(output)
+
+        def check_output():
+            check()
+            try:
+                current_identity = capcut_output_identity(output)
+            except (ValueError, OSError) as error:
+                raise Stopped('The reviewed export folder is unavailable or unsafe. Repeat the request.') from error
+            if current_identity != output_identity:
+                raise Stopped('The reviewed export folder changed. Repeat the request.')
+
+        from automation.capcut_export import _capcut_ui
+        with _capcut_ui(check_output) as ui:
+            ui.bind_existing()
+            target = (ui.pid, ui.editor)
+        check_output()
+        description = ('Export the current project in the reviewed CapCut editor window.\n'
+                       f'Save a new local MP4 to {output}\n'
+                       'Existing files will not be overwritten. The export must pass full media verification.')
+        digest = sha256(json.dumps([str(output), output_identity, target], ensure_ascii=False).encode('utf-8')).hexdigest()
+        action = Action('Save CapCut export', description, digest)
+
+        def start():
+            check_output()
+            self.require_capcut_task_slot()
+            if self.capcut_voice_output(request) != output:
+                raise ValueError('The export folder changed. Repeat the request for a new review.')
+            if self.wake_overlay is not None:
+                self.wake_overlay.hide()
+
+            def export(check_cancelled):
+                def checkpoint():
+                    check_cancelled()
+                    check_output()
+                checkpoint()
+                if self.capcut_voice_output(request) != output:
+                    raise Stopped('The export folder changed before dispatch. Repeat the request.')
+                checkpoint()
+                return save_open_capcut_export(output, checkpoint, expected_target=target)
+
+            self.start_video_export(output, 'Exporting the reviewed CapCut project…', export,
+                                    capcut_context=dict(check=check_output, voice_check=check, session=session))
+            return 'CapCut export started. Waiting for the verified MP4 result.'
+
+        self.queue_capcut_voice_review(command, ticket, action, start)
+
+    def current_capcut_voice_result(self, status, text):
+        context = self.capcut_voice_context
+        if (context is None or self.sender() is not context['worker']
+                or self.worker is not context['worker']):
+            return None
+        if self.session != context['session']:
+            self.store.finish(context['task'], 'cancelled', 'The conversation changed.')
+            return None
+        try:
+            context['check']()
+            if context['worker'].isInterruptionRequested():
+                raise Stopped('CapCut work was cancelled. Check the project and output before retrying.')
+        except Stopped as error:
+            return 'cancelled', str(error)
+        return status, text
+
+    def on_capcut_voice_visual_result(self, status, text):
+        result = self.current_capcut_voice_result(status, text)
+        if result is not None:
+            self.on_result(*result)
+
+    def on_capcut_voice_export_result(self, status, text):
+        result = self.current_capcut_voice_result(status, text)
+        if result is None:
+            return
+        status, text = result
+        self.on_video_export_result(status, text)
+        detail = self.video_result_prefix + text if status == 'completed' else text
+        self.store.message(self.session, 'assistant', 'CapCut · ' + status + ': ' + detail)
+        self.render_chat()
+
+    def on_capcut_voice_progress(self, text):
+        if self.current_capcut_voice_result('running', text) != ('running', text):
+            return
+        self.statusBar().showMessage(text)
+        self.store.message(self.session, 'assistant', 'CapCut · ' + text)
+        self.render_chat()
+
+    def on_capcut_voice_finished(self):
+        context = self.capcut_voice_context
+        source = self.sender()
+        if context is None or source is not context['worker'] or self.worker is not source:
+            if context is not None and source is context['worker']:
+                self.capcut_voice_context = None
+            if source is not None:
+                source.deleteLater()
+            return
+        self.capcut_voice_context = None
+        self.on_finished()
+
+    def start_capcut_visual(self, goal, *, voice_review=False, command=None):
         from desktop.capcut_visual import CapCutCapture, CapCutVisualWorker
-        if self.worker is not None or self.policy.stopped:
-            raise ValueError('Wait for the current task or stop it first.')
+        self.require_capcut_task_slot()
         if not 1 <= len(goal) <= 1500:
             raise ValueError('Describe one CapCut editing task in up to 1500 characters.')
         if not self.store.get('automation:self_control', True):
             raise ValueError('PC control is disabled.')
+        if not self.plugin_enabled('CapCut'):
+            raise ValueError('Enable CapCut in Settings → Plugins before starting a visual edit.')
         key = self.get_key('Gemini')
         model = self.selected_model('Gemini')
-        # CapCut has same-named floating widgets; bind its full editor window.
-        from automation.capcut_export import _capcut_ui
-        with _capcut_ui(lambda: None) as ui:
-            ui.bind_existing()
-            target = (ui.pid, ui.editor)
         ticket = self.policy.ticket()
         session = self.session
+        voice_check = self.capcut_voice_checkpoint(ticket, session) if voice_review else None
+        # CapCut has same-named floating widgets; bind its full editor window.
+        from automation.capcut_export import _capcut_ui
+        with _capcut_ui(voice_check or (lambda: None)) as ui:
+            ui.bind_existing()
+            target = (ui.pid, ui.editor)
 
         def check():
             self.policy.check(ticket)
-            if self.session != session or not self.store.get('automation:self_control', True):
-                raise Stopped('The conversation or PC control changed.')
+            if voice_check is not None:
+                voice_check()
+            if (self.session != session or not self.store.get('automation:self_control', True)
+                    or not self.plugin_enabled('CapCut')):
+                raise Stopped('The conversation, PC control or CapCut permission changed.')
 
         def start():
             check()
-            if self.live_voice is not None and self.live_voice.active:
+            self.require_capcut_task_slot()
+            if not voice_review and self.live_voice is not None and self.live_voice.active:
                 self.live_voice.stop('Editing in CapCut.')
+            if voice_review and self.wake_overlay is not None:
+                self.wake_overlay.hide()
             # Activate from the GUI thread that received the review click.
             from automation.capcut_visual import CapCutSession
             with _capcut_ui(check) as ui:
@@ -4008,20 +4527,30 @@ class Window(QMainWindow):
                 self.statusBar().showMessage(text)
                 self.store.message(self.session, 'assistant', 'CapCut · ' + text)
                 self.render_chat()
-            self.worker.progress.connect(progress)
-            self.worker.result.connect(self.on_result)
-            self.worker.finished.connect(self.on_finished)
+            if voice_review:
+                self.capcut_voice_context = dict(
+                    worker=self.worker, check=check, voice_check=voice_check, session=session, task=self.chat_task)
+                self.worker.progress.connect(self.on_capcut_voice_progress)
+                self.worker.result.connect(self.on_capcut_voice_visual_result)
+                self.worker.finished.connect(self.on_capcut_voice_finished)
+            else:
+                self.worker.progress.connect(progress)
+                self.worker.result.connect(self.on_result)
+                self.worker.finished.connect(self.on_finished)
             self.worker.finished.connect(self.capcut_capture.deleteLater)
             try:
                 self.render_chat()
                 self.refresh_draft_buttons()
                 self.set_ai_visual_state('thinking')
                 self.worker.start()
+                if voice_review:
+                    self.schedule_local_voice_rearm()
             except Exception:
                 if not self.worker.isRunning():
                     self.worker.key = ''
                     self.worker.deleteLater()
                     self.worker = None
+                    self.capcut_voice_context = None
                     self.capcut_capture.deleteLater()
                     self.store.finish(self.chat_task, 'failed')
                     self.set_ai_visual_state('idle')
@@ -4029,11 +4558,18 @@ class Window(QMainWindow):
                 else:
                     self.worker.requestInterruption()
                 raise
+            return 'CapCut visual task started. Waiting for the observed result.'
 
-        self.gateway.run(Action('capcut_visual_edit',
+        description = (
             'Send only the visible CapCut client-area images and this goal to Gemini; '
-            'operate mouse/keyboard in that CapCut window for at most 12 actions.\n' + goal),
-            self.confirm, start)
+            'operate mouse/keyboard in the reviewed CapCut window for at most 12 actions.\n' + goal)
+        digest = sha256(json.dumps([goal, target, model], ensure_ascii=False).encode('utf-8')).hexdigest()
+        action = Action('capcut_visual_edit', description, digest)
+        if voice_review:
+            check()
+            self.queue_capcut_voice_review(command or 'CapCut visual: ' + goal, ticket, action, start)
+        else:
+            self.gateway.run(action, self.confirm, start)
 
     def edit_in_capcut(self):
         if self.worker is not None or self.policy.stopped:
@@ -4171,7 +4707,8 @@ class Window(QMainWindow):
 
         self.notify(operation)
 
-    def start_video_export(self, output, message, operation, *, result_prefix='Video saved to '):
+    def start_video_export(self, output, message, operation, *, result_prefix='Video saved to ',
+                           capcut_context=None):
         if self.worker is not None:
             raise ValueError('Wait for the current request to finish.')
         self.worker_kind = 'video_export'
@@ -4181,13 +4718,33 @@ class Window(QMainWindow):
         self.video_result_prefix = result_prefix
         self.record_creator_stage('delivery', CREATOR_WORKING,
                                   detail='The reviewed export is running.')
-        self.worker.result.connect(self.on_video_export_result)
-        self.worker.finished.connect(self.on_finished)
+        if capcut_context is not None:
+            self.capcut_voice_context = dict(
+                capcut_context, worker=self.worker, task=self.chat_task)
+            self.worker.result.connect(self.on_capcut_voice_export_result)
+            self.worker.finished.connect(self.on_capcut_voice_finished)
+        else:
+            self.worker.result.connect(self.on_video_export_result)
+            self.worker.finished.connect(self.on_finished)
         self.video_status.setText(message)
         self.video_cancel_render.setEnabled(True)
         self.video_cancel_render.show()
         self.refresh_draft_buttons()
-        self.worker.start()
+        try:
+            self.worker.start()
+            if capcut_context is not None:
+                self.schedule_local_voice_rearm()
+        except Exception:
+            if not self.worker.isRunning():
+                self.worker.deleteLater()
+                self.worker = None
+                self.capcut_voice_context = None
+                self.store.finish(self.chat_task, 'failed')
+                self.video_cancel_render.hide()
+                self.refresh_draft_buttons()
+            else:
+                self.worker.requestInterruption()
+            raise
 
     def cancel_video_export(self):
         if self.worker is not None and self.worker_kind == 'video_export':
@@ -5116,7 +5673,7 @@ class Window(QMainWindow):
                 box.addItem(title, value)
             box.setCurrentIndex(max(0, box.findData(self.store.get(key))))
             box.currentIndexChanged.connect(
-                lambda _index, key=key, box=box: self.store.set(key, box.currentData()))
+                lambda _index, key=key, box=box: self.on_setting_changed(key, box))
             reply_form.addRow(label, box)
         conversation_layout.addLayout(reply_form)
         note = QLabel('Applies to Chat and new Live Voice sessions. You can switch languages in conversation.')
@@ -5205,6 +5762,7 @@ class Window(QMainWindow):
         assistant_layout.addWidget(self.chat_settings_panel)
         self.audio_test = AudioTest(self.voice_panel, self.policy, self.store)
         self.audio_test.finished.connect(self.schedule_local_voice_rearm)
+        self.audio_test.endpoints_changed.connect(self.on_audio_endpoints_changed)
 
         preferences = QGroupBox('Appearance and startup')
         preference_layout = QVBoxLayout(preferences)
@@ -5230,6 +5788,14 @@ class Window(QMainWindow):
         self.reduce_motion.setChecked(bool(self.store.get('omega:reduced', False)))
         self.reduce_motion.toggled.connect(self.set_interface_motion_reduced)
         appearance.addRow(self.reduce_motion)
+        self.motion_mode_choice = QComboBox()
+        self.motion_mode_choice.addItems(list(MOTION_MODES))
+        self.motion_mode_choice.setCurrentText(self.motion_mode())
+        self.motion_mode_choice.setToolTip(
+            'Normal: full decoration. Economy: fewer layers, slower cadence. '
+            'Reduced: no orbit, pulse or parallax. Text and Stop stay immediate in every mode.')
+        self.motion_mode_choice.currentTextChanged.connect(self.set_motion_mode)
+        appearance.addRow('HUD motion mode', self.motion_mode_choice)
         preference_layout.addLayout(appearance)
         self.keep_in_tray = QCheckBox('Keep JARVIS running in the system tray')
         self.keep_in_tray.setChecked(bool(self.store.get('keep_running_in_tray', False)))
@@ -5431,11 +5997,43 @@ class Window(QMainWindow):
         self.prime_chat.assistant.refresh_caption()
 
     def set_interface_motion_reduced(self, enabled):
-        if self.omega is None:
-            self.store.set('omega:reduced', enabled)
-        else:
-            self.omega.set_reduced(enabled)
+        """The legacy Reduce motion switch now selects a real motion mode."""
+        self.set_motion_mode(REDUCED if enabled else NORMAL)
+
+    def motion_mode(self) -> str:
+        """The HUD motion mode the owner chose.
+
+        A preference written by an older build — a boolean under
+        ``omega:reduced`` — is migrated rather than thrown away, so reduced
+        motion stays reduced motion.
+        """
+        return normalise_motion_mode(
+            self.store.get(MOTION_MODE_KEY),
+            bool(self.store.get(LEGACY_REDUCED_KEY, False)))
+
+    def set_motion_mode(self, mode):
+        """Apply one of the three HUD motion modes."""
+        resolved = normalise_motion_mode(mode)
+        self.store.set(MOTION_MODE_KEY, resolved)
+        # Keep the older preference in step so other parts of the application
+        # that still read it behave the same way.
+        self.store.set(LEGACY_REDUCED_KEY, resolved == REDUCED)
+        if self.omega is not None:
+            self.omega.set_reduced(resolved == REDUCED)
+        combo = getattr(self, 'motion_mode_choice', None)
+        if combo is not None and combo.currentText() != resolved:
+            combo.blockSignals(True)
+            combo.setCurrentText(resolved)
+            combo.blockSignals(False)
+        checkbox = getattr(self, 'reduce_motion', None)
+        if checkbox is not None:
+            wanted = resolved == REDUCED
+            if checkbox.isChecked() != wanted:
+                checkbox.blockSignals(True)
+                checkbox.setChecked(wanted)
+                checkbox.blockSignals(False)
         self.refresh_prime_state()
+        self.refresh_voice_hud()
 
     def show_setting_category(self, current):
         for index, sections in enumerate(self.settings_category_sections):
@@ -5530,7 +6128,161 @@ class Window(QMainWindow):
         self.refresh_voice_hud()
         return True
 
+    def spoken_approval_source(self):
+        """Identify an actual final microphone result, never model output."""
+        source = self.sender()
+        panel = self.voice_panel
+        if source is panel:
+            worker = panel.final_recognition_worker
+            if (worker is not None and worker is panel.worker
+                    and not worker.isInterruptionRequested() and not panel.discard_recognition
+                    and not panel.live_voice_active and not panel.playback_busy):
+                return ('local', panel)
+        live = self.live_voice
+        if (source is not None and source is live and live.active and not live.readout
+                and live.socket is not None and live.final_turn_socket is live.socket):
+            return ('live', live, live.socket)
+        return None
+
+    def clear_voice_desktop_approval(self):
+        self.voice_approval_timer.stop()
+        self.voice_desktop_approval = None
+
+    def reveal_voice_desktop_review(self):
+        """Bring the code into view without replacing its microphone session."""
+        if self.voice_desktop_approval is None:
+            return
+        if self.omega is not None and self.omega.mode != 'Omega':
+            self.omega.switch('Omega', persist=False)
+        elif self.isMinimized() or not self.isVisible():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def cancel_voice_desktop_approval(self, reason):
+        review = self.voice_desktop_approval
+        self.clear_voice_desktop_approval()
+        if (review is not None and self.chat_launch is review['pending']
+                and self.session == review['session']):
+            self.finish_chat_launch(False)
+            self.statusBar().showMessage(reason + ' Repeat the action request for a new review.', 15000)
+
+    def expire_voice_desktop_approval(self):
+        review = self.voice_desktop_approval
+        if review is None:
+            return
+        remaining = review['expires'] - time.monotonic()
+        if remaining > 0:
+            self.voice_approval_timer.start(max(1, int(remaining * 1000) + 1))
+            return
+        self.cancel_voice_desktop_approval('The 90-second voice review expired.')
+
+    def arm_voice_desktop_approval(self, summary):
+        """Bind a code to one explicitly supported action already on this card."""
+        self.clear_voice_desktop_approval()
+        pending = self.chat_launch
+        panel = self.voice_panel
+        if (pending is None or (pending[0], pending[2].kind) not in VOICE_REVIEW_ACTIONS
+                or not panel.consent.listening or panel.microphone_muted):
+            return summary
+        code = f'{secrets.randbelow(1_000_000):06d}'
+        while code in self.voice_approval_codes:
+            code = f'{secrets.randbelow(1_000_000):06d}'
+        self.voice_approval_codes.add(code)
+        live = self.live_voice
+        origin = (('live', live, live.socket) if live is not None and live.active
+                  and live.socket is not None and not live.readout else ('local', panel))
+        digits = ' '.join(code)
+        label = (summary + f'\nVoice review: say "approve action {digits}" or '
+                 f'"decline action {digits}". This review expires in 90 seconds.')
+        self.voice_desktop_approval = dict(
+            code=code, pending=pending, action=pending[2], digest=pending[2].digest,
+            session=self.session, ticket=pending[1], origin=origin,
+            consent_revision=panel.consent.revision,
+            expires=time.monotonic() + 90, label=label)
+        self.voice_approval_timer.start(90000)
+        return label
+
+    def handle_voice_review_navigation(self, text):
+        direction = parse_voice_review_navigation(text)
+        review = self.voice_desktop_approval
+        if direction is None or review is None:
+            return False
+        panel = self.voice_panel
+        source = self.spoken_approval_source()
+        if (source is None or source != review['origin']
+                or not panel.consent.listening or panel.microphone_muted
+                or self.policy.stopped or self.close_when_done):
+            return True
+        pending = self.chat_launch
+        current = (pending is review['pending'] and self.session == review['session']
+                   and pending[2] is review['action'] and pending[2].digest == review['digest']
+                   and not self.chat_approval.isHidden()
+                   and self.chat_approval_label.text() == review['label']
+                   and panel.consent.revision == review['consent_revision'])
+        try:
+            self.policy.check(review['ticket'])
+        except Stopped:
+            current = False
+        if not current or time.monotonic() >= review['expires']:
+            self.cancel_voice_desktop_approval('The voice review is no longer current.')
+            return True
+        self.chat_approval_label.scroll_details(direction)
+        return True
+
+    def handle_spoken_desktop_approval(self, text):
+        if not is_voice_decision_attempt(text):
+            return False
+        decision = parse_voice_decision(text)
+        source = self.spoken_approval_source()
+        review = self.voice_desktop_approval
+        panel = self.voice_panel
+        if (decision is None or source is None or review is None
+                or not panel.consent.listening or panel.microphone_muted
+                or self.policy.stopped or self.close_when_done):
+            self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current action review.', 15000)
+            return True
+        if decision.code != review['code']:
+            self.statusBar().showMessage('That code does not match the current action review. No action ran.', 15000)
+            return True
+        pending = self.chat_launch
+        current = (pending is review['pending'] and self.session == review['session']
+                   and pending[2] is review['action'] and pending[2].digest == review['digest']
+                   and not self.chat_approval.isHidden()
+                   and self.chat_approval_label.text() == review['label']
+                   and source == review['origin']
+                   and panel.consent.revision == review['consent_revision'])
+        try:
+            self.policy.check(review['ticket'])
+        except Stopped:
+            current = False
+        if not current or time.monotonic() >= review['expires']:
+            self.cancel_voice_desktop_approval('The voice review is no longer current.')
+            return True
+        # Consume before the existing gateway: a duplicate final transcript
+        # cannot approve this task again or approve a following plan step.
+        self.clear_voice_desktop_approval()
+        self.finish_chat_launch(decision.approved)
+        return True
+
+    def prepare_spoken_calculation(self, text):
+        """A bounded calculation may create a review, never execute itself."""
+        if self.spoken_approval_source() is None or suggestion_argument(text) is not None:
+            return False
+        try:
+            task = parse_local_desktop_request(text)
+        except ValueError:
+            return False
+        if task is None or task.app != 'Calculator':
+            return False
+        if self.worker is not None or self.prompt.toPlainText().strip():
+            self.statusBar().showMessage('Finish the current task or draft before requesting a calculation.', 15000)
+            return True
+        self.queue_desktop_task(text, task, voice_review=True)
+        return True
+
     def finish_chat_launch(self, approved):
+        self.clear_voice_desktop_approval()
         pending, self.chat_launch = self.chat_launch, None
         self.chat_approval.hide()
         self.refresh_voice_hud()
@@ -5560,7 +6312,7 @@ class Window(QMainWindow):
         self.store.message(self.session, 'system', result)
         self.render_chat()
         self.refresh_history()
-        if self.desktop_pending is None:
+        if self.desktop_pending is None and not (name == 'CapCut' and (name, action.kind) in VOICE_REVIEW_ACTIONS):
             self.conversation_plan.result(success, 'declined' if approved is False else str(result))
 
     def check_chat_launch(self):
@@ -5606,7 +6358,7 @@ class Window(QMainWindow):
 
     # ── saved projects, editors and routines ─────────────────────────────
 
-    def queue_desktop_task(self, command, task):
+    def queue_desktop_task(self, command, task, *, voice_review=False):
         """Review exact text before doing anything to a Windows application."""
         if (self.chat_launch is not None or self.desktop_pending is not None
                 or self.launch_verification is not None):
@@ -5621,6 +6373,8 @@ class Window(QMainWindow):
         step = 'open, clear and calculate' if calculator else (
             'open and type' if task.launch else 'type into active window')
         scope = ApprovalScope.ROUTINE if calculator else ApprovalScope.ALWAYS
+        if voice_review and calculator:
+            scope = ApprovalScope.ALWAYS
         if task.app == 'Notepad':
             scope = ApprovalScope.LOCAL_WRITE
         destination = None
@@ -5656,10 +6410,14 @@ class Window(QMainWindow):
                       f'Review desktop task: {step} in {task.app}. '
                       'The full text to be inserted follows; approve only if correct:\n'
                       + task.text + '\nThe target window must be verified before typing.')
-        self.show_local_system_reply(command, review)
-        self.chat_approval_label.setText(summary)
+        # Do not read the acceptance phrase into a live microphone. The full
+        # action and its code remain visible for the owner to say themselves.
+        self.show_local_system_reply(command, review, speak=not calculator)
+        self.chat_approval_label.setText(self.arm_voice_desktop_approval(summary)
+                                        if calculator else summary)
         self.chat_approval_label.setToolTip(f'Exact action content fingerprint: {digest}')
         self.chat_approval.show()
+        self.reveal_voice_desktop_review()
         self.refresh_voice_hud()
         return True
 
@@ -5919,7 +6677,7 @@ class Window(QMainWindow):
         language_row.addWidget(QLabel('Assistant language'))
         self.assistant_language_box = QComboBox()
         self.assistant_language_box.addItems(
-            ['தமிழ் (Tamil)', 'English', 'Français (French)'])
+            ['Automatic', 'English', 'Tamil', 'French'])
         self.assistant_language_box.currentTextChanged.connect(self.change_assistant_language)
         language_row.addWidget(self.assistant_language_box)
         layout.addLayout(language_row)
@@ -5968,7 +6726,8 @@ class Window(QMainWindow):
         self.editor_status.setText('\n'.join(lines))
         language = assistant_language(self.store)
         self.assistant_language_box.blockSignals(True)
-        self.assistant_language_box.setCurrentIndex({'ta': 0, 'en': 1, 'fr': 2}[language])
+        self.assistant_language_box.setCurrentIndex(
+            {'auto': 0, 'en': 1, 'ta': 2, 'fr': 3}.get(language, 0))
         self.assistant_language_box.blockSignals(False)
         self.refresh_routine_switches()
 
@@ -6067,9 +6826,60 @@ class Window(QMainWindow):
         self.launcher_command.clear()
         self.refresh_projects_page()
 
+    def on_setting_changed(self, key, box):
+        """Store a settings choice and apply the ones that change behaviour."""
+        value = box.currentData()
+        self.store.set(key, value)
+        if key == 'chat:reply_language':
+            self.apply_reply_language_setting(value)
+
+    def apply_reply_language_setting(self, code):
+        """Use the selected reply language, and drop any spoken override.
+
+        Choosing the language in Settings is a deliberate act, so it replaces
+        an earlier spoken override instead of being overruled by it.
+        """
+        self.language_policy.clear_override()
+        self.language_policy.set_mode(
+            code if code in ('auto', 'en', 'ta', 'tanglish', 'fr') else LANGUAGE_AUTO)
+        self.assistant_language = self.language_policy.effective_mode
+
+    def apply_spoken_language_request(self, text):
+        """Apply an explicit spoken language request.
+
+        Returns '' when the owner did not ask for a language, 'auto' when they
+        asked to return to automatic matching, and 'temporary' or 'persistent'
+        otherwise. The scope is always explicit (LANG-05).
+        """
+        if is_auto_request(text):
+            self.language_policy.restore_automatic()
+            self.apply_reply_language_setting(LANGUAGE_AUTO)
+            self.reply_language.setCurrentIndex(
+                max(0, self.reply_language.findData(LANGUAGE_AUTO)))
+            return 'auto'
+        code = explicit_language_request(text)
+        if not code:
+            return ''
+        if self.language_policy.mode != LANGUAGE_AUTO:
+            # The owner pinned a language in Settings. That is a deliberate
+            # decision and it is not overruled by a phrase inside a turn, so
+            # an ordinary sentence in another language does not switch the
+            # session. "Back to automatic" still returns to the automatic
+            # policy, and the pin can be changed in Settings.
+            return ''
+        scope = override_scope(text)
+        self.language_policy.set_override(code, persistent=(scope == 'persistent'))
+        if scope == 'persistent':
+            index = self.reply_language.findData(code)
+            if index >= 0:
+                self.reply_language.setCurrentIndex(index)
+        return scope or 'temporary'
+
     def change_assistant_language(self, label):
-        code = {'தமிழ் (Tamil)': 'ta', 'English': 'en', 'Français (French)': 'fr'}.get(label, 'ta')
+        code = {'Automatic': 'auto', 'English': 'en', 'Tamil': 'ta', 'French': 'fr'}.get(
+            label, 'auto')
         set_assistant_language(self.store, code)
+        self.assistant_language = code
 
     def change_routine_open(self, enabled):
         project = self.selected_project()
@@ -6150,6 +6960,8 @@ class Window(QMainWindow):
         record = context.last_task
         if self.coding_worker is not None:
             self.coding_worker.requestInterruption()
+        if self.coding_mission_worker is not None:
+            self.coding_mission_worker.cancel()
         if self.test_worker is not None:
             self.test_worker.requestInterruption()
         if record and record.ident:
@@ -6290,7 +7102,8 @@ class Window(QMainWindow):
         flight: the running job would report its result into the new task's
         card, and a pending approval would be silently lost.
         """
-        if self.coding_worker is not None or self.test_worker is not None:
+        if (self.coding_worker is not None or self.coding_mission_worker is not None
+                or self.test_worker is not None):
             return True
         if getattr(self, 'coding_pending', None) is not None:
             return True
@@ -6313,10 +7126,19 @@ class Window(QMainWindow):
             self.show_local_system_reply(text, 'That project is not saved any more.')
             return
         launchers = configured_launchers(self.store)
+        # Resolve the reply language for this request before the card is
+        # written, so the card is in the language the owner asked in rather
+        # than in the language of the previous request (LANG-03).
+        detected = detect_turn_language(text)
+        language = detected.code if detected.confident else self.assistant_language
+        if language:
+            self.assistant_language = language
+            set_assistant_language(self.store, language)
         editor = request.editor or project.editor
         configured = next((item for item in launchers if item['name'] == editor), None)
         status = editor_status(editor, configured, self.assistant_language)
         routines = trusted_routines(self.store)
+        agent = self.selected_coding_provider() if request.make_change else None
         steps = []
         if request.open_project:
             steps.append({
@@ -6339,8 +7161,8 @@ class Window(QMainWindow):
                     command=project.test_command or '(none configured)'),
                 # A test command the owner has not trusted is approved on its
                 # own, separately from the change that produced it.
-                'approval': not (routines.get('tests:' + project.name)
-                                 and project.test_command),
+                'approval': agent not in (None, 'Codex') or not (
+                    routines.get('tests:' + project.name) and project.test_command),
             })
         # The project is looked at before the model is called, so the report
         # can say what was found instead of what was assumed. This reads
@@ -6348,6 +7170,7 @@ class Window(QMainWindow):
         inspection = inspect_project(project.path)
         self.coding = {
             'request': request, 'project': project, 'editor': editor,
+            'coding_provider': agent,
             'editor_status': status, 'steps': steps, 'index': 0,
             'outcome': None, 'text': text,
             'inspection': inspection,
@@ -6360,10 +7183,6 @@ class Window(QMainWindow):
         self.store.finish(self.chat_task_id, 'running')
         # Remember what this conversation is about, so a follow-up that names
         # no project still knows where to go.
-        language = detect_reply_language(text) or self.assistant_language
-        if language:
-            self.assistant_language = language
-            set_assistant_language(self.store, language)
         self.memory.remember(project=project.name, editor=editor, language=language)
         self.render_coding_card()
         self.advance_coding_task()
@@ -6380,9 +7199,12 @@ class Window(QMainWindow):
         if step['key'] == 'open':
             return Action('open_project', f'{coding["editor"]} · {project.path}')
         if step['key'] == 'tests':
-            return Action('run_project_tests', f'{project.name}: {project.test_command}')
+            return Action('run_project_tests',
+                          f'{project.name} · {self.coding_test_folder()} · {project.test_command}')
         change = request.change or project.name
-        return Action('codex_task', f'{project.name} · {project.path} · {change}')
+        provider = coding['coding_provider']
+        return Action('codex_task' if provider == 'Codex' else 'coding_task',
+                      f'{provider} may read project source · {project.name} · {project.path} · {change}')
 
     def render_coding_card(self):
         """The task card: project, requested change and the steps."""
@@ -6506,6 +7328,15 @@ class Window(QMainWindow):
     def step_run_tests(self, step):
         coding = self.coding
         project = coding['project']
+        outcome = coding.get('outcome')
+        if coding['request'].make_change and (
+                outcome is None or outcome.status != 'completed' or not outcome.worktree):
+            step['state'] = 'failed'
+            step['done'] = True
+            self.show_local_system_reply(coding['text'],
+                                         'Tests did not run: there is no completed review worktree.')
+            self.advance_coding_task()
+            return
         if not project.test_command:
             step['done'] = True
             step['state'] = 'done'
@@ -6517,7 +7348,7 @@ class Window(QMainWindow):
             # separately from the change that produced it.
             self.queue_coding_approval(step, self.coding_action(step), None)
             return
-        self.run_coding_tests_for(project, project.folder)
+        self.run_coding_tests_for(project, self.coding_test_folder())
 
     def coding_action_gate(self, action, operation, *, trusted=False, read_only=False):
         """Run one task-card action through the approval gateway and Emergency Stop.
@@ -6601,8 +7432,15 @@ class Window(QMainWindow):
                 # An action the owner started from the task card was declined.
                 self.show_local_system_reply(coding['text'], 'Declined. Nothing was changed.')
                 return
-            # Declining one step declines the whole task. Nothing is left half
-            # done and nothing is changed.
+            if step['key'] == 'tests' and coding.get('outcome') is not None:
+                step['state'] = 'declined'
+                step['done'] = True
+                coding['outcome'].test_status = 'declined'
+                self.show_local_system_reply(coding['text'],
+                                             'Tests declined; the isolated change is kept for review.')
+                self.advance_coding_task()
+                return
+            # Declining the change or project-opening step declines the rest.
             for item in coding['steps']:
                 item['state'] = 'declined'
                 item['done'] = True
@@ -6618,6 +7456,10 @@ class Window(QMainWindow):
             except (Denied, Stopped, ValueError, OSError, RuntimeError) as error:
                 result = str(error)
             self.show_local_system_reply(coding['text'], result)
+            return
+        if step['key'] in ('change', 'tests') and self.coding_action(step) != action:
+            self.show_local_system_reply(coding['text'], 'The approved task changed; review it again.')
+            self.advance_coding_task()
             return
         if step['key'] == 'change':
             self.start_codex_task(step)
@@ -6667,57 +7509,64 @@ class Window(QMainWindow):
             return False
         return True
 
-    def start_jarvis_coding_task(self, step):
-        """Do the coding work with JARVIS's own model and the coding tools.
-
-        This is the path taken when the Codex CLI is not installed. The
-        same approval boundary, the same evidence and the same repair
-        loop are used; only the worker is JARVIS itself.
-        """
+    def start_jarvis_coding_task(self, step, provider):
+        """Let the selected API Coding Agent prepare an isolated review."""
         from core.coding_mission import CodingMission
 
         coding = self.coding
         project = coding['project']
         request = coding['request']
-        if self.worker is not None or self.coding_mission_worker is not None:
-            self.show_local_system_reply(coding['text'],
-                                         'Wait for the current request to finish.')
-            return
         try:
-            provider = self.chat_provider.currentText()
-            model = self.selected_model(provider)
-            key = self.get_key(provider)
+            model = self.coding_model(provider)
+            key = self.coding_key(provider)
             ticket = self.policy.ticket()
-        except Exception as error:
-            self.show_local_system_reply(coding['text'], str(error))
+            spec = self.router.spec(provider)
+        except (ValueError, KeyError, Stopped) as error:
+            self.fail_coding_start(step, str(error))
             return
-
-        goal = request.change or project.name
         router = self.router
 
         def planner(messages):
-            def check():
-                self.policy.check(ticket)
-
-            return router.stream(router.spec(provider), model, key, messages, check,
+            worker.check()
+            return router.stream(spec, model, key, messages, worker.check,
                                  lambda _chunk: None)
 
-        try:
-            mission = CodingMission(project.path, goal, planner=planner, gateway=self.gateway,
-                                    confirm=self.confirm,
-                                    test_command=project.test_command or 'python -m pytest')
-        except Exception as error:
-            self.show_local_system_reply(coding['text'],
-                                         f'The project could not be opened. {error}')
-            return
+        mission = CodingMission(project.path, request.change or project.name,
+                                planner=planner, gateway=self.gateway,
+                                worktree_root=self.root / 'worktrees')
         self.worker_kind = 'coding_mission'
-        self.coding_mission_worker = CodingMissionWorker(mission, self.policy, ticket, self)
-        self.coding_mission_worker.event.connect(self.on_mission_event)
-        self.coding_mission_worker.result.connect(self.on_coding_mission_result)
-        self.coding_mission_worker.failed.connect(self.on_coding_mission_failed)
+        worker = CodingMissionWorker(mission, self.policy, ticket, self)
+        self.coding_mission_worker = worker
+        worker.approval_requested.connect(self.confirm_coding_mission,
+                                          Qt.ConnectionType.QueuedConnection)
+        worker.event.connect(self.on_mission_event)
+        worker.result.connect(self.on_coding_result)
+        worker.failed.connect(self.on_coding_mission_failed)
+        worker.finished.connect(self.on_coding_mission_finished)
         step['state'] = 'running'
         self.render_coding_card()
-        self.coding_mission_worker.start()
+        worker.start()
+
+    @Slot(object, object, object)
+    def confirm_coding_mission(self, action, done, answer):
+        """Display an exact coding approval only on the window's Qt thread."""
+        worker = self.sender()
+        try:
+            if worker is None or worker is not self.coding_mission_worker:
+                return
+            worker.check()
+            review = replace(action,
+                             target=f'{action.target}\nIsolated worktree: {worker.mission.workspace.root}',
+                             digest=Workspace.digest(action.arguments))
+            approved = self.confirm(review)
+            worker.check()
+            if worker is self.coding_mission_worker:
+                answer.append(approved)
+        except Exception:
+            # A cancelled, stale or unavailable dialog never authorizes work.
+            pass
+        finally:
+            done.set()
 
     def on_mission_event(self, event):
         """One step of a coding mission, shown in the console."""
@@ -6727,54 +7576,56 @@ class Window(QMainWindow):
         self.store.message(self.session, 'system', '· ' + event.label)
         self.render_chat()
 
-    def on_coding_mission_result(self, result):
-        """The coding mission finished."""
-        self.worker_kind = 'chat'
-        answer = result.summary or 'The coding mission finished.'
-        if result.status != 'verified':
-            answer = ('The coding mission did not reach a verified result. '
-                      + answer)
-        self.store.message(self.session, 'assistant', answer)
-        self.render_chat()
-        self.show_hud_text(answer)
-        coding = self.coding
-        if coding is not None:
-            coding['outcome'] = result
-            for item in coding['steps']:
-                if item['state'] == 'running':
-                    item['state'] = 'done' if result.status == 'verified' else 'failed'
-            self.render_coding_card()
-        self.record_coding_history(result)
+    def on_coding_mission_failed(self, message):
+        status = 'cancelled' if self.policy.stopped else 'failed'
+        self.on_coding_result(TaskOutcome(status=status, message=message))
+
+    def on_coding_mission_finished(self):
         worker = self.coding_mission_worker
         self.coding_mission_worker = None
+        self.worker_kind = 'chat'
         if worker is not None:
             worker.deleteLater()
+        if self.close_when_done:
+            self.close()
+        elif self.policy.stopped and self.coding is not None:
+            for item in self.coding['steps']:
+                if not item['done']:
+                    item['done'] = True
+                    item['state'] = 'declined'
+            self.coding['index'] = len(self.coding['steps'])
+            self.render_coding_card()
+            self.finish_coding_task()
+        else:
+            self.advance_coding_task()
 
-    def on_coding_mission_failed(self, message):
-        """The coding mission could not run at all."""
-        self.worker_kind = 'chat'
-        self.coding_mission_worker = None
-        self.show_local_system_reply(self.coding['text'] if self.coding else '',
-                                     f'The coding mission could not run. {message}')
+    def fail_coding_start(self, step, message):
+        self.on_coding_result(TaskOutcome(status='blocked', message=message))
+        step['done'] = True
+        step['state'] = 'failed'
+        self.advance_coding_task()
 
     def start_codex_task(self, step):
-        """Start the Codex task in an isolated worktree."""
+        """Use the approved Coding Agent without falling back to chat."""
         coding = self.coding
         project = coding['project']
         request = coding['request']
-        if self.worker is not None:
-            self.show_local_system_reply(coding['text'],
-                                         'Wait for the current request to finish.')
+        if self.worker is not None or self.coding_mission_worker is not None:
+            self.fail_coding_start(step, 'Wait for the current request to finish.')
+            return
+        provider = coding['coding_provider']
+        if provider != self.selected_coding_provider():
+            self.fail_coding_start(step, 'The Coding Agent changed. Submit the request again to review it.')
+            return
+        if provider != 'Codex':
+            self.start_jarvis_coding_task(step, provider)
             return
         if not self.codex_is_available():
-            # The Codex CLI is not on this machine. JARVIS does the work
-            # itself, with its own model and the coding tools, rather
-            # than stopping and asking the owner to install something.
-            self.start_jarvis_coding_task(step)
+            self.fail_coding_start(
+                step, 'The selected Codex CLI is not available. Select another Coding Agent and approve a new request.')
             return
-        # The change does NOT run the tests. An untrusted test command needs
-        # its own approval, and a test command bundled inside the change
-        # approval would never get one.
+        # The change does NOT run the tests. The test command gets its own
+        # exact approval and runs only from the resulting worktree.
         task = CodexTask(project, request.change or project.name,
                          test_command='',
                          worktree_root=self.root / 'worktrees',
@@ -6789,8 +7640,6 @@ class Window(QMainWindow):
         self.coding_worker.result.connect(self.on_coding_result)
         self.coding_worker.finished.connect(self.on_coding_finished)
         if self.omega is not None:
-            # The Omega presentation shows that coding work is in progress.
-            # It is refreshed AFTER the worker exists, so the state is real.
             self.omega.refresh_state()
         step['state'] = 'running'
         self.render_coding_card()
@@ -7047,11 +7896,19 @@ class Window(QMainWindow):
             self.show_local_system_reply(project.name,
                                          'No test command is configured for this project.')
             return
-        action = Action('run_project_tests', f'{project.name}: {command}')
+        outcome = coding.get('outcome')
+        if coding['request'].make_change and (
+                outcome is None or not outcome.worktree or outcome.status != 'completed'):
+            self.show_local_system_reply(project.name,
+                                         'Tests did not run: there is no completed review worktree.')
+            return
+        folder = self.coding_test_folder()
+        action = Action('run_project_tests', f'{project.name} · {folder} · {command}')
         self.coding_action_gate(
             action,
-            lambda: self.start_test_run(project, self.coding_test_folder(), command),
-            trusted=self.test_command_trusted(project, command))
+            lambda: self.start_test_run(project, folder, command),
+            trusted=(coding.get('coding_provider') in (None, 'Codex')
+                     and self.test_command_trusted(project, command)))
 
     def run_coding_tests_for(self, project, folder):
         """Start the project's configured tests in the background."""
@@ -7677,6 +8534,7 @@ class Window(QMainWindow):
         if self.worker is not None:
             return
         if self.confirm(Action('delete_conversation', self.session)):
+            self.cancel_voice_desktop_approval('The conversation was deleted.')
             if self.live_voice is not None:
                 self.live_voice.stop()
             self.prime_chat.assistant.clear_voice_preview()
@@ -8021,7 +8879,13 @@ class Window(QMainWindow):
             self.transcript.appendPlainText('\nJARVIS\n')
             if not wake_question and not (suggestion and self.automation_panel.isAncestorOf(self.suggestion_card)):
                 self.prompt.clear()
-            guidance = self.conversation_guidance()
+            # Resolve the reply language for this completed turn. An explicit
+            # spoken request wins; otherwise the automatic policy matches the
+            # owner's language (LANG-03, LANG-05).
+            self.apply_spoken_language_request(prompt)
+            resolved = self.language_policy.resolve(prompt)
+            guidance = self.conversation_guidance(resolved.code,
+                                                  tanglish=resolved.tanglish)
             if suggestion:
                 guidance += SUGGESTION_GUIDANCE
             else:
@@ -8288,6 +9152,7 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        self.clear_voice_desktop_approval()
         mission_in_flight = self.policy.stop()
         controller = getattr(self, 'mission_controller', None)
         if controller is not None:
@@ -8485,6 +9350,7 @@ class Window(QMainWindow):
         self.request_exit()
 
     def closeEvent(self, event):
+        self.cancel_voice_desktop_approval('The JARVIS window was closed.')
         self.selected_app_window = None
         if getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()
@@ -8517,6 +9383,7 @@ class Window(QMainWindow):
                             for worker in (self.voice_panel.worker,
                                            self.voice_panel.speaker_worker))
         work_running = (self.worker is not None or self.coding_worker is not None
+                or self.coding_mission_worker is not None
                 or self.browser.worker is not None
                 or (self.research_dialog and self.research_dialog.worker is not None)
                 or self.test_worker is not None or self.release_checker.source_worker is not None

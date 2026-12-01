@@ -9,13 +9,15 @@ import threading
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QInputDialog
 
-from automation.browser import BrowserSession, BrowserTaskError, origin, parse_browser, read_asset
+from automation import artifact
+from automation.browser import (BrowserAction, BrowserSession, BrowserTaskError,
+                                 origin, parse_browser, read_asset)
 from desktop.attachments import is_sensitive
 from security.policy import Action, Denied, Stopped
 
 
 class BrowserThread(QThread):
-    result = Signal(str, str, object)
+    result = Signal(str, str, object, object)
 
     def __init__(self, profile, policy, parent):
         super().__init__(parent)
@@ -48,16 +50,16 @@ class BrowserThread(QThread):
                         check()
                     status, message, new_document = task.result()
                     check()
-                    self.result.emit(status, message, new_document)
+                    self.result.emit(status, message, new_document, self.session.staged_artifact)
                 except Stopped:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
-                    self.result.emit('cancelled', 'Browser stopped. Check any previously dispatched action on the site.', None)
+                    self.result.emit('cancelled', 'Browser stopped. Check any previously dispatched action on the site.', None, None)
                 except BrowserTaskError as error:
-                    self.result.emit('unverified', str(error), None)
+                    self.result.emit('unverified', str(error), None, None)
                 except Exception:
                     # Playwright error strings may include URL tokens and field values.
-                    self.result.emit('unverified', 'The browser could not verify the result. Check the browser before repeating the action.', None)
+                    self.result.emit('unverified', 'The browser could not verify the result. Check the browser before repeating the action.', None, None)
         finally:
             try:
                 await self.session.close()
@@ -96,6 +98,11 @@ class BrowserControl(QObject):
             if action.verb == 'open':
                 destination = origin(action.target)
                 preview = 'Open this address in the dedicated browser profile?\n' + action.target
+            elif action.verb == 'download':
+                destination = self.document[0] if self.document else 'the current authorized site'
+                preview = (f'Download "{action.target}" from {destination}?\n'
+                           'The file is staged for a separate save review. '
+                           'Nothing is written until that destination is approved.')
             else:
                 if not self.worker or (not self.document and action.verb != 'inspect'):
                     raise BrowserTaskError('Open the site and inspect the page first.')
@@ -141,8 +148,8 @@ class BrowserControl(QObject):
         finally:
             self.reviewing = False
 
-    @Slot(str, str, object)
-    def finished_action(self, status, message, document):
+    @Slot(str, str, object, object)
+    def finished_action(self, status, message, document, staged=None):
         if self.task is None:
             return
         try:
@@ -157,6 +164,57 @@ class BrowserControl(QObject):
         self.window.store.finish(self.task, status, 'Browser action ' + status + '.')
         self.task = None
         self.window.refresh_prime_state()
+        if status == 'downloaded' and staged:
+            self.propose_download(staged)
+
+    def propose_download(self, staged):
+        """Ask the owner where the downloaded file should be saved.
+
+        This is a separate review from the one that started the download,
+        and it names the exact path, type and size. Approving the prompt
+        does not approve this destination.
+        """
+        w = self.window
+        try:
+            folder = Path(w.root) / 'downloads'
+            destination = artifact.suggest_destination(folder, staged.get('name') or 'download')
+            proposal = artifact.DownloadProposal(
+                name=staged.get('name') or destination.name,
+                destination=str(destination),
+                kind=staged.get('kind') or 'unknown',
+                size=int(staged.get('size') or 0),
+                sha256=staged.get('sha256') or '',
+                source=self.document[0] if self.document else '')
+        except artifact.ArtifactError as error:
+            w.browser_output.setPlainText(str(error))
+            return
+        digest = proposal.digest()
+        audit = Action('browser_download', proposal.destination, digest)
+        try:
+            token = w.policy.approve(audit, lambda _: w.confirm(
+                Action(audit.kind, proposal.review_text(), digest)))
+        except (Denied, Stopped) as error:
+            w.browser_output.setPlainText(
+                f'Download cancelled. The file was not written. {error}')
+            return
+
+        def enqueue():
+            action = BrowserAction('save', target=proposal.kind,
+                                   value=proposal.destination,
+                                   asset_hash=proposal.sha256)
+            ticket = w.policy.ticket()
+            self.worker.inbox.put_nowait((action, ticket, self.document))
+            self.ticket = ticket
+            self.task = w.store.task('browser_download', proposal.destination)
+            w.store.finish(self.task, 'running')
+            w.browser_output.setPlainText(f'Saving to {proposal.destination}…')
+            w.refresh_prime_state()
+
+        try:
+            w.policy.execute(audit, token, enqueue)
+        except (Denied, Stopped) as error:
+            w.browser_output.setPlainText(
+                f'The file was not written. {error}')
 
     @Slot()
     def closed(self):

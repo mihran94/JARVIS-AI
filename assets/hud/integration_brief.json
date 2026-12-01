@@ -1,0 +1,459 @@
+{
+  "title": "JARVIS M CORE Sci Fi Design Reference — repository integration brief",
+  "author": "M. Mihran",
+  "design_version": "2.0",
+  "status": "PROPOSED UI UPGRADE; source-grounded integration notes, not an implementation or live-test result",
+  "scope": "Premium M-logo HUD refinement inside the existing PySide6 application, with only necessary state bindings. Preserve core browser/phone/CapCut release gates from the master blueprint.",
+  "baseline": {
+    "repository": "https://github.com/mihran94/JARVIS-AI",
+    "reviewed_candidate_sha": "3d1b4215400fe621a77fea8469265b7b96cb8afc",
+    "continuity_pr": 140,
+    "reviewed_candidate_status": "Open, unmerged draft at the earlier master audit; not freshly rechecked for this design task",
+    "reviewed_parent_pr": 139,
+    "reviewed_parent_sha": "1c0823db5c782410609b864f6c926b578e216571",
+    "reviewed_main_sha": "8204043a3294b925834488a8cb51af6a73edd646",
+    "implementation_rule": "Read current main, open drafts and working-tree status before coding; reconcile later work and preserve the appropriate stacked relationship."
+  },
+  "framework": {
+    "type": "Python + PySide6 / Qt Widgets",
+    "existing_drawing": "QPainter/QPainterPath, gradients and widget-owned QTimers; no new web frontend required",
+    "source_refs": [
+      "I01",
+      "I02",
+      "I03",
+      "I04"
+    ]
+  },
+  "existing_integration_points": [
+    {
+      "area": "M identity",
+      "file": "desktop/prime_ui.py",
+      "symbols": [
+        "CoreMark.paintEvent",
+        "PrimeOrb.paintEvent",
+        "PrimeOrb.set_state",
+        "PrimeOrb.set_level"
+      ],
+      "facts": [
+        "CoreMark already paints an angular vector M inside a clipped-corner frame.",
+        "PrimeOrb already paints a beveled M, projection pool, arc segments and state/audio-driven light."
+      ],
+      "boundary": "Refine existing geometry and paint layers; do not describe the M or animation foundation as a new missing capability.",
+      "source_refs": [
+        "I01"
+      ]
+    },
+    {
+      "area": "Composition and ownership",
+      "file": "desktop/prime_ui.py",
+      "symbols": [
+        "PrimeChat.__init__",
+        "PrimeChat._adopt_composer",
+        "PrimeChat.adopt_task_panels",
+        "PrimeShell.build_top_bar",
+        "PrimeShell.refresh_mark"
+      ],
+      "facts": [
+        "Desktop dashboard uses a 2:5:3 QGridLayout.",
+        "Existing prompt, attachment/send controls, review cards and Stop widget are reparented into the composition; they retain their real callbacks.",
+        "Task pages are adopted into QStackedWidget surfaces with compatibility navigation indices."
+      ],
+      "boundary": "Keep one instance/owner of each functional control and preserve callbacks, page routing and cancellation. Avoid duplicate signal connections or a parallel executor.",
+      "source_refs": [
+        "I01"
+      ]
+    },
+    {
+      "area": "Application mount and state",
+      "file": "desktop/app.py",
+      "symbols": [
+        "Window.enable_prime",
+        "Window.prime_state",
+        "Window.refresh_prime_state",
+        "Window.refresh_prime_theme"
+      ],
+      "facts": [
+        "enable_prime mounts PrimeShell/PrimeChat once and intentionally keeps the old chat page alive because the application still reads its transcript.",
+        "prime_state derives stopped/approval/live-voice/playback/listening/model-work/worker/standby states from current objects."
+      ],
+      "boundary": "Do not delete the retained transcript or infer execution state from an animation. New display state must be derived from authoritative runtime objects.",
+      "source_refs": [
+        "I02"
+      ]
+    },
+    {
+      "area": "Voice and audio levels",
+      "file": "desktop/app.py + desktop/live_voice.py + desktop/prime_ui.py",
+      "symbols": [
+        "Window.voice_session",
+        "Window.refresh_voice_hud",
+        "Window.mic_status_label",
+        "Window.set_microphone_muted",
+        "Window.on_audio_endpoints_changed",
+        "LiveVoice.state_changed",
+        "LiveVoice.audio_level",
+        "LiveVoice.output_level",
+        "PrimeAssistant.set_microphone_level",
+        "PrimeAssistant.set_output_level"
+      ],
+      "facts": [
+        "LiveVoice is a QObject with state, transcript, reply, input-level, output-level and diagnostic signals.",
+        "Input level reaches the orb only while listening; output level only while speaking.",
+        "Microphone mute stops capture/session paths; speaker mute affects playback separately. Device changes retire consent/session state and require deliberate recovery."
+      ],
+      "boundary": "Reuse signals on the GUI thread. Do not invent recognition confidence, synthesize input levels, silently switch devices or turn visual settings into microphone consent.",
+      "source_refs": [
+        "I01",
+        "I02",
+        "I04"
+      ]
+    },
+    {
+      "area": "Exact action review",
+      "file": "desktop/approval_review.py + desktop/voice_approval.py + desktop/app.py",
+      "symbols": [
+        "ApprovalReviewText.setText",
+        "ApprovalReviewText.text",
+        "ApprovalReviewText.scroll_details",
+        "parse_voice_review_navigation",
+        "parse_voice_decision",
+        "Window.arm_voice_desktop_approval",
+        "Window.handle_spoken_desktop_approval",
+        "Window.handle_voice_review_navigation",
+        "Window.finish_chat_launch"
+      ],
+      "facts": [
+        "ApprovalReviewText uses plain text, wrap/scroll behavior and a separate always-visible generated voice-code footer; text() reads current displayed content.",
+        "Approval validity checks compare the displayed full review with the bound original label as well as action identity/digest, session, consent revision, ticket, origin and expiry.",
+        "At this pin, the exact voice allowlist is Calculator desktop_plan_approval and CapCut capcut_visual_edit / Save CapCut export.",
+        "Current grammar supports review down/review up and exact six-digit approve/decline action phrases; parser success alone is not authority.",
+        "General Window.confirm still uses a QMessageBox. Universal speech-accessible approval is not already established by the current widget."
+      ],
+      "boundary": "Full-review styling must preserve exact Unicode/text identity and complete content. New full-review navigation should extend this boundary deliberately; never hide a GUI-only gap or bypass policy to satisfy a design mockup.",
+      "source_refs": [
+        "I02",
+        "I05",
+        "I06"
+      ]
+    },
+    {
+      "area": "Worker and approval threading",
+      "file": "desktop/mission_controller.py + desktop/app.py",
+      "symbols": [
+        "ApprovalBridge.asked",
+        "ApprovalBridge.answered",
+        "ApprovalBridge.ask",
+        "MissionController.start",
+        "MissionController._confirm",
+        "MissionController.step_changed",
+        "MissionController.engine_used",
+        "ChatWorker",
+        "CodingTaskWorker",
+        "TestRunWorker"
+      ],
+      "facts": [
+        "Application workers use QThread; the mission approval bridge passes a proposal to the window through signals and returns the answer.",
+        "MissionController owns the worker, step budget and engine record; the UI is a consumer, not the permission authority."
+      ],
+      "boundary": "Paint/timer callbacks must not run network, model, OCR or file work. Route worker notifications through appropriate Qt signals; mutate widgets only on their owning GUI thread and cancel/disconnect safely. This review is not a claim that every existing callback is already thread-correct.",
+      "source_refs": [
+        "I02",
+        "I07"
+      ]
+    },
+    {
+      "area": "Metrics and progress",
+      "file": "desktop/app.py + desktop/hud.py + desktop/prime_ui.py",
+      "symbols": [
+        "Window.refresh_system_metrics",
+        "HudDial.set_reading",
+        "HudStrip.set_progress",
+        "PrimeChat.refresh_reference_panels"
+      ],
+      "facts": [
+        "Current metrics refresh uses measured snapshot/network samples, with Unavailable where readings are missing.",
+        "System metrics currently refresh every 5000 ms; decorative animation must not increase hardware polling.",
+        "HudStrip.set_progress reports actual step/budget; a step budget is not a predicted percentage of task completion."
+      ],
+      "boundary": "Keep CPU/RAM/GPU/TEMP readings truthful; show unknown data explicitly. Use actual step names/counts/elapsed time; no invented completion or recognition percentages.",
+      "source_refs": [
+        "I01",
+        "I02",
+        "I03"
+      ]
+    }
+  ],
+  "current_m_geometry": {
+    "canvas": [
+      40,
+      40
+    ],
+    "frame_points": [
+      [
+        1,
+        9
+      ],
+      [
+        9,
+        1
+      ],
+      [
+        39,
+        1
+      ],
+      [
+        39,
+        31
+      ],
+      [
+        31,
+        39
+      ],
+      [
+        1,
+        39
+      ]
+    ],
+    "frame_closed": true,
+    "m_centerline": [
+      [
+        10,
+        29
+      ],
+      [
+        10,
+        11
+      ],
+      [
+        20,
+        23
+      ],
+      [
+        30,
+        11
+      ],
+      [
+        30,
+        29
+      ]
+    ],
+    "coremark_strokes": {
+      "glow_width": 6,
+      "glow_alpha": 45,
+      "accent_width": 2
+    },
+    "primeorb_normalized_centerline": [
+      [
+        -0.6,
+        0.48
+      ],
+      [
+        -0.6,
+        -0.5
+      ],
+      [
+        0,
+        0.1
+      ],
+      [
+        0.6,
+        -0.5
+      ],
+      [
+        0.6,
+        0.48
+      ]
+    ],
+    "source_refs": [
+      "I01"
+    ]
+  },
+  "panels_to_preserve": {
+    "left": [
+      "SYSTEM with CPU/RAM/GPU/TEMP",
+      "STATUS",
+      "TIME / WEATHER"
+    ],
+    "center": [
+      "VOICE INTERFACE / M core",
+      "Current task/activity or adopted task page",
+      "TERMINAL / NEWS"
+    ],
+    "right": [
+      "COMMUNICATIONS / conversation",
+      "Heard transcript",
+      "COMMAND / optional composer"
+    ],
+    "shared": [
+      "Exact pending reviews",
+      "Attachments and Send",
+      "Microphone",
+      "Speaker mute",
+      "Interrupt",
+      "Stop and Resume",
+      "Settings and navigation",
+      "Fullscreen"
+    ]
+  },
+  "layout_risks": [
+    "Current compact behavior hides the system rail below width 850 and stacks task/chat areas below 900 for an open task; refine this so required content remains reachable through explicit sections and voice, without promising an unchanging three-column width at 200 percent scaling.",
+    "Current exact review details are bounded to 78 logical pixels with scrolling. The new expanded full-review screen must show complete text, preserve the visible code/footer and unchanged authority binding, and retain spoken navigation.",
+    "Existing fixed heights in the header, transcript, prompt and terminal need visual checks with fonts, long paths, Tamil and display scaling.",
+    "Core painting should remain decorative; functional labels/buttons must stay real accessible text and widgets."
+  ],
+  "shortcut_issue": {
+    "required_review": true,
+    "current": {
+      "F4": "Microphone mute toggle via Window.set_microphone_muted",
+      "F11": "Fullscreen via Window.toggle_fullscreen",
+      "Ctrl+Alt+J": "Application Stop via Window.stop",
+      "Escape": "PrimeShell.interrupt_or_close closes Settings/drawer first; otherwise calls Window.stop, despite footer text ESC INTERRUPT"
+    },
+    "distinct_audio_path": "Window.interrupt_live_voice -> LiveVoice.interrupt",
+    "instruction": "Reconcile labels and handlers explicitly. Preserve current Stop/cancellation behavior; do not quietly convert Escape into a weaker playback-only action. Expose a distinct voice-accessible Interrupt when supported and test its actual effect.",
+    "source_refs": [
+      "I01",
+      "I02",
+      "I04"
+    ]
+  },
+  "motion": {
+    "existing": "PrimeOrb timer interval 33 ms; starts only when shown and motion enabled, stops on hide; omega:reduced controls motion. This interval is scheduling, not measured FPS.",
+    "proposed_modes": [
+      "Normal: restrained ring/light motion with actual state and audio input; bounded repaint cost.",
+      "Economy: lower decorative update frequency and fewer expensive layers, without delaying Stop/state updates.",
+      "Reduced: remove nonessential orbit/pulse/parallax; retain immediate written state and actual audio information."
+    ],
+    "requirements": [
+      "Preserve existing reduce-motion preference or migrate compatibly.",
+      "Stop decorative timers when hidden/minimized/inactive where appropriate.",
+      "Keep hardware sampling and semantic state updates independent from animation cadence.",
+      "Measure on the reported hardware before making frame-rate, CPU or latency claims."
+    ],
+    "source_refs": [
+      "I01",
+      "I02"
+    ]
+  },
+  "proposed_visual_contract": {
+    "document_title": "JARVIS M CORE Sci Fi Design Reference",
+    "author": "M. Mihran",
+    "version": "2.0",
+    "screens": [
+      "Idle",
+      "Listening",
+      "Full task review",
+      "Appearance settings"
+    ],
+    "palette": {
+      "ground": "#030810",
+      "panel": "#081522",
+      "raised_surface": "#0C2030",
+      "cyan_accent": "#39E7FF",
+      "primary_text": "#EAF7FF",
+      "secondary_text": "#9CB5C6",
+      "secondary_accent": "#6E8CFF",
+      "approval_attention": "#FFCA72",
+      "stop_error": "#FF7B91",
+      "success": "#6EE7BC",
+      "control_border": "#4B7185"
+    },
+    "direction": "Premium depth, restrained sci-fi detail and clear M-core hierarchy inside the existing frame; avoid oversized headers, excessive glow and decorative text that competes with the task.",
+    "asset_status": "All supplied screens/assets are proposed references; sample values are illustrative, never live telemetry."
+  },
+  "acceptance": [
+    "Inspect all four screens at 100/125/150/200 percent display scaling with long paths, URLs, Tamil/Tanglish/English transcripts and complete reviews.",
+    "Verify focus order, named controls and optional keyboard navigation while the full supported flow remains operable by speech; no mandatory mouse/keyboard approval.",
+    "Verify truthful idle, listening, thinking, speaking, awaiting review, unavailable, stopped, failed and verified-result displays from actual model/controller state.",
+    "Confirm denied, expired, changed, duplicated, stale-session and untrusted-text approvals still fail; visual changes cannot grant authority.",
+    "Measure Normal/Economy/Reduced behavior, hidden-window timer suspension and responsiveness; report source/unit/fixture evidence separately from real Windows mic/provider/device acceptance.",
+    "Preserve every existing useful panel and workflow; unsupported future buttons are disabled with a reason and a voice-readable explanation.",
+    "Keep main merge, owner-PC installation/setup changes, EXE/APK packaging and later-phase external integrations outside this UI change unless separately authorized."
+  ],
+  "sources": [
+    {
+      "id": "I01",
+      "repository_path": "desktop/prime_ui.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/prime_ui.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Complete local snapshot; reviewed widget composition, M geometry, state/audio bindings, animation, compact layout and shortcuts."
+    },
+    {
+      "id": "I02",
+      "repository_path": "desktop/app.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/app.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Local snapshot contains imports only. Read selected integration methods from the same pinned revision through GitHub; this is not a fresh audit of later repository work."
+    },
+    {
+      "id": "I03",
+      "repository_path": "desktop/hud.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/hud.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Complete local snapshot; reviewed HudDial and HudStrip setters, progress semantics and shared Stop button."
+    },
+    {
+      "id": "I04",
+      "repository_path": "desktop/live_voice.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/live_voice.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Complete local snapshot; reviewed QObject signals, audio input/output state and interrupt/stop separation."
+    },
+    {
+      "id": "I05",
+      "repository_path": "desktop/voice_approval.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/voice_approval.py",
+      "local_evidence_path": null,
+      "review_scope": "Read through GitHub at the pinned revision; exact utterance parser and review navigation grammar."
+    },
+    {
+      "id": "I06",
+      "repository_path": "desktop/approval_review.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/approval_review.py",
+      "local_evidence_path": null,
+      "review_scope": "Read through GitHub at the pinned revision; plain-text exact review widget, complete-text binding and overflow navigation."
+    },
+    {
+      "id": "I07",
+      "repository_path": "desktop/mission_controller.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/mission_controller.py",
+      "local_evidence_path": null,
+      "review_scope": "Read through GitHub at the pinned revision; ApprovalBridge, worker/controller ownership, step and engine signals."
+    },
+    {
+      "id": "I08",
+      "repository_path": "security/policy.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/security/policy.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Existing local audit snapshot; authority and stop boundary remains authoritative."
+    },
+    {
+      "id": "I09",
+      "repository_path": "desktop/browser_control.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/desktop/browser_control.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Existing local audit snapshot; UI must reuse current controller rather than create a separate browser executor."
+    },
+    {
+      "id": "I10",
+      "repository_path": "core/conversation.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/core/conversation.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Existing local audit snapshot; preserve current language/intent path."
+    },
+    {
+      "id": "I11",
+      "repository_path": "core/runtime_profile.py",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/core/runtime_profile.py",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Existing local audit snapshot; preserve normal and development profile isolation."
+    },
+    {
+      "id": "I12",
+      "repository_path": "START_JARVIS_M.cmd",
+      "url": "https://github.com/mihran94/JARVIS-AI/blob/3d1b4215400fe621a77fea8469265b7b96cb8afc/START_JARVIS_M.cmd",
+      "local_evidence_path": "See the pinned repository source for this evidence.",
+      "review_scope": "Existing local audit snapshot; preserve Windows CMD source workflow."
+    }
+  ]
+}

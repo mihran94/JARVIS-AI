@@ -29,6 +29,8 @@ WHAT IT IS NOT
 """
 from __future__ import annotations
 
+from desktop.mcore_design import DANGER, MCORE_PALETTE
+
 #: The themes the owner can choose in Settings.
 THEME_NAMES = ('Dark', 'Light')
 
@@ -116,7 +118,7 @@ def _tokens(palette) -> dict:
             'text': ink,
             'muted': muted,
             'dim': _darken(muted, 0.28) if dark else _lighten(muted, 0.18),
-            'danger': '#ff7286' if dark else '#c2334a',
+            'danger': DANGER if palette == MCORE_PALETTE else '#ff7286',
             'danger_ink': '#2a0a12' if dark else '#ffffff',
             'danger_surface': '#3a1620' if dark else '#fde8ec',
             'danger_edge': '#8c4553' if dark else '#e08c9a',
@@ -457,7 +459,7 @@ QToolButton[active="true"], QPushButton#omegaPrimary {{
 
 
 #: The two palettes the owner can choose between by name.
-DARK_PALETTE = ('#02070d', '#081b2b', '#23475b', '#e4f5ff', '#90b1c6', '#28e3ee', '#168cbd')
+DARK_PALETTE = MCORE_PALETTE
 LIGHT_PALETTE = ('#eef2f7', '#ffffff', '#1c4a74', '#0f1c29', '#4a5f75', '#0d7fb8', '#b06a2c')
 
 PRIME_DARK = stylesheet(DARK_PALETTE)

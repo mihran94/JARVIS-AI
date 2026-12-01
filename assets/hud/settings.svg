@@ -1,0 +1,259 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc">
+<title id="title">Appearance settings — M-CORE design reference by M. Mihran</title>
+<desc id="desc">Static proposed interface, sample state. No live session, recording, authority, telemetry or action is represented. Author M. Mihran.</desc>
+<defs>
+ <radialGradient id="atmosphere" cx="45%" cy="28%" r="78%"><stop stop-color="#10253A" stop-opacity=".72"/><stop offset=".56" stop-color="#06111D" stop-opacity=".46"/><stop offset="1" stop-color="#030810"/></radialGradient>
+ <linearGradient id="panelGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0C1D2D"/><stop offset="1" stop-color="#07131F"/></linearGradient>
+ <linearGradient id="logoGrad" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#EAF7FF"/><stop offset=".55" stop-color="#7FF0FF"/><stop offset="1" stop-color="#39E7FF"/></linearGradient>
+ <radialGradient id="coreHalo"><stop stop-color="#39E7FF" stop-opacity=".15"/><stop offset=".55" stop-color="#1682A0" stop-opacity=".07"/><stop offset="1" stop-color="#030810" stop-opacity="0"/></radialGradient>
+ <linearGradient id="activeWash"><stop stop-color="#39E7FF" stop-opacity=".12"/><stop offset="1" stop-color="#39E7FF" stop-opacity="0"/></linearGradient>
+ <linearGradient id="blueWash"><stop stop-color="#6E8CFF" stop-opacity=".14"/><stop offset="1" stop-color="#6E8CFF" stop-opacity=".015"/></linearGradient>
+ <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+ <filter id="tinyGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+</defs>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="#030810" stroke="none" stroke-width="1" opacity="1"/>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="url(#atmosphere)" stroke="none" stroke-width="1" opacity="1"/>
+<line x1="40" y1="108" x2="40" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="120" y1="108" x2="120" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="200" y1="108" x2="200" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="280" y1="108" x2="280" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="360" y1="108" x2="360" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="440" y1="108" x2="440" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="520" y1="108" x2="520" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="600" y1="108" x2="600" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="680" y1="108" x2="680" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="760" y1="108" x2="760" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="840" y1="108" x2="840" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="920" y1="108" x2="920" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1000" y1="108" x2="1000" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1080" y1="108" x2="1080" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1160" y1="108" x2="1160" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1240" y1="108" x2="1240" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1320" y1="108" x2="1320" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1400" y1="108" x2="1400" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1480" y1="108" x2="1480" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1560" y1="108" x2="1560" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1640" y1="108" x2="1640" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1720" y1="108" x2="1720" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1800" y1="108" x2="1800" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1880" y1="108" x2="1880" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="40" y1="146" x2="1880" y2="146" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="226" x2="1880" y2="226" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="306" x2="1880" y2="306" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="386" x2="1880" y2="386" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="466" x2="1880" y2="466" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="546" x2="1880" y2="546" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="626" x2="1880" y2="626" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="706" x2="1880" y2="706" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="786" x2="1880" y2="786" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="866" x2="1880" y2="866" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="946" x2="1880" y2="946" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<path d="M0 140H18L34 124V0" fill="none" stroke="#254457" stroke-width="1" opacity="0.6" />
+<path d="M1920 940H1902L1886 956V1080" fill="none" stroke="#254457" stroke-width="1" opacity="0.6" />
+<g transform="translate(40 27) scale(0.3)">
+<path d="M4 36L36 4H156V124L124 156H4Z" fill="#0B1C2A" stroke="#254457" stroke-width="2" opacity="1" />
+<path d="M4 36L36 4H70" fill="none" stroke="#39E7FF" stroke-width="2" opacity="1" />
+<path d="M156 94V124L124 156H96" fill="none" stroke="#6E8CFF" stroke-width="2" opacity="0.65" />
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+<text x="104" y="62" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="31" font-weight="600" text-anchor="start" letter-spacing="2" opacity="1">JARVIS</text>
+<line x1="251" y1="35" x2="251" y2="70" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="273" y="61" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">M-CORE</text>
+<text x="624" y="59" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Workspace</text>
+<text x="764" y="59" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Activity</text>
+<text x="868" y="59" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Settings</text>
+<line x1="868" y1="82" x2="942" y2="82" stroke="#39E7FF" stroke-width="2" opacity="1"/>
+<text x="1880" y="46" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="end" letter-spacing="1.1" opacity="1">DESIGN REFERENCE · SAMPLE STATE</text>
+<text x="1880" y="73" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">No live session or device connection</text>
+<line x1="40" y1="104" x2="1880" y2="104" stroke="#254457" stroke-width="1" opacity="1"/>
+<rect x="40" y="133" width="310" height="836" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="40" y="128" width="310" height="836" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="58" y1="128.7" x2="332" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="64" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">PREFERENCES</text>
+<line x1="64" y1="177" x2="326" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<rect x="56" y="200" width="278" height="54" rx="9" fill="#103144" stroke="#3C8197" stroke-width="1" opacity="1"/>
+<line x1="56" y1="214" x2="56" y2="240" stroke="#39E7FF" stroke-width="3" opacity="1"/>
+<g transform="translate(77 215) scale(1.0)" fill="none" stroke="#39E7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></g>
+<text x="118" y="236" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Appearance</text>
+<g transform="translate(298 217) scale(0.7916666666666666)" fill="none" stroke="#39E7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="m9 5 7 7-7 7"/></g>
+<g transform="translate(77 283) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="8" y="2" width="8" height="13" rx="4"/><path d="M4 10v2a8 8 0 0 0 16 0v-2M12 20v3M8 23h8"/></g>
+<text x="118" y="304" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Voice</text>
+<g transform="translate(77 351) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="m10 7 3-3a5 5 0 0 1 7 7l-4 4M14 17l-3 3a5 5 0 0 1-7-7l4-4M8 16l8-8"/></g>
+<text x="118" y="372" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Providers</text>
+<g transform="translate(77 419) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="m12 2 8 4v7c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></g>
+<text x="118" y="440" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Privacy</text>
+<g transform="translate(77 487) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 7V5h7l3 3h8v12H3Z"/></g>
+<text x="118" y="508" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Files</text>
+<g transform="translate(77 555) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></g>
+<text x="118" y="576" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Accessibility</text>
+<line x1="64" y1="668" x2="326" y2="668" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="64" y="707" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Make M-CORE comfortable</text>
+<text x="64" y="739" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">for the way you work.</text>
+<g transform="translate(64 851) scale(1.0)" fill="none" stroke="#4B7185" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 9h4l5-5v16l-5-5H3ZM16 8c2 2 2 6 0 8M19 5c4 4 4 10 0 14"/></g>
+<text x="64" y="899" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">You can change settings by</text>
+<text x="64" y="927" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">voice.</text>
+<rect x="374" y="133" width="1030" height="836" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="374" y="128" width="1030" height="836" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="392" y1="128.7" x2="1386" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="396" y1="128" x2="488" y2="128" stroke="#39E7FF" stroke-width="2" opacity="0.85"/>
+<text x="398" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">APPEARANCE</text>
+<line x1="398" y1="177" x2="1380" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<text x="398" y="225" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="29" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Your M-CORE environment</text>
+<text x="398" y="258" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">A clear interface, with motion that suits you.</text>
+<rect x="398" y="288" width="982" height="95" rx="11" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="420" y="318" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">THEME</text>
+<text x="420" y="353" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Graphite + cyan</text>
+<circle cx="1162" cy="336" r="13" fill="#030810" stroke="#4B7185" stroke-width="0.8" opacity="1" />
+<circle cx="1200" cy="336" r="13" fill="#0C2030" stroke="#4B7185" stroke-width="0.8" opacity="1" />
+<circle cx="1238" cy="336" r="13" fill="#39E7FF" stroke="#4B7185" stroke-width="0.8" opacity="1" />
+<circle cx="1276" cy="336" r="13" fill="#6E8CFF" stroke="#4B7185" stroke-width="0.8" opacity="1" />
+<circle cx="1314" cy="336" r="13" fill="#EAF7FF" stroke="#4B7185" stroke-width="0.8" opacity="1" />
+<text x="398" y="426" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">ANIMATION</text>
+<text x="1380" y="426" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Changes follow the real system state.</text>
+<rect x="398" y="446" width="316" height="110" rx="11" fill="#113043" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<circle cx="426" cy="474" r="8" fill="none" stroke="#39E7FF" stroke-width="1.6" opacity="1" />
+<circle cx="426" cy="474" r="3.8" fill="#39E7FF" stroke="none" stroke-width="1" opacity="1" />
+<text x="447" y="481" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Normal</text>
+<text x="420" y="521" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">State changes and audio</text>
+<rect x="731" y="446" width="316" height="110" rx="11" fill="#0A1B29" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<circle cx="759" cy="474" r="8" fill="none" stroke="#4B7185" stroke-width="1.6" opacity="1" />
+<text x="780" y="481" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Economy</text>
+<text x="753" y="521" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Minimal movement</text>
+<rect x="1064" y="446" width="316" height="110" rx="11" fill="#0A1B29" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<circle cx="1092" cy="474" r="8" fill="none" stroke="#4B7185" stroke-width="1.6" opacity="1" />
+<text x="1113" y="481" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Reduced</text>
+<text x="1086" y="521" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">No decorative movement</text>
+<line x1="398" y1="584" x2="1380" y2="584" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="398" y="623" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Audio visualizer</text>
+<text x="398" y="651" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Responds to captured or spoken audio.</text>
+<rect x="1328" y="615" width="52" height="28" rx="14" fill="#124553" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<circle cx="1365" cy="629" r="9" fill="#39E7FF" stroke="none" stroke-width="1" opacity="1" />
+<text x="1314" y="635" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="600" text-anchor="end" letter-spacing="0" opacity="1">On</text>
+<line x1="398" y1="675" x2="1380" y2="675" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="398" y="714" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Background details</text>
+<text x="398" y="742" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Subtle grid and decorative edge lines.</text>
+<rect x="1328" y="706" width="52" height="28" rx="14" fill="#124553" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<circle cx="1365" cy="720" r="9" fill="#39E7FF" stroke="none" stroke-width="1" opacity="1" />
+<text x="1314" y="726" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="600" text-anchor="end" letter-spacing="0" opacity="1">On</text>
+<line x1="398" y1="766" x2="1380" y2="766" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="398" y="813" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Text size</text>
+<rect x="766" y="784" width="180" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="856.0" y="813.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Default</text>
+<rect x="958" y="784" width="223" height="46" rx="9" fill="#123B4B" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<text x="1069.5" y="813.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Comfortable</text>
+<rect x="1193" y="784" width="187" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="1286.5" y="813.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Large</text>
+<text x="398" y="862" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Voice language and spoken feedback are available under Voice.</text>
+<rect x="398" y="894" width="218" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="507.0" y="923.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Restore defaults</text>
+<rect x="1150" y="894" width="230" height="46" rx="9" fill="#123B4B" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<text x="1265.0" y="923.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Save appearance</text>
+<rect x="1428" y="133" width="452" height="836" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="1428" y="128" width="452" height="836" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="1446" y1="128.7" x2="1862" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="1452" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">PREVIEW</text>
+<line x1="1452" y1="177" x2="1856" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<rect x="1452" y="194" width="167" height="30" rx="15" fill="#0C2030" stroke="#254457" stroke-width="0.8" opacity="1"/>
+<circle cx="1466" cy="209" r="3" fill="#9CB5C6" stroke="none" stroke-width="1" opacity="1" />
+<text x="1478" y="214" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Sample · idle</text>
+<g transform="translate(1654 365) scale(0.85) translate(-1654 -365)">
+<circle cx="1654" cy="365" r="187" fill="url(#coreHalo)" stroke="none" stroke-width="1" opacity="0.55" />
+<circle cx="1654" cy="365" r="138" fill="none" stroke="#254457" stroke-width="1" opacity="0.7" />
+<circle cx="1654" cy="365" r="122" fill="none" stroke="#254457" stroke-width="1.4" opacity="1" />
+<circle cx="1654" cy="365" r="99" fill="none" stroke="#1A384C" stroke-width="1" opacity="1" />
+<circle cx="1654" cy="365" r="83" fill="#071722" stroke="#285369" stroke-width="0.9" opacity="1" />
+<path d="M1543.430 313.441A122 122 0 0 1 1707.481 255.347" fill="none" stroke="#39E7FF" stroke-width="3" opacity="0.6" stroke-linecap="round"/>
+<path d="M1767.116 410.702A122 122 0 0 1 1600.519 474.653" fill="none" stroke="#6E8CFF" stroke-width="2.4" opacity="0.48" stroke-linecap="round"/>
+<path d="M1561.660 467.554A138 138 0 0 1 1516.000 365.000" fill="none" stroke="#39E7FF" stroke-width="1.2" opacity="0.58" stroke-linecap="round"/>
+<path d="M1707.000 273.201A106 106 0 0 1 1753.607 328.746" fill="none" stroke="#39E7FF" stroke-width="1.4" opacity="0.48" stroke-linecap="round"/>
+<path d="M1601.000 456.799A106 106 0 0 1 1555.719 404.708" fill="none" stroke="#EAF7FF" stroke-width="1.4" opacity="0.3" stroke-linecap="round"/>
+<line x1="1799.0" y1="365.0" x2="1809.0" y2="365.0" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1799.7515474458069" y1="390.69993029470567" x2="1804.6755862108678" y2="391.56817118304036" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1793.0745078763143" y1="415.61898121219895" x2="1797.772970980244" y2="417.3290819288273" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1779.5736835487437" y1="437.5" x2="1788.2339375865881" y2="442.5" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1767.3745775816087" y1="460.1325662336078" x2="1771.2047997972036" y2="463.3465042820405" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1749.1325662336078" y1="478.3745775816087" x2="1752.3465042820405" y2="482.20479979720363" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1726.5" y1="490.5736835487436" x2="1731.5" y2="499.233937586588" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1704.618981212199" y1="504.07450787631444" x2="1706.3290819288272" y2="508.77297098024394" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1679.6999302947056" y1="510.75154744580675" x2="1680.5681711830402" y2="515.6755862108678" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1654.0" y1="510.0" x2="1654.0" y2="520.0" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1628.3000697052944" y1="510.75154744580675" x2="1627.4318288169598" y2="515.6755862108678" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1603.381018787801" y1="504.07450787631444" x2="1601.6709180711728" y2="508.772970980244" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1581.5" y1="490.5736835487436" x2="1576.5" y2="499.233937586588" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1558.8674337663922" y1="478.3745775816087" x2="1555.6534957179595" y2="482.20479979720363" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1540.6254224183913" y1="460.13256623360786" x2="1536.7952002027964" y2="463.34650428204054" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1528.4263164512563" y1="437.5" x2="1519.7660624134119" y2="442.5" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1514.9254921236857" y1="415.618981212199" x2="1510.227029019756" y2="417.32908192882735" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1508.2484525541931" y1="390.69993029470567" x2="1503.3244137891322" y2="391.5681711830403" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1509.0" y1="365.0" x2="1499.0" y2="365.0" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1508.2484525541931" y1="339.3000697052943" x2="1503.3244137891322" y2="338.43182881695964" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1514.9254921236857" y1="314.38101878780105" x2="1510.227029019756" y2="312.6709180711727" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1528.4263164512563" y1="292.5" x2="1519.766062413412" y2="287.5" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1540.6254224183913" y1="269.8674337663922" x2="1536.7952002027964" y2="266.6534957179595" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1558.8674337663922" y1="251.62542241839128" x2="1555.6534957179595" y2="247.79520020279637" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1581.5" y1="239.42631645125644" x2="1576.5" y2="230.76606241341204" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1603.3810187878012" y1="225.92549212368556" x2="1601.6709180711728" y2="221.227029019756" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1628.3000697052944" y1="219.24845255419322" x2="1627.4318288169598" y2="214.32441378913217" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1654.0" y1="220.0" x2="1654.0" y2="210.0" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1679.6999302947056" y1="219.2484525541932" x2="1680.5681711830402" y2="214.32441378913217" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1704.618981212199" y1="225.92549212368556" x2="1706.3290819288275" y2="221.22702901975603" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1726.5" y1="239.4263164512564" x2="1731.5" y2="230.76606241341202" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1749.1325662336078" y1="251.62542241839122" x2="1752.3465042820405" y2="247.79520020279637" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1767.3745775816087" y1="269.86743376639214" x2="1771.2047997972036" y2="266.65349571795946" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1779.5736835487435" y1="292.49999999999994" x2="1788.233937586588" y2="287.49999999999994" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="1793.0745078763143" y1="314.38101878780105" x2="1797.772970980244" y2="312.6709180711727" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<line x1="1799.7515474458069" y1="339.3000697052943" x2="1804.6755862108678" y2="338.43182881695964" stroke="#4B7185" stroke-width="1" opacity="0.3"/>
+<circle cx="1767.116430257148" cy="410.70200439674124" r="3" fill="#6E8CFF" stroke="none" stroke-width="1" opacity="0.8" />
+<circle cx="1600.5187200917326" cy="474.65287364849837" r="3" fill="#6E8CFF" stroke="none" stroke-width="1" opacity="0.8" />
+<circle cx="1543.4304499815287" cy="313.44057206763466" r="3" fill="#39E7FF" stroke="none" stroke-width="1" opacity="0.8" />
+<circle cx="1707.4812799082674" cy="255.34712635150163" r="3" fill="#39E7FF" stroke="none" stroke-width="1" opacity="0.8" />
+<g transform="translate(1579 290) scale(0.9375)">
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+</g>
+<text x="1654" y="542" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="23" font-weight="600" text-anchor="middle" letter-spacing="2" opacity="1">M-CORE</text>
+<text x="1654" y="578" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="middle" letter-spacing="0" opacity="1">Microphone off</text>
+<line x1="1452" y1="616" x2="1856" y2="616" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="1452" y="654" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">APPEARANCE ONLY</text>
+<text x="1452" y="695" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Your task, microphone and provider</text>
+<text x="1452" y="727" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">states remain visible in every theme.</text>
+<rect x="1452" y="815" width="187" height="46" rx="9" fill="#123B4B" stroke="#39E7FF" stroke-width="1" opacity="1"/>
+<text x="1545.5" y="844.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Primary</text>
+<rect x="1653" y="815" width="203" height="46" rx="9" fill="#291A2B" stroke="#9B5368" stroke-width="1" opacity="1"/>
+<g transform="translate(1669 827.0) scale(0.9166666666666666)" fill="none" stroke="#FF7B91" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="5" y="5" width="14" height="14" rx="2"/></g>
+<text x="1765.5" y="844.3" fill="#FF7B91" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Stop</text>
+<text x="1452" y="914" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Preview only. Settings have not changed.</text>
+<line x1="40" y1="988" x2="1880" y2="988" stroke="#254457" stroke-width="1" opacity="1"/>
+<g transform="translate(40 1008) scale(0.2125)">
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+<text x="88" y="1031" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="1.4" opacity="1">M-CORE</text>
+<text x="223" y="1031" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Gemini Live: Inactive</text>
+<rect x="628" y="1005" width="172" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(644 1017.0) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M9 5V4a3 3 0 0 1 6 0v7M8 9v3a4 4 0 0 0 7 3M4 10v2a8 8 0 0 0 13 6M20 10v2a8 8 0 0 1-.7 3M12 20v3M8 23h8M2 2l20 20"/></g>
+<text x="725.0" y="1034.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Mic off</text>
+<rect x="816" y="1005" width="152" height="46" rx="9" fill="#081522" stroke="#344A5D" stroke-width="1" opacity="1"/>
+<g transform="translate(832 1017.0) scale(0.9166666666666666)" fill="none" stroke="#748B9A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M8 4v16M16 4v16"/></g>
+<text x="903.0" y="1034.3" fill="#748B9A" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Interrupt</text>
+<rect x="984" y="1005" width="132" height="46" rx="9" fill="#291A2B" stroke="#9B5368" stroke-width="1" opacity="1"/>
+<g transform="translate(1000 1017.0) scale(0.9166666666666666)" fill="none" stroke="#FF7B91" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="5" y="5" width="14" height="14" rx="2"/></g>
+<text x="1061.0" y="1034.3" fill="#FF7B91" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Stop</text>
+<rect x="1132" y="1005" width="155" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(1148 1017.0) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></g>
+<text x="1220.5" y="1034.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Settings</text>
+<text x="1880" y="1028" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="end" letter-spacing="0" opacity="1">Author · M. Mihran</text>
+<text x="1880" y="1051" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Illustrative interface · controls are not active</text>
+</svg>

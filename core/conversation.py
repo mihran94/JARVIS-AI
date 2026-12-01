@@ -82,17 +82,20 @@ REPLY_LANGUAGES = {
              'Use Tamil script for written Tamil, Latin script for Tanglish, '
              'English for English and French for French. For mixed messages, '
              'follow the user’s main language and keep familiar technical terms.'),
-    'ta': ('தமிழ்', 'Use friendly, conversational Tamil in Tamil script by default. '
-                       'Keep familiar English technical words where they sound natural.'),
-    'tanglish': ('Tanglish', 'Use conversational Tamil in Latin script by default.'),
+    'ta': ('Tamil', 'Use friendly, conversational Tamil in Tamil script by default. '
+                     'Keep familiar English technical words where they sound natural. '
+                     'In Tamil or Tanglish, use familiar, polite phrasing such as நீங்க '
+                     'or neenga when it fits.'),
+    'tanglish': ('Tanglish', 'Use conversational Tamil in Latin script by default '
+                 '(Latin script for Tanglish). Keep familiar English technical words '
+                 'where they sound natural.'),
     'en': ('English', 'Use English by default.'),
-    'fr': ('Français', 'Use French by default.'),
+    'fr': ('French', 'Use French by default.'),
 }
 
 REPLY_TONES = {
     'friendly': ('Friendly', 'Talk like a helpful colleague. Use warm, everyday language '
-                 'and address the user respectfully. In Tamil or Tanglish, use familiar, '
-                 'polite phrasing such as நீங்க or neenga when it fits. '
+                 'and address the user respectfully. '
                  'For casual conversation, respond to what the user shared. Keep it short '
                  'and ask at most one relevant question if it helps the conversation flow. '
                  'Do not assume details the user has not shared or turn small talk into advice. '

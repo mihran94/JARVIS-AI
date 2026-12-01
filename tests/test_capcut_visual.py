@@ -84,7 +84,7 @@ def test_route_uses_visual_editor_before_plain_chat(tmp_path, monkeypatch):
 def test_worker_observes_again_after_input_and_respects_input_settings(monkeypatch, allowed):
     from desktop import capcut_visual as desktop
     capture = SimpleNamespace(frame=Mock(return_value=visual.Frame((0, 0, 100, 100), time.monotonic(), 'AA==')))
-    native = SimpleNamespace(activate=Mock(), apply=Mock())
+    native = SimpleNamespace(activate=Mock(), apply=Mock(), validate_frame=Mock())
     monkeypatch.setattr(desktop, '_capcut_ui', lambda check: nullcontext(object()))
     monkeypatch.setattr(desktop, 'CapCutSession', lambda *a: native)
     answers = iter([dict(action='key', key='space', reason='Play preview'),

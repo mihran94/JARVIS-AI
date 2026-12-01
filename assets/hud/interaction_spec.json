@@ -1,0 +1,1028 @@
+{
+  "author": "M. Mihran",
+  "version": "Proposed HUD interaction reference v2",
+  "status": "Design specification only; future phone and robot panels are not implemented.",
+  "scope": "38 controls across the existing named M-CORE surfaces. Not a promise that every integration is available.",
+  "palette": {
+    "ground": "#030810",
+    "panel": "#081522",
+    "raised": "#0C2030",
+    "text": "#EAF7FF",
+    "muted": "#9CB5C6",
+    "cyan": "#39E7FF",
+    "blue": "#6E8CFF",
+    "amber": "#FFCA72",
+    "stop": "#FF7B91",
+    "success": "#6EE7BC",
+    "control_border": "#4B7185",
+    "disabled": "#748B9A"
+  },
+  "contrast": {
+    "method": "WCAG sRGB relative luminance: channel <=0.04045 uses /12.92, otherwise ((c+0.055)/1.055)^2.4; contrast=(lighter L+0.05)/(darker L+0.05). Calculated for opaque flat colors, no glow or alpha.",
+    "ratios": {
+      "text": {
+        "hex": "#EAF7FF",
+        "panel": 16.87294348398607,
+        "raised": 15.215848885318984,
+        "ground": 18.398841496107075
+      },
+      "muted": {
+        "hex": "#9CB5C6",
+        "panel": 8.625113228203519,
+        "raised": 7.778039416991321,
+        "ground": 9.405121952924567
+      },
+      "cyan": {
+        "hex": "#39E7FF",
+        "panel": 12.315652986904318,
+        "raised": 11.106130649380546,
+        "ground": 13.429414224149324
+      },
+      "control_border": {
+        "hex": "#4B7185",
+        "panel": 3.5065745864767863,
+        "raised": 3.162193310465944,
+        "ground": 3.8236902809575524
+      },
+      "disabled": {
+        "hex": "#748B9A",
+        "panel": 5.174297378981923,
+        "raised": 4.666128768878655,
+        "ground": 5.642232928710097
+      },
+      "blue": {
+        "hex": "#6E8CFF",
+        "panel": 6.0123568008843185,
+        "raised": 5.421882234934368,
+        "ground": 6.556081925035819
+      },
+      "amber": {
+        "hex": "#FFCA72",
+        "panel": 12.223477105184132,
+        "raised": 11.023007376404701,
+        "ground": 13.328902452795191
+      },
+      "stop": {
+        "hex": "#FF7B91",
+        "panel": 7.446417069186061,
+        "raised": 6.715103204685666,
+        "ground": 8.119830870048899
+      },
+      "success": {
+        "hex": "#6EE7BC",
+        "panel": 12.115069012955894,
+        "raised": 10.92524606102685,
+        "ground": 13.210690517355726
+      }
+    },
+    "filled_accent_text": "#030810",
+    "control_border": "#4B7185",
+    "focus": "2 DIP cyan outline with 2 DIP dark separation gap; validate against adjacent real rendered states."
+  },
+  "surfaces": [
+    "Global",
+    "System",
+    "Status",
+    "Task",
+    "Voice",
+    "News",
+    "Communication",
+    "Command",
+    "File and folder",
+    "Settings"
+  ],
+  "buttons": [
+    {
+      "id": "G01",
+      "surface": "Global",
+      "label": "Mic",
+      "function": "Turn capture off, or request the existing consented microphone start path.",
+      "enabled_rule": "Off is available during capture. On requires the selected device, current consent and a supported start path.",
+      "spoken_equivalent": "Microphone off. Microphone on is possible by voice only if a separate consented wake input remains active.",
+      "visual_state": "On: cyan icon plus Mic active label. Off: slashed icon plus Mic off. Unavailable: reason text; never a false animated waveform.",
+      "authority_scope": "capture consent only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "G02",
+      "surface": "Global",
+      "label": "Interrupt",
+      "function": "Stop current and queued speech playback without undoing a submitted task.",
+      "enabled_rule": "Speech is playing or queued.",
+      "spoken_equivalent": "Interrupt / Stop speaking.",
+      "visual_state": "Outlined control; active during playback. Acknowledgement becomes static. Does not use task-complete styling.",
+      "authority_scope": "playback only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "G03",
+      "surface": "Global",
+      "label": "Stop",
+      "function": "Request immediate cancellation of further actionable work through the existing Stop boundary.",
+      "enabled_rule": "Always visible. Active while capture, planning, review, execution or playback can be stopped; idle activation is a harmless status acknowledgement.",
+      "spoken_equivalent": "Stop JARVIS / Stop task.",
+      "visual_state": "Persistent stop-color icon and text. Never hidden by dialogs. Show Stopping until cancellation is observed, then the actual result.",
+      "authority_scope": "existing cancellation boundary",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "G04",
+      "surface": "Global",
+      "label": "Settings",
+      "function": "Open preferences without applying changes.",
+      "enabled_rule": "Available unless the native application cannot display a dialog.",
+      "spoken_equivalent": "Open settings.",
+      "visual_state": "Icon plus label; visible focus. Dirty settings are not applied by opening the sheet.",
+      "authority_scope": "local",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "G05",
+      "surface": "Global",
+      "label": "Provider",
+      "function": "Choose a supported provider for the next proposal; show connection status.",
+      "enabled_rule": "Provider list is available. Changing the current target retires existing review; unavailable providers cannot be selected as ready.",
+      "spoken_equivalent": "Choose ChatGPT / Choose Gemini.",
+      "visual_state": "Selection includes provider name and Available, Sign-in required or Unavailable. No active-session glow unless observed.",
+      "authority_scope": "proposal destination only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "Y01",
+      "surface": "System",
+      "label": "Details",
+      "function": "Show current device and component diagnostics already collected by the app.",
+      "enabled_rule": "A diagnostic snapshot or an explicit unavailable state exists.",
+      "spoken_equivalent": "Show system details.",
+      "visual_state": "Neutral outline. Present source timestamp; unknown fields use Unknown, not zero.",
+      "authority_scope": "local",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "Y02",
+      "surface": "System",
+      "label": "Refresh status",
+      "function": "Refresh read-only component health through existing diagnostic calls.",
+      "enabled_rule": "No refresh is running and the diagnostic capability is supported.",
+      "spoken_equivalent": "Refresh system status.",
+      "visual_state": "Busy indicator while real request runs; disable duplicate refresh. No repair, installation or shell action.",
+      "authority_scope": "read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "S01",
+      "surface": "Status",
+      "label": "Explain status",
+      "function": "Read the current state, cause and supported next action.",
+      "enabled_rule": "A current status or failure reason exists.",
+      "spoken_equivalent": "Explain status / Why are you blocked?",
+      "visual_state": "Neutral text control; error context stays visible while read aloud.",
+      "authority_scope": "read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T01",
+      "surface": "Task",
+      "label": "Review",
+      "function": "Open the exact current task proposal, target, prompt and selected inputs.",
+      "enabled_rule": "A versioned proposal is ready; opening review does not grant authority.",
+      "spoken_equivalent": "Review task.",
+      "visual_state": "Amber review marker with task/version. Show expiry if the runtime has one.",
+      "authority_scope": "review only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T02",
+      "surface": "Task",
+      "label": "Approve",
+      "function": "Consume the existing one-use authority for the exact reviewed action.",
+      "enabled_rule": "Current task version, target, session/consent and expiry are valid; revalidate again at dispatch.",
+      "spoken_equivalent": "Approve task [current spoken code]. Accept only the tested exact approval grammar.",
+      "visual_state": "Dark text on amber fill; disabled reason shown for stale/expired review. Immediately lock against duplicate activation.",
+      "authority_scope": "one exact admitted action",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T03",
+      "surface": "Task",
+      "label": "Decline",
+      "function": "Refuse the current reviewed action without executing it.",
+      "enabled_rule": "A matching review is pending and unconsumed.",
+      "spoken_equivalent": "Decline task [current code].",
+      "visual_state": "Neutral outlined label; declined receipt is distinct from completed work.",
+      "authority_scope": "refusal only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T04",
+      "surface": "Task",
+      "label": "Defer",
+      "function": "Leave the current action unexecuted for later review.",
+      "enabled_rule": "A pending action supports deferral. It must not extend or preserve expired authority.",
+      "spoken_equivalent": "Defer this task.",
+      "visual_state": "Outlined amber label; Deferred state shows no execution. Resuming requires fresh valid review.",
+      "authority_scope": "no execution",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T05",
+      "surface": "Task",
+      "label": "Correct",
+      "function": "Revise the goal or proposed inputs and produce a new action version.",
+      "enabled_rule": "A task is reviewable or planning can accept correction. After dispatch, affect only unsent future steps.",
+      "spoken_equivalent": "Correct the task / Change the prompt.",
+      "visual_state": "Pencil icon plus label; show New review needed after changes.",
+      "authority_scope": "proposal editing",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T06",
+      "surface": "Task",
+      "label": "Read review",
+      "function": "Speak the exact destination, prompt, attachments and relevant path.",
+      "enabled_rule": "The current review is available and speech output is usable.",
+      "spoken_equivalent": "Read the full review.",
+      "visual_state": "Read/Pause playback state is visible; reading does not extend expiry or consume approval.",
+      "authority_scope": "read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T07",
+      "surface": "Task",
+      "label": "Previous",
+      "function": "Move to the previous spoken/visual review page.",
+      "enabled_rule": "A previous page exists.",
+      "spoken_equivalent": "Previous review page.",
+      "visual_state": "Neutral outline; disabled at first page; show page number.",
+      "authority_scope": "local",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T08",
+      "surface": "Task",
+      "label": "Next",
+      "function": "Move to the next spoken/visual review page.",
+      "enabled_rule": "A next page exists.",
+      "spoken_equivalent": "Next review page.",
+      "visual_state": "Neutral outline; disabled at last page; full content remains accessible.",
+      "authority_scope": "local",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "T09",
+      "surface": "Task",
+      "label": "Evidence",
+      "function": "Show the task receipt and supporting result observations.",
+      "enabled_rule": "At least one receipt or an explicit evidence-gap record exists.",
+      "spoken_equivalent": "Show task evidence.",
+      "visual_state": "Document icon plus label. Completed uses success color only when verification passed.",
+      "authority_scope": "read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "V01",
+      "surface": "Voice",
+      "label": "Replay reply",
+      "function": "Replay the selected assistant reply without repeating its tools.",
+      "enabled_rule": "A reply exists and playback is available.",
+      "spoken_equivalent": "Repeat your answer.",
+      "visual_state": "Speaker icon; real playback state. Never invokes the original action again.",
+      "authority_scope": "playback only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "V02",
+      "surface": "Voice",
+      "label": "Speaker mute",
+      "function": "Mute/unmute playback only.",
+      "enabled_rule": "A playback component is available.",
+      "spoken_equivalent": "Mute speaker / Unmute speaker.",
+      "visual_state": "Slashed speaker with Muted text when on; microphone indicator remains independent.",
+      "authority_scope": "playback preference",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "V03",
+      "surface": "Voice",
+      "label": "Input device",
+      "function": "Choose from detected input devices using the existing consent flow.",
+      "enabled_rule": "Device enumeration is supported; active capture is safely stopped before a device change.",
+      "spoken_equivalent": "Choose microphone [device name].",
+      "visual_state": "Device name plus capture/consent state. No silent fallback after device loss.",
+      "authority_scope": "device selection under existing consent",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "N01",
+      "surface": "News",
+      "label": "Refresh news",
+      "function": "Fetch the selected news scope using the supported read-only source adapter.",
+      "enabled_rule": "A supported source is configured and no refresh is active.",
+      "spoken_equivalent": "Refresh news.",
+      "visual_state": "Loading state belongs to this panel; show source/time on success and cached age if stale.",
+      "authority_scope": "read-only external request",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "N02",
+      "surface": "News",
+      "label": "Open source",
+      "function": "Open the exact source URL for the selected item.",
+      "enabled_rule": "Selected item has a known usable URL and supported navigation is available.",
+      "spoken_equivalent": "Open source for item [number].",
+      "visual_state": "External-link icon and readable source name. No hidden destination change.",
+      "authority_scope": "explicit source navigation",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "C01",
+      "surface": "Communication",
+      "label": "Read inbox",
+      "function": "Show or read an already connected, supported inbox scope.",
+      "enabled_rule": "Authenticated integration and authorized read scope exist.",
+      "spoken_equivalent": "Read my selected inbox.",
+      "visual_state": "Connected source label; empty/loading/error states are specific to that source.",
+      "authority_scope": "authorized read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "C02",
+      "surface": "Communication",
+      "label": "Review draft",
+      "function": "Show exact recipients, content and attachments for a prepared draft.",
+      "enabled_rule": "A draft and resolved recipients exist; ambiguous identities must be resolved first.",
+      "spoken_equivalent": "Review this message.",
+      "visual_state": "Amber review marker; content is not sent by opening this view.",
+      "authority_scope": "review only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "C03",
+      "surface": "Communication",
+      "label": "Send reviewed",
+      "function": "Send only the exact separately approved message through a supported adapter.",
+      "enabled_rule": "Explicit send authorization, resolved recipients, current content and valid review all match.",
+      "spoken_equivalent": "Send this reviewed message using its current approval code.",
+      "visual_state": "Dark text on cyan only when eligible. Pending outcome locks resend and shows Outcome unknown if unconfirmed.",
+      "authority_scope": "one exact separately authorized send",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "Q01",
+      "surface": "Command",
+      "label": "Prepare task",
+      "function": "Turn the typed or final spoken request into a proposal.",
+      "enabled_rule": "Nonempty validated input exists and planning can accept a request.",
+      "spoken_equivalent": "Prepare this task / Use this request.",
+      "visual_state": "Primary outline. Busy means planning; it never means external submission.",
+      "authority_scope": "planning only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "Q02",
+      "surface": "Command",
+      "label": "Clear draft",
+      "function": "Clear the unsent command input.",
+      "enabled_rule": "Unsent input exists; completed receipts and files are unaffected.",
+      "spoken_equivalent": "Clear command draft.",
+      "visual_state": "Neutral text control; no destructive styling or history deletion.",
+      "authority_scope": "unsent input only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F01",
+      "surface": "File and folder",
+      "label": "Attach file",
+      "function": "Stage an explicitly selected file for review.",
+      "enabled_rule": "Supported picker/voice path resolution is available and the file can be identified.",
+      "spoken_equivalent": "Attach file [name or path].",
+      "visual_state": "File icon; show staged name and type. Staging is not upload permission.",
+      "authority_scope": "local staging only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F02",
+      "surface": "File and folder",
+      "label": "Attach folder",
+      "function": "Stage an explicitly selected folder and its declared scope.",
+      "enabled_rule": "Supported folder selection is available; no automatic recursive upload or whole-PC scan.",
+      "spoken_equivalent": "Attach folder [name or path].",
+      "visual_state": "Folder icon; show scope and item count when observed, otherwise Unknown.",
+      "authority_scope": "local staging only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F03",
+      "surface": "File and folder",
+      "label": "Remove",
+      "function": "Remove the selected item from this task's staging list.",
+      "enabled_rule": "A staged item is selected. If reviewed, invalidate that action version.",
+      "spoken_equivalent": "Remove [item] from this task.",
+      "visual_state": "Remove icon plus label; never labelled Delete. Original file remains intact.",
+      "authority_scope": "staging only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F04",
+      "surface": "File and folder",
+      "label": "View",
+      "function": "Open the selected item in a supported non-executing preview.",
+      "enabled_rule": "Selected file type has a safe supported viewer.",
+      "spoken_equivalent": "View [item].",
+      "visual_state": "Preview icon; unsupported type gives a reason. Do not execute scripts.",
+      "authority_scope": "read only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F05",
+      "surface": "File and folder",
+      "label": "Review download",
+      "function": "Show the proposed fresh absolute output path and expected type.",
+      "enabled_rule": "A supported task-correlated artifact is available and destination can be proposed.",
+      "spoken_equivalent": "Review the download destination.",
+      "visual_state": "Amber download review; names exact path/type. Independent from prompt approval.",
+      "authority_scope": "download review only",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "F06",
+      "surface": "File and folder",
+      "label": "Save approved file",
+      "function": "Run the scoped download and verification for the reviewed artifact.",
+      "enabled_rule": "Separate current download approval, artifact identity and fresh destination are valid; recheck collision.",
+      "spoken_equivalent": "Save this file using the current download approval code.",
+      "visual_state": "Dark text on cyan; then Downloading and Verifying. Green receipt only after content validation.",
+      "authority_scope": "one exact approved download",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "P01",
+      "surface": "Settings",
+      "label": "Save changes",
+      "function": "Apply the visible preference diff through existing settings boundaries.",
+      "enabled_rule": "A valid changed draft exists. Permission-sensitive changes require their specific existing review.",
+      "spoken_equivalent": "Save these settings.",
+      "visual_state": "Primary button with changed-count summary; no silent new grants.",
+      "authority_scope": "reviewed preference diff",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "P02",
+      "surface": "Settings",
+      "label": "Cancel",
+      "function": "Discard uncommitted settings edits and close the sheet.",
+      "enabled_rule": "Settings sheet is open.",
+      "spoken_equivalent": "Cancel settings changes.",
+      "visual_state": "Neutral outline; return focus to the invoker. Existing Stop shortcut remains unchanged.",
+      "authority_scope": "local",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "P03",
+      "surface": "Settings",
+      "label": "Review reset",
+      "function": "Show the exact local preference defaults proposed for reset.",
+      "enabled_rule": "Resettable preference scope is known. Reset does not erase files, memory, credentials or grants.",
+      "spoken_equivalent": "Review default settings reset.",
+      "visual_state": "Outlined control; stages a diff only. Save changes applies the reviewed scope.",
+      "authority_scope": "local preference review",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "P04",
+      "surface": "Settings",
+      "label": "Reduce motion",
+      "function": "Disable nonessential orbit, pulse, sweep and spatial transitions.",
+      "enabled_rule": "Preference can be changed locally; also honor an available OS preference.",
+      "spoken_equivalent": "Reduce motion / Turn off HUD animation.",
+      "visual_state": "Text toggle with On/Off, never color alone. State changes still appear immediately.",
+      "authority_scope": "visual preference",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    },
+    {
+      "id": "P05",
+      "surface": "Settings",
+      "label": "Response language",
+      "function": "Set Auto, Tamil, Tanglish or English for responses; preserve English UI.",
+      "enabled_rule": "The language mode is supported. Artifact language remains a separate task choice.",
+      "spoken_equivalent": "Answer in Tamil / Tanglish / English / Use automatic language.",
+      "visual_state": "Selected value is text. It does not claim that microphone recognition has been validated.",
+      "authority_scope": "response preference",
+      "implementation_status": "Proposed UI contract; bind to validated existing capability before enabling."
+    }
+  ],
+  "indicators": [
+    {
+      "label": "JARVIS M-CORE",
+      "surface": "Global identity",
+      "rule": "Persistent product identity; no fake activity badge."
+    },
+    {
+      "label": "M. Mihran",
+      "surface": "Identity/settings/about",
+      "rule": "Author credit; do not imply a verified authenticated session from the name."
+    },
+    {
+      "label": "Gemini Live",
+      "surface": "Provider identity",
+      "rule": "Show Active only when the actual session is active. Otherwise Inactive, Disconnected or Not configured."
+    },
+    {
+      "label": "Clock date and year",
+      "surface": "Global status",
+      "rule": "Display local configured timezone plus full date/year; clock display is not an automation schedule."
+    },
+    {
+      "label": "Microphone state",
+      "surface": "Voice/global",
+      "rule": "Reflect actual capture and selected input; Mic off is independent of speaker mute."
+    },
+    {
+      "label": "Task state and approval expiry",
+      "surface": "Task",
+      "rule": "Use runtime state/version; never an animation-derived progress claim."
+    },
+    {
+      "label": "Phone and robot",
+      "surface": "Future capability area",
+      "rule": "Optional noninteractive Planned labels. No connected badge or functional control until implemented and tested."
+    }
+  ],
+  "state_matrix": [
+    {
+      "voice": "Off",
+      "task": "Unchanged",
+      "label": "MIC OFF",
+      "visual": "Static slashed mic; no audio waveform.",
+      "controls": "Mic start through supported consent path; Status; Stop if work remains.",
+      "evidence": "Capture is actually stopped; no claim that fully off input can hear a wake command."
+    },
+    {
+      "voice": "Ready",
+      "task": "None or selected",
+      "label": "READY",
+      "visual": "Static core; provider and device availability labels.",
+      "controls": "Prepare task; Attach; Provider; Settings.",
+      "evidence": "Readiness comes from component health, not decorative animation."
+    },
+    {
+      "voice": "Listening",
+      "task": "Intake",
+      "label": "LISTENING",
+      "visual": "Cyan waveform driven only by current consented audio.",
+      "controls": "Mic off; Stop; Input device when capture can stop safely.",
+      "evidence": "Current device, capture consent and timestamp."
+    },
+    {
+      "voice": "Interpreting",
+      "task": "Planning",
+      "label": "INTERPRETING",
+      "visual": "Optional bounded progress arc; transcript remains readable.",
+      "controls": "Correct; Stop.",
+      "evidence": "Final transcript and current planning job; never invented percentages."
+    },
+    {
+      "voice": "May read review",
+      "task": "Awaiting approval",
+      "label": "REVIEW REQUIRED",
+      "visual": "Static amber frame; exact version, destination and expiry.",
+      "controls": "Approve; Decline; Defer; Correct; Read; Previous; Next.",
+      "evidence": "Current proposal and eligibility. Review expires honestly."
+    },
+    {
+      "voice": "Independent",
+      "task": "Executing or awaiting result",
+      "label": "WORKING or WAITING FOR RESULT",
+      "visual": "Blue progress marker; operation name and observed elapsed time.",
+      "controls": "Stop; Explain status; Evidence where available.",
+      "evidence": "Dispatch receipt plus response correlation. No duplicate Submit/Send."
+    },
+    {
+      "voice": "Speaking",
+      "task": "Unchanged",
+      "label": "SPEAKING",
+      "visual": "Playback waveform driven by actual output level.",
+      "controls": "Interrupt; Speaker mute; Stop.",
+      "evidence": "Playback state is separate from task execution and microphone state."
+    },
+    {
+      "voice": "Ready or speaking",
+      "task": "Verified completed",
+      "label": "VERIFIED",
+      "visual": "Success check plus verified result/path.",
+      "controls": "Evidence; Replay; View supported output.",
+      "evidence": "Independent completion checks passed."
+    },
+    {
+      "voice": "Stopped or independent",
+      "task": "Cancelled or Blocked or Failed",
+      "label": "Actual distinct outcome",
+      "visual": "Static label, reason and supported next step; no flashing.",
+      "controls": "Explain status; Evidence; safe proposal correction.",
+      "evidence": "Do not claim an already submitted action was undone."
+    },
+    {
+      "voice": "Independent",
+      "task": "Outcome unknown",
+      "label": "OUTCOME UNKNOWN",
+      "visual": "Amber uncertainty label and last observed event.",
+      "controls": "Inspect evidence; Explain status; Stop future work.",
+      "evidence": "Lock resend. Reconcile or ask for a new explicit decision; never automatic retry."
+    }
+  ],
+  "motion_timelines": [
+    {
+      "id": "M01",
+      "trigger": "Panel appearance",
+      "duration_ms": 160,
+      "normal": "Opacity only; content is operable immediately.",
+      "reduced": "Immediate static state.",
+      "bound": "No cinematic startup blocking task controls."
+    },
+    {
+      "id": "M02",
+      "trigger": "Hover or press",
+      "duration_ms": 100,
+      "normal": "Border/fill change; no scale or button movement.",
+      "reduced": "Immediate state.",
+      "bound": "Pointer decoration does not create authorization."
+    },
+    {
+      "id": "M03",
+      "trigger": "Listening or speaking",
+      "duration_ms": null,
+      "normal": "Real audio envelope at capped 30 fps; no fabricated waveform.",
+      "reduced": "Static state label plus optional numeric level.",
+      "bound": "Only while the corresponding real audio stream exists."
+    },
+    {
+      "id": "M04",
+      "trigger": "Planning or waiting",
+      "duration_ms": 1200,
+      "normal": "Optional slow progress arc; textual stage always visible.",
+      "reduced": "Static working icon and stage text.",
+      "bound": "Loop only for an active job; no fake percent or completion countdown."
+    },
+    {
+      "id": "M05",
+      "trigger": "Approval pending",
+      "duration_ms": 0,
+      "normal": "Static amber review. Update expiry text at 1 Hz if relevant.",
+      "reduced": "Same.",
+      "bound": "No pulsing approval button; paging does not extend expiry."
+    },
+    {
+      "id": "M06",
+      "trigger": "Verified success",
+      "duration_ms": 180,
+      "normal": "One check fade, then static receipt.",
+      "reduced": "Immediate check.",
+      "bound": "Only after verification, not after dispatch."
+    },
+    {
+      "id": "M07",
+      "trigger": "Stop or error",
+      "duration_ms": 0,
+      "normal": "Immediate state change; static reason, no shake or flash.",
+      "reduced": "Same.",
+      "bound": "Input acknowledgement and backend cancellation are distinct; show Stopping until observed."
+    }
+  ],
+  "panel_states": [
+    {
+      "state": "Data",
+      "rule": "Show observed values with units, source and update time; distinguish current from cached.",
+      "example": "CPU 24% · updated 2 s ago (only if observed)."
+    },
+    {
+      "state": "Empty",
+      "rule": "Say what is absent and offer the smallest supported next action.",
+      "example": "No files staged · Attach file."
+    },
+    {
+      "state": "Loading",
+      "rule": "Retain layout; attach the indicator to a real request and preserve readable labels.",
+      "example": "Refreshing news · source request in progress."
+    },
+    {
+      "state": "Error",
+      "rule": "Show component, cause and safe next step. Retain the task receipt.",
+      "example": "Microphone unavailable · choose an available device."
+    },
+    {
+      "state": "Disconnected",
+      "rule": "Mark last known data stale and show time; never keep Connected styling.",
+      "example": "Provider disconnected · last status 2 min ago."
+    },
+    {
+      "state": "Outcome unknown",
+      "rule": "Do not offer a blind resend; preserve the last known external-action receipt.",
+      "example": "Submission status unknown · inspect evidence."
+    },
+    {
+      "state": "Planned",
+      "rule": "Future phone/robot panels are labelled Planned and cannot execute commands.",
+      "example": "Phone task review · planned integration."
+    }
+  ],
+  "language_examples": [
+    {
+      "intent": "Stop",
+      "tamil": "நிறுத்து",
+      "tanglish": "Stop pannu",
+      "english": "Stop JARVIS",
+      "rule": "Map to the current Stop handler; no new authority."
+    },
+    {
+      "intent": "Read review",
+      "tamil": "இந்த வேலை விவரத்தை வாசி",
+      "tanglish": "Indha task review-a vaasi",
+      "english": "Read the full review",
+      "rule": "Read-only. Test actual recognition separately."
+    },
+    {
+      "intent": "Approval",
+      "tamil": "தற்போதைய task code உடன் ஒப்புதல்",
+      "tanglish": "Current task code-oda approve",
+      "english": "Approve task [current spoken code]",
+      "rule": "Illustrative intent labels only; accept only the implemented and tested exact code grammar."
+    }
+  ],
+  "pages": [
+    {
+      "title": "Voice and task interaction states",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Proposed interaction contract for the existing M-CORE UI. Voice, microphone, playback and task states are independent. Every control remains subject to current capability and code-enforced authority; visual eligibility alone cannot execute an action."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "State",
+            "HUD presentation",
+            "Interaction and evidence"
+          ],
+          "widths": [
+            1.2,
+            2.3,
+            3.6
+          ],
+          "rows": [
+            [
+              "Mic off",
+              "Static slashed mic; no waveform.",
+              "Capture is stopped. Voice reactivation needs a separate consented wake path; fully off input cannot hear a command."
+            ],
+            [
+              "Listening",
+              "Cyan waveform from real input.",
+              "Show selected input and transcript. Mic off and Stop remain available."
+            ],
+            [
+              "Interpreting",
+              "Readable transcript and stage.",
+              "Allow correction and Stop. Do not invent progress percentages."
+            ],
+            [
+              "Review required",
+              "Static amber exact review.",
+              "Read, page, correct, approve, decline or defer the current version. Expiry is not extended by reading."
+            ],
+            [
+              "Working or waiting",
+              "Blue marker and observed stage.",
+              "Stop and status explanation remain available. Prevent duplicate submission."
+            ],
+            [
+              "Speaking",
+              "Actual playback state.",
+              "Interrupt stops speech. Speaker mute does not stop capture or undo a task."
+            ],
+            [
+              "Verified",
+              "Success check and receipt.",
+              "Show actual result/path only after independent verification."
+            ],
+            [
+              "Stopped or uncertain",
+              "Distinct outcome and reason.",
+              "Separate Cancelled, Blocked, Failed and Outcome unknown. Uncertainty locks resend."
+            ]
+          ]
+        },
+        {
+          "type": "p",
+          "text": "The 38-control inventory defines labels, purpose, enable rules, spoken equivalents and visual state by surface. English control labels remain stable; tested Tamil and Tanglish phrases map to the same intent. Exact task approval still requires the current spoken code and session rules."
+        }
+      ]
+    },
+    {
+      "title": "Motion and panel state patterns",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Use motion to explain a real state change. Decorative rings, sweeps and glow never represent microphone capture, permission or measured progress. All timings below are proposed targets, not measured application results."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Transition",
+            "Normal target",
+            "Reduced motion"
+          ],
+          "widths": [
+            2,
+            2.75,
+            2.35
+          ],
+          "rows": [
+            [
+              "Panel appearance",
+              "160 ms opacity; immediately operable.",
+              "Immediate static content."
+            ],
+            [
+              "Hover and press",
+              "100 ms border/fill change.",
+              "Immediate state."
+            ],
+            [
+              "Audio activity",
+              "Actual envelope capped at 30 fps.",
+              "Static label and optional level."
+            ],
+            [
+              "Planning or waiting",
+              "Optional 1200 ms slow arc.",
+              "Static working icon and text."
+            ],
+            [
+              "Approval pending",
+              "Static review; expiry text at 1 Hz.",
+              "Same, with no pulse."
+            ],
+            [
+              "Success or stop",
+              "180 ms success fade; Stop immediate.",
+              "Immediate static result."
+            ]
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Panel state",
+            "Required pattern"
+          ],
+          "widths": [
+            1.35,
+            5.75
+          ],
+          "rows": [
+            [
+              "Data",
+              "Observed value, units, source and update time."
+            ],
+            [
+              "Empty",
+              "State what is absent and one supported next action."
+            ],
+            [
+              "Loading",
+              "Stable layout and indicator tied to a real request."
+            ],
+            [
+              "Error",
+              "Specific cause, retained receipt and safe recovery."
+            ],
+            [
+              "Disconnected",
+              "Stale badge and last update time; no Connected glow."
+            ],
+            [
+              "Outcome unknown",
+              "Last observed event; no blind resend control."
+            ],
+            [
+              "Planned",
+              "Future phone/robot areas remain noninteractive."
+            ]
+          ]
+        },
+        {
+          "type": "p",
+          "text": "Provide an explicit Reduce motion control and honor an available OS preference. Avoid parallax, camera shake, flashing and continuous text scrolling. Automatic nonessential movement or updating needs pause/stop/hide or update-frequency control as applicable; preserve essential state accuracy. [A06] [A07]"
+        }
+      ]
+    },
+    {
+      "title": "Accessibility and performance targets",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Use WCAG 2.2 web criteria as design references for the native Qt interface. These colors and targets do not certify application conformance. Validate the real rendered controls, focus, scaling and assistive-technology behavior."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Role",
+            "Opaque color",
+            "Against panel 081522"
+          ],
+          "widths": [
+            2.3,
+            1.8,
+            3
+          ],
+          "rows": [
+            [
+              "Main text",
+              "#EAF7FF",
+              "16.8729:1"
+            ],
+            [
+              "Muted text",
+              "#9CB5C6",
+              "8.6251:1"
+            ],
+            [
+              "Cyan accent",
+              "#39E7FF",
+              "12.3157:1"
+            ],
+            [
+              "Control border",
+              "#4B7185",
+              "3.5066:1"
+            ]
+          ]
+        },
+        {
+          "type": "p",
+          "text": "Calculated from sRGB relative luminance. Main and muted text exceed the 4.5:1 normal-text reference. The proposed control border also gives 3.1622:1 on raised 0C2030, above the 3:1 essential-control reference. Keep these colors opaque; glow and thin decorative lines are not the essential boundary. Filled accent buttons use dark 030810 text. [A01] [A02]"
+        },
+        {
+          "type": "p",
+          "text": "Use a persistent 2-DIP cyan focus outline with a dark separation gap; keep focus and Stop unobscured. Label icons, maintain logical focus order and return focus when a sheet closes. Preserve keyboard fallback while the primary supported workflow remains voice-only. [A03] [A04]"
+        },
+        {
+          "type": "p",
+          "text": "Choose 44 by 44 logical-pixel hit areas and 8-pixel gaps as project targets. W3C's web minimum is 24 by 24 CSS pixels with exceptions; 44 is this design's stronger usability choice, not a claim about native Qt compliance. [A05]"
+        },
+        {
+          "type": "p",
+          "text": "Disabled controls show a lock or disabled symbol and a specific reason, not dimming alone. Proposed disabled text 748B9A still gives 5.1743:1 on panel. Inactive web controls have contrast exceptions, but critical explanations remain readable. [A01] [A02]"
+        },
+        {
+          "type": "p",
+          "text": "Proposed measurement targets: input acknowledgement within 100 ms; state-label update within 250 ms of a received backend event; audio/motion rendering capped at 30 fps; display-age labels at 1 Hz; retain the current five-second system sampler unless a measured need justifies a change; pause decorative rendering when hidden. Measure on Mihran's actual PC at 100%, 125%, 150% and 200% scaling. Stop dispatch must never wait for an animation."
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "A01",
+      "title": "W3C WCAG 2.2 Contrast Minimum",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
+      "use": "Normal text 4.5:1; large text 3:1; inactive-component exception."
+    },
+    {
+      "id": "A02",
+      "title": "W3C WCAG 2.2 Non text Contrast",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html",
+      "use": "Essential control/graphic information 3:1 against adjacent colors; evaluate real states."
+    },
+    {
+      "id": "A03",
+      "title": "W3C WCAG 2.2 Focus Visible",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html",
+      "use": "Visible, persistent keyboard focus indication."
+    },
+    {
+      "id": "A04",
+      "title": "W3C WCAG 2.2 Focus Not Obscured Minimum",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum",
+      "use": "Focused component must not be entirely hidden by author-created content."
+    },
+    {
+      "id": "A05",
+      "title": "W3C WCAG 2.2 Target Size Minimum",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum",
+      "use": "24 by 24 CSS pixels with exceptions; 44 by 44 is enhanced threshold."
+    },
+    {
+      "id": "A06",
+      "title": "W3C WCAG 2.2 Animation from Interactions",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html",
+      "use": "AAA criterion allowing nonessential interaction motion to be disabled."
+    },
+    {
+      "id": "A07",
+      "title": "W3C WCAG 2.2 Pause Stop Hide",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html",
+      "use": "Control automatic movement lasting over five seconds and automatic updates as applicable."
+    }
+  ]
+}
