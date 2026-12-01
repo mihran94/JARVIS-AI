@@ -249,3 +249,18 @@ class ProviderControl(QObject):
             self.workflow.cancel('The request was cancelled.')
         if self.worker is not None:
             self.worker.halt.set()
+
+    def shutdown(self):
+        """Stop the worker when the window closes.
+
+        The worker thread has to be finished before Qt destroys it, or the
+        thread is torn down while it is still running.
+        """
+        self.stop()
+        worker = self.worker
+        if worker is None:
+            return
+        worker.halt.set()
+        worker.wait(3000)
+        self.worker = None
+        self.busy = False
