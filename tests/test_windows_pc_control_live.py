@@ -29,6 +29,7 @@ import ctypes
 from ctypes import wintypes
 import os
 import subprocess
+import sys
 import time
 
 import pytest
@@ -49,7 +50,12 @@ _LIVE_REASON = ('The live Windows PC Control run needs JARVIS_WINDOWS_PC_LIVE=1,
                 'because it takes the focus of the machine and types into a '
                 'real editor.')
 
-user32 = ctypes.WinDLL('user32', use_last_error=True)
+#: This file drives Windows applications, so it is Windows only. It has to
+#: be *collectable* everywhere, though: a module that cannot be imported
+#: breaks the whole run, not just this file.
+pytestmark = pytest.mark.skipif(sys.platform != 'win32',
+                                reason='The live Windows PC Control run is Windows only.')
+
 KEYEVENTF_KEYUP = 0x0002
 VK_MENU = 0x12
 
@@ -69,6 +75,11 @@ class _Input(ctypes.Structure):
     _fields_ = [('type', wintypes.DWORD), ('value', _InputUnion)]
 
 
+def user32():
+    """The Windows user interface library."""
+    return ctypes.WinDLL('user32', use_last_error=True)
+
+
 def unlock_foreground():
     """Let this process take the foreground, the way a human's Alt press does."""
     events = (_Input * 2)(
@@ -77,38 +88,40 @@ def unlock_foreground():
         _Input(type=1, value=_InputUnion(ki=_KeyInput(wVk=VK_MENU, wScan=0,
                                                          dwFlags=KEYEVENTF_KEYUP,
                                                          time=0, dwExtraInfo=None))))
-    user32.SendInput(2, events, ctypes.sizeof(_Input))
+    user32().SendInput(2, events, ctypes.sizeof(_Input))
 
 
 def windows_named(title):
     """The visible top-level windows with that title."""
     found = []
+    library = user32()
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def collect(hwnd, _):
-        if not user32.IsWindowVisible(hwnd):
+        if not library.IsWindowVisible(hwnd):
             return True
         label = ctypes.create_unicode_buffer(512)
-        user32.GetWindowTextW(hwnd, label, len(label))
+        library.GetWindowTextW(hwnd, label, len(label))
         if label.value == title:
             pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            library.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             found.append((pid.value, hwnd))
         return True
 
-    user32.EnumWindows(collect, 0)
+    library.EnumWindows(collect, 0)
     return found
 
 
 def bring_forward(title):
     """Bring the window with that title to the front and return its process."""
+    library = user32()
     for _ in range(6):
         found = windows_named(title)
         if found:
             pid, handle = found[0]
             unlock_foreground()
-            user32.ShowWindow(handle, 9)          # SW_RESTORE
-            user32.SetForegroundWindow(handle)
+            library.ShowWindow(handle, 9)          # SW_RESTORE
+            library.SetForegroundWindow(handle)
             time.sleep(1.0)
             if win_controls.foreground_window() == handle:
                 return pid

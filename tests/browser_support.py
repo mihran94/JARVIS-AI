@@ -17,6 +17,7 @@ The answers are worked out once per session and then remembered.
 from __future__ import annotations
 
 import http.server
+from pathlib import Path
 import tempfile
 import threading
 
@@ -72,12 +73,40 @@ def browser_can_start() -> bool:
 
 
 def _probe_browser_download() -> bool:
-    """Whether the browser on this machine really fetches a file."""
+    """Whether the browser on this machine really fetches a file.
+
+    The probe fetches over HTTPS with a self-signed certificate, exactly
+    as the download tests do, because that is the case that has to work.
+    A browser that cancels the download — the Chromium in a Linux
+    container does — fails the probe, and the tests that depend on it are
+    then skipped with the reason rather than failing for the wrong one.
+    """
     from automation import browser
     if not browser.browser_available():
         return False
     try:
         from playwright.async_api import async_playwright
+    except Exception:
+        return False
+    try:
+        from remote.certificate import find_openssl
+    except Exception:
+        return False
+    openssl = find_openssl()
+    if not openssl:
+        return False
+
+    import ssl
+    import subprocess
+
+    scratch = Path(tempfile.mkdtemp(prefix='jarvis-download-probe-'))
+    certificate, key = scratch / 'cert.pem', scratch / 'key.pem'
+    try:
+        subprocess.run(
+            [openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+             '-keyout', str(key), '-out', str(certificate), '-days', '2',
+             '-subj', '/CN=127.0.0.1'],
+            check=True, capture_output=True, timeout=120)
     except Exception:
         return False
 
@@ -105,9 +134,16 @@ def _probe_browser_download() -> bool:
             self.wfile.write(body)
 
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        context.load_cert_chain(certificate, key)
+    except Exception:
+        server.shutdown()
+        return False
+    server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    url = f'http://127.0.0.1:{server.server_address[1]}/probe.txt'
+    url = f'https://127.0.0.1:{server.server_address[1]}/probe.txt'
 
     async def probe():
         driver = None
@@ -116,7 +152,7 @@ def _probe_browser_download() -> bool:
             context = await driver.chromium.launch_persistent_context(
                 tempfile.mkdtemp(prefix='jarvis-download-probe-'),
                 headless=True, accept_downloads=True, timeout=45000,
-                **browser.system_browser())
+                ignore_https_errors=True, **browser.system_browser())
             page = context.pages[0] if context.pages else await context.new_page()
             await page.goto(url.replace('/probe.txt', '/'), wait_until='domcontentloaded',
                            timeout=20000)
