@@ -536,18 +536,41 @@ async def run_provider_workflow(session, plan, workflow, *, check=lambda: None,
 
 
 async def _wait_for_answer(driver, workflow, snapshot, check, timeout, settle, poll):
-    """Read the answer until it stops changing, or the time runs out."""
+    """Read the answer until it stops changing, or the time runs out.
+
+    The answer is accepted only when the provider's own stop control says
+    it has finished writing **and** two reads taken after that moment
+    agree. A provider that is still writing is never taken for finished,
+    and a part of the answer that was written before the provider stopped
+    is never reported as the whole answer: the answer is read again once
+    the provider says it is done.
+    """
     deadline = time.monotonic() + max(timeout, 0.0)
     last = ''
     stable_since = None
+    confirmed = None
     while True:
         check()
         text = (await driver.read_new_answer(snapshot)).strip()
         complete = await driver.generation_complete()
+        if complete:
+            # The provider has stopped. The answer is read again now, so
+            # that a part written a moment before it stopped is not taken
+            # for the whole answer.
+            after = (await driver.read_new_answer(snapshot)).strip()
+            if after and after != text:
+                text = after
+            if confirmed is not None and confirmed == text:
+                # Two reads after the provider finished agree with each
+                # other, and the answer has not changed for a while.
+                if stable_since is not None and (
+                        time.monotonic() - stable_since) >= settle:
+                    return workflow.accept_answer(text)
+            confirmed = text
         if text and text != last:
             last = text
             stable_since = time.monotonic()
-        elif text and complete and stable_since is not None and (
+        elif text and complete and confirmed == text and stable_since is not None and (
                 time.monotonic() - stable_since) >= settle:
             return workflow.accept_answer(text)
         if time.monotonic() >= deadline:

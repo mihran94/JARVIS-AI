@@ -28,11 +28,11 @@ import pytest
 from automation.browser import BrowserSession, BrowserTaskError
 from automation.provider_session import (ProviderBoundaryError, ProviderControlError,
                                          ProviderSession)
+from browser_support import BROWSER_REASON, browser_can_start
 
-_BROWSER_PROBE = None
-_BROWSER_REASON = ('A real browser is required for this test: Chromium or '
-                   'Chrome has to be installed and able to start on this '
-                   'machine.')
+#: The browser part runs only where a real Chromium or Chrome can start.
+_browser_can_start = browser_can_start
+_BROWSER_REASON = BROWSER_REASON
 
 #: A provider page that already holds an earlier answer, streams a new one,
 #: and shows a stop control while it is writing.
@@ -102,44 +102,8 @@ SILENT_PAGE = """<!doctype html>
 
 
 def _browser_can_start():
-    global _BROWSER_PROBE
-    if _BROWSER_PROBE is None:
-        _BROWSER_PROBE = _probe_browser_start()
-    return _BROWSER_PROBE
-
-
-def _probe_browser_start():
-    from automation import browser
-    if not browser.browser_available():
-        return False
-    try:
-        from playwright.async_api import async_playwright
-    except Exception:
-        return False
-
-    async def probe():
-        driver = None
-        try:
-            driver = await async_playwright().start()
-            context = await driver.chromium.launch_persistent_context(
-                tempfile.mkdtemp(prefix='jarvis-provider-probe-'),
-                headless=True, accept_downloads=False, timeout=45000,
-                **browser.system_browser())
-            await context.close()
-            return True
-        except Exception:
-            return False
-        finally:
-            if driver is not None:
-                try:
-                    await driver.stop()
-                except Exception:
-                    pass
-
-    try:
-        return asyncio.run(probe())
-    except Exception:
-        return False
+    """Whether a real browser can start on this machine."""
+    return browser_can_start()
 
 
 def _https_server(tmp_path):
