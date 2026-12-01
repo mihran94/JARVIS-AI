@@ -30,6 +30,7 @@ from core.language_policy import (AUTO as LANGUAGE_AUTO, ReplyLanguagePolicy,
 from desktop.conversation_plan import (ConversationPlan, Step, extract_suggested_plan,
                                        parse_plan as parse_conversation_plan)
 from desktop.browser_control import BrowserControl
+from desktop.provider_browser import ProviderControl
 from developer_studio.inspection import inspect_project
 from core.assistant_capabilities import (conversation_context, summary as capability_summary,
                                        system_context as capability_context)
@@ -496,6 +497,7 @@ class Window(QMainWindow):
         self.router = ProviderRouter()
         self.policy = Policy(self.store.get('security:approval_mode'))
         self.browser = BrowserControl(self)
+        self.browser_provider = ProviderControl(self)
         self.research_dialog = None
         self.vault = Vault()
         self.gateway = Gateway(self.policy, self.store)
@@ -1688,7 +1690,8 @@ class Window(QMainWindow):
                 or self.handle_voice_review_navigation(text)
                 or self.defer_capcut_voice_command(text)
                 or self.prepare_spoken_capcut(text)
-                or self.prepare_spoken_calculation(text)):
+                or self.prepare_spoken_calculation(text)
+                or self.prepare_spoken_provider(text)):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
             self.prime_chat.assistant.show_heard(text)
@@ -6324,6 +6327,15 @@ class Window(QMainWindow):
         self.finish_chat_launch(decision.approved)
         return True
 
+    def prepare_spoken_provider(self, text):
+        """A spoken request for Gemini or ChatGPT becomes a reviewed request.
+
+        Nothing is sent here. The request is turned into a plan, the plan
+        is shown with the exact website, prompt and file, and the owner
+        approves it before the browser is touched at all.
+        """
+        return self.browser_provider.prepare(text)
+
     def prepare_spoken_calculation(self, text):
         """A bounded calculation may create a review, never execute itself."""
         if self.spoken_approval_source() is None or suggestion_argument(text) is not None:
@@ -8707,6 +8719,10 @@ class Window(QMainWindow):
                 self.browser.stop()
                 self.prompt.clear()
                 return
+            if self.browser_provider.workflow is not None:
+                self.browser_provider.stop()
+                self.prompt.clear()
+                return
             cancelled = self.conversation_plan.cancel()
             cancelled = self.cancel_launch_verification() or cancelled
             if not cancelled and self.chat_launch is not None:
@@ -9231,6 +9247,7 @@ class Window(QMainWindow):
         if self.live_voice is not None:
             self.live_voice.stop()
         self.browser.stop()
+        self.browser_provider.stop()
         if self.coding_mission_worker is not None:
             self.coding_mission_worker.cancel()
         if self.research_dialog:
