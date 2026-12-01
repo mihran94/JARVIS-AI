@@ -327,6 +327,19 @@ def environment():
 
 _SUMMARY = re.compile(r'^=+\s*(.*?)\s*=+\s*$', re.MULTILINE)
 _COUNT = re.compile(r'(\d+)\s+(passed|failed|error|errors|skipped)')
+_SKIP_LINE = re.compile(r'^SKIPPED \[\d+\] .*?:\d+: (.*)$', re.MULTILINE)
+
+
+def _skip_reasons(output, limit=3):
+    """The reasons the checks were skipped, in the owner's words."""
+    reasons = []
+    for reason in _SKIP_LINE.findall(output):
+        reason = reason.strip()
+        if reason and reason not in reasons:
+            reasons.append(reason)
+        if len(reasons) >= limit:
+            break
+    return '; '.join(reasons)
 
 
 def has_pytest(python):
@@ -416,7 +429,7 @@ def run_targets(targets, scratch, name='row', python=None, extra_path='', extra_
     # directory above it has to exist before it starts.
     (scratch / 'tests').mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        [python or sys.executable, '-m', 'pytest', '-q', '--tb=no', '-rf',
+        [python or sys.executable, '-m', 'pytest', '-q', '--tb=no', '-rf', '-rs',
          '-p', 'no:cacheprovider', '--basetemp', str(scratch / 'tests' / name), *targets],
         cwd=ROOT, env=env, capture_output=True, text=True)
     output = (result.stdout or '') + (result.stderr or '')
@@ -431,10 +444,16 @@ def run_targets(targets, scratch, name='row', python=None, extra_path='', extra_
     if not counts.get('passed'):
         return BLOCKED, 'no test ran', output
     note = f"{counts['passed']} passed"
-    if counts.get('skipped'):
-        note += f", {counts['skipped']} skipped"
     if counts.get('xfailed'):
         note += f", {counts['xfailed']} expected-failure"
+    if counts.get('skipped'):
+        # A skipped check is a check that was not observed, so the row is
+        # not a full pass. It is PARTIAL, and the reason is written down.
+        reasons = _skip_reasons(output)
+        note += f", {counts['skipped']} skipped"
+        if reasons:
+            note += f" ({reasons})"
+        return PARTIAL, note, output
     return PASS, note, output
 
 
@@ -480,6 +499,14 @@ def build_report(results, env, elapsed):
              'Every row is one line of the acceptance sheet. The verdict is '
              '**PASS**, **FAIL**, **PARTIAL**, **NOT RUN** or **BLOCKED**, and a '
              'row is never given a verdict that was not observed.',
+             '',
+             '**PASS** means every check of that row ran and passed. **PARTIAL** '
+             'means every check that ran passed, but one or more of them was '
+             'skipped, so a scenario was not observed; the reason is written '
+             'down next to the verdict. **FAIL** means a check failed. '
+             '**BLOCKED** means the checks could not be run at all. **NOT RUN** '
+             'means the row needs a person, a microphone, a provider account, a '
+             'CapCut project, an iPhone or an hour of runtime.',
              '']
     lines += ['## The environment', '',
               f"- Commit: `{env['commit'] or 'unknown'}`",

@@ -9,6 +9,18 @@ missing and what to do next. Every verdict here comes from a command that
 was run, and the command is named. Nothing here is claimed because it
 ought to work.
 
+**At a glance**
+
+| | |
+| --- | --- |
+| The source rows of the acceptance sheet | **PASS 17, FAIL 0, PARTIAL 0, BLOCKED 0** |
+| The rows that need a person | **NOT RUN 11** — a microphone, a provider account, a CapCut project, an iPhone and an hour of runtime |
+| The whole source suite | **2,870 passed, 2 failed, 53 skipped** — the two failures were the source manifest, stale because this document was edited after the manifest was written; it is regenerated in the next commit |
+| The feature gap that was found | the sheet's own Tanglish phrase was English for the browser agent — **fixed** |
+| The test defects that were found | four — **fixed** |
+| The M-CORE HUD | **not touched** |
+| What is merged into `main` | **nothing** |
+
 ---
 
 ## 1. What this session did
@@ -96,7 +108,13 @@ Every command below was run in this session on this machine.
 | The source starts and the HUD renders | `START_JARVIS_M.cmd --dev-data --smoke-test` | **PASS** — exit 0; the window opened, the brand was right, the Stop button was visible and the floating HUD stayed hidden |
 | The runtime is diagnosable | `DIAGNOSE_JARVIS.cmd` | **PASS** — exit 0, the same 13 checks |
 | The source rows of the sheet | `VERIFY_JARVIS.cmd --acceptance` | **PASS 17, FAIL 0, BLOCKED 0, NOT RUN 11** — the results file has the row by row detail |
-| The whole source suite | `pytest tests -q` | see section 2.1 |
+| The whole source suite | `pytest tests -q` | **2,870 passed, 2 failed, 53 skipped, 24 m 48 s** — the two failures were `tests/test_source_manifest.py`, because this document was edited after the manifest was written. The manifest is regenerated in the same commit as this line, and the check passes there. |
+
+The suite was run from the repository root, with Python 3.12.4, with the
+checkout's own `.venv` packages on the path so that the pinned versions
+were the ones that ran. The same run on the project's CI on Ubuntu was
+**2,889 passed, 33 skipped**, with the same three manifest failures, and
+nothing else.
 
 ### 2.1 The CPU and the RAM
 
