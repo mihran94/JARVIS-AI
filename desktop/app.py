@@ -37,6 +37,14 @@ from desktop.attachments import (AttachmentError, as_untrusted_context,
                                  stage_files, stage_folder)
 from desktop.studio_inbox import StudioInboxDialog
 from memory.memory_service import MemoryService
+from core.knowledge_runtime import KnowledgeRuntime
+from core.creator_task import (
+    COMPLETED as CREATOR_COMPLETED,
+    FAILED as CREATOR_FAILED,
+    PLANNING as CREATOR_PLANNING,
+    WORKING as CREATOR_WORKING,
+    CreatorTaskStore,
+)
 from desktop.bridge_panel import BridgePanel
 from desktop.memory_page import MemoryPanel
 from desktop.history_backup_settings import HistoryBackupPanel
@@ -62,6 +70,7 @@ from providers import task_brain
 from providers import pricing
 from desktop import prime_theme
 from desktop.omega_visuals import DEFAULT_THEME, THEMES as OMEGA_THEMES, theme_sheet
+from desktop.mcore_binding import MCoreBinding
 from desktop.blue_orb import BlueOrb
 from desktop.omega import Omega
 from desktop.mission_panel import MissionPanel
@@ -458,6 +467,11 @@ class Window(QMainWindow):
         self.interface_theme = saved_theme if isinstance(saved_theme, str) and saved_theme in OMEGA_THEMES else DEFAULT_THEME
         self.setStyleSheet(theme_sheet(self.interface_theme))
         self.memory_service = MemoryService(self.root / 'history.sqlite3')
+        self.knowledge_service = KnowledgeRuntime(self.store)
+        # One durable record for a creator job, so the stages of a workflow
+        # survive a restart instead of living only in the window.
+        self.creator_tasks = CreatorTaskStore(self.root / 'creator-tasks.json')
+        self.video_creator_task = None
         self.router = ProviderRouter()
         self.policy = Policy(self.store.get('security:approval_mode'))
         self.browser = BrowserControl(self)
@@ -2449,6 +2463,8 @@ class Window(QMainWindow):
         """Refresh the HUD and cache the same snapshot for local chat commands."""
         data = snapshot(self.root, self.cpu_sampler)
         data['network_status'] = format_network(self.network_sampler.sample())
+        self.system_metrics_data = data
+        self.system_metrics_updated_at = datetime.now().isoformat(timespec='seconds')
         self.system_summary = format_snapshot(data)
         self.system_metrics_label.setText(self.system_summary)
         self.dashboard_metrics.setText(self.system_summary)
@@ -2473,6 +2489,22 @@ class Window(QMainWindow):
                                   '—' if cpu is None else f'{cpu:.0f}%')
             hud.strip.set_reading('ram', None if ram is None else ram / 100.0,
                                   '—' if ram is None else f'{ram:.0f}%')
+        self.refresh_mcore_state()
+
+    def refresh_mcore_state(self):
+        """Bind the HUD and its controls to the M-CORE contract and state model.
+
+        The contract decides what each control may do right now and carries
+        the reason that can be read aloud. The state model decides what the
+        HUD is allowed to draw. Both are resolved from what this window
+        actually observed, so neither can claim a connection or a reading
+        that does not exist.
+        """
+        binding = getattr(self, 'mcore_binding', None)
+        if binding is None:
+            binding = MCoreBinding(self)
+            self.mcore_binding = binding
+        return binding.apply()
 
     def handle_developer_command(self, text, *, spoken=None):
         """Dispatch only known commands through existing approval-gated features."""
@@ -2703,6 +2735,7 @@ class Window(QMainWindow):
                          self.voice_panel.consent.listener)
             hud.strip.set_mic('The microphone is muted.' if muted else mic_state, output_muted)
         self.refresh_prime_state(refresh_motion=False)
+        self.refresh_mcore_state()
 
     def answer_spoken_system_command(self, command):
         if self.worker is not None:
@@ -3677,6 +3710,10 @@ class Window(QMainWindow):
         self.video_status = QLabel('Subtitle timing is estimated. Review it against the recorded voiceover.')
         self.video_status.setWordWrap(True)
         layout.addWidget(self.video_status)
+        self.creator_status = QLabel('')
+        self.creator_status.setWordWrap(True)
+        self.creator_status.setObjectName('systemMetrics')
+        layout.addWidget(self.creator_status)
         sheet_row = QHBoxLayout()
         self.video_sheet_kind = QComboBox()
         self.video_sheet_kind.addItems(
@@ -3777,6 +3814,45 @@ class Window(QMainWindow):
             self.start_worker(provider, model, key, messages, 'video_plan')
 
         self.notify(operation)
+
+    # -- the durable creator task ------------------------------------------
+    def start_creator_task(self, request, *, expected_outputs=()):
+        """Open the durable record of one creator job.
+
+        A research run, a plan, an edit and a delivery are stages of one job.
+        The record keeps them together and survives a restart, so the owner
+        can see what is still open after the window is closed.
+        """
+        task = self.creator_tasks.create(
+            request,
+            stages=('planning', 'research', 'assets', 'editing', 'revision', 'delivery'),
+            expected_outputs=tuple(expected_outputs))
+        self.video_creator_task = task
+        self.creator_tasks.set_stage(task, 'planning', CREATOR_WORKING,
+                                     detail='The plan is being produced.')
+        self.refresh_creator_status()
+        return task
+
+    def record_creator_stage(self, name, status, *, detail='', receipt=None):
+        """Record the state of one stage of the current creator task."""
+        task = getattr(self, 'video_creator_task', None)
+        if task is None:
+            return None
+        stage = self.creator_tasks.set_stage(task, name, status, detail=detail, receipt=receipt)
+        self.refresh_creator_status()
+        return stage
+
+    def refresh_creator_status(self):
+        """Show the stages of the creator task, exactly as they are recorded."""
+        label = getattr(self, 'creator_status', None)
+        if label is None:
+            return
+        task = getattr(self, 'video_creator_task', None)
+        if task is None:
+            label.setText('')
+            return
+        stages = '  ·  '.join(f'{stage.name}: {stage.status}' for stage in task.stages)
+        label.setText('CREATOR TASK  /  ' + stages)
 
     def refresh_video_sheet(self):
         """Fill the copy area with the sheet the owner chose.
@@ -4103,6 +4179,8 @@ class Window(QMainWindow):
         self.store.finish(self.chat_task, 'running')
         self.worker = VideoExportWorker(operation, self)
         self.video_result_prefix = result_prefix
+        self.record_creator_stage('delivery', CREATOR_WORKING,
+                                  detail='The reviewed export is running.')
         self.worker.result.connect(self.on_video_export_result)
         self.worker.finished.connect(self.on_finished)
         self.video_status.setText(message)
@@ -4119,6 +4197,11 @@ class Window(QMainWindow):
     def on_video_export_result(self, status, detail):
         self.store.finish(self.chat_task, status)
         self.video_status.setText(self.video_result_prefix + detail if status == 'completed' else detail)
+        self.record_creator_stage(
+            'delivery',
+            CREATOR_COMPLETED if status == 'completed' else CREATOR_FAILED,
+            detail=detail,
+            receipt={'output': detail} if status == 'completed' else None)
         self.refresh_history()
 
     def business_page(self):
@@ -7913,6 +7996,16 @@ class Window(QMainWindow):
                 messages[-1]['content'] = (
                     prompt + '\n\nRelated notes from my local memory, for reference only:\n' + notes
                 )
+            # The source passages of a project the owner named in the request.
+            # The passages carry the name of the source they came from, so an
+            # answer can be checked against the file it was taken from. A
+            # request that names no project gets no project source at all.
+            knowledge = self.knowledge_service.context_for(prompt) if use_notes else ''
+            if knowledge:
+                messages[-1]['content'] += (
+                    '\n\nSource passages from the project you named, for reference only:\n'
+                    + knowledge
+                )
             # Only the explicit one-turn checkbox grants file-content sharing.
             # A chosen path alone never uploads content. The app never saves
             # these file bytes in the conversation database.
@@ -8002,6 +8095,19 @@ class Window(QMainWindow):
                 else:
                     plan['engine'] = self.video_engine.currentText()
                     self.video_plan = uuid.uuid4().hex, plan
+                    # The shot plan is the first stage of one durable creator
+                    # job, not a separate conversation.
+                    creator = self.start_creator_task(
+                        self.video_chat_brief or self.video_brief.toPlainText())
+                    self.creator_tasks.add_evidence(
+                        creator, {'kind': 'shot_plan', 'shots': len(plan.get('shots', []))})
+                    self.record_creator_stage(
+                        'planning', CREATOR_COMPLETED,
+                        detail='Shot plan produced and shown to the owner for review.',
+                        receipt={'shots': len(plan.get('shots', []))})
+                    self.record_creator_stage(
+                        'delivery', CREATOR_PLANNING,
+                        detail='Waiting for the reviewed export.')
                     self.video_handoff_shot.addItems(
                         [f'Shot {number}' for number in range(1, len(plan['shots']) + 1)])
                     self.video_handoff_shot.setCurrentIndex(0)

@@ -59,6 +59,20 @@ from desktop.activity_panel import ActivityPanel, STATES
 from desktop.prime_theme import MONO_STACK
 
 
+def engine_with_state(window, engine: str) -> str:
+    """The engine line, carrying the state the M-CORE contract resolved.
+
+    An engine name on its own is a claim the window cannot back up: it says
+    which engine is selected, not whether that engine can answer. The M-CORE
+    state model knows whether the provider has a key, so its answer is added
+    to the line. A line that says "Gemini Live" while nothing is connected
+    is exactly the claim this removes.
+    """
+    snapshot = getattr(window, 'mcore_snapshot', None)
+    state = str(getattr(snapshot, 'provider_text', '') or '') if snapshot is not None else ''
+    return f'{engine} · {state}' if state else engine
+
+
 def build_commit() -> str:
     """Resolve the checkout revision, including detached HEAD and worktrees."""
     if getattr(sys, 'frozen', False):
@@ -1058,6 +1072,7 @@ class PrimeChat(QWidget):
             uptime = processes = 'Unavailable'
         engine = ('Gemini Live' if window.live_voice is not None and window.live_voice.active
                   else window.conversation_provider())
+        engine = engine_with_state(window, engine)
         network = (data or {}).get('network_status', 'Not measured')
         self.status_detail.setText(f'UPTIME   {uptime}\nPROCESSES   {processes}\n'
                                    f'NETWORK   {network}\nPLATFORM   {platform.system()}\nENGINE   {engine}')
@@ -1522,6 +1537,10 @@ class PrimeShell(QWidget):
         self.settings_button.clicked.connect(lambda checked: (
             self.open_section('Settings & Safety') if checked else self.settings_dialog.close()))
         layout.addWidget(self.settings_button)
+        # The JARVIS menu owns the Settings entry, so a second visible
+        # Settings control would offer the owner the same action twice. The
+        # button stays in the bar so the drawer can still open the sheet and
+        # keep its checked state in step, but it is not shown.
         self.settings_button.hide()
 
         self.menu_button = QPushButton('☷')
@@ -1554,6 +1573,7 @@ class PrimeShell(QWidget):
         self.date_label.setText(now.strftime('%A, %d %b %Y'))
         live = getattr(self.window_ref, 'live_voice', None)
         engine = 'GEMINI LIVE' if live is not None and live.active else self.window_ref.conversation_provider().upper()
+        engine = engine_with_state(self.window_ref, engine)
         mic = self.window_ref.mic_status_label()
         control = 'CONTROL ACTIVE' if self.window_ref.desktop_control_active else 'M-CORE'
         self.footer_status.setText(f'● ENGINE · {engine}     ● MIC · {mic}     ● {control}')
