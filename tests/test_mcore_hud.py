@@ -78,9 +78,11 @@ def test_a_typed_message_never_opens_the_microphone(tmp_path, monkeypatch):
     monkeypatch.setattr(window, 'send_chat_reply',
                         lambda text, **options: sent.append(text))
     try:
-        window.prompt.setPlainText('What can you do?')
+        # A plain question, and not one of the local intents: the local
+        # ones are answered on this computer, without the provider.
+        window.prompt.setPlainText('Tell me about the Moon')
         window.send()
-        assert sent == ['What can you do?']
+        assert sent == ['Tell me about the Moon']
         assert not window.prompt.toPlainText()
         assert not window.voice_panel.consent.listening
         assert window.voice_panel.worker is None
