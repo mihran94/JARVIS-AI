@@ -9,13 +9,40 @@ What the HUD says is read from the same state the rest of the application
 uses, so a check here is a check on the truth of the window.
 """
 import os
-from types import SimpleNamespace
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication
 
 from desktop.app import Window
+
+
+class FakeLiveVoice:
+    """The live voice, replaced at its boundary.
+
+    The window talks to the live voice in several places, so the stand-in
+    carries every one of them. A stand-in that is too thin is a crash in
+    a place that has nothing to do with the check.
+    """
+
+    def __init__(self, state='connecting'):
+        self.active = True
+        self.state = state
+        self.socket = None
+        self.readout = False
+        self.input = None
+        self.muted = False
+        self.stopped = []
+        self.interrupts = []
+
+    def stop(self, reason=''):
+        self.stopped.append(reason)
+
+    def set_muted(self, muted):
+        self.muted = muted
+
+    def interrupt(self):
+        self.interrupts.append('interrupt')
 
 
 def make_window(tmp_path):
@@ -28,6 +55,17 @@ def make_window(tmp_path):
     return app, window
 
 
+def close_window(app, window):
+    """Close the window and let Qt clean up after it."""
+    shell = getattr(window, 'prime_shell', None)
+    dialog = getattr(shell, 'settings_dialog', None)
+    if dialog is not None:
+        dialog.close()
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+
+
 def test_the_hud_starts_ready_and_claims_nothing(tmp_path):
     app, window = make_window(tmp_path)
     try:
@@ -38,7 +76,7 @@ def test_the_hud_starts_ready_and_claims_nothing(tmp_path):
         assert shell.provider_label.text() == (
             'Chat · ' + window.brain_label.text().removeprefix('Active brain: '))
     finally:
-        window.close()
+        close_window(app, window)
 
 
 def test_a_waiting_approval_is_shown_and_the_stop_cancels_it(tmp_path):
@@ -56,19 +94,20 @@ def test_a_waiting_approval_is_shown_and_the_stop_cancels_it(tmp_path):
         assert window.chat_launch is None
         assert shell.state_chip.text() == 'STOPPED'
     finally:
-        window.close()
+        close_window(app, window)
 
 
 def test_the_hud_does_not_claim_a_connected_live_voice(tmp_path):
     app, window = make_window(tmp_path)
-    window.live_voice = SimpleNamespace(active=True, state='connecting')
+    live = FakeLiveVoice('connecting')
+    window.live_voice = live
     try:
         window.refresh_prime_state()
         assert window.prime_state() == 'thinking'
         assert window.prime_shell.state_chip.text() == 'THINKING'
     finally:
         window.live_voice = None
-        window.close()
+        close_window(app, window)
 
 
 def test_a_typed_message_never_opens_the_microphone(tmp_path, monkeypatch):
@@ -87,4 +126,4 @@ def test_a_typed_message_never_opens_the_microphone(tmp_path, monkeypatch):
         assert not window.voice_panel.consent.listening
         assert window.voice_panel.worker is None
     finally:
-        window.close()
+        close_window(app, window)

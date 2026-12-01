@@ -27,6 +27,17 @@ def make_window(tmp_path):
     return app, window
 
 
+def close_window(app, window):
+    """Close the settings and the window, and let Qt clean up after them."""
+    shell = getattr(window, 'prime_shell', None)
+    dialog = getattr(shell, 'settings_dialog', None)
+    if dialog is not None:
+        dialog.close()
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+
+
 def test_the_settings_show_one_category_at_a_time(tmp_path):
     app, window = make_window(tmp_path)
     try:
@@ -47,7 +58,7 @@ def test_the_settings_show_one_category_at_a_time(tmp_path):
                     assert position == index, section
         assert shown == len(sections[index])
     finally:
-        window.close()
+        close_window(app, window)
 
 
 def test_the_advanced_voice_controls_come_only_when_the_owner_asks(tmp_path):
@@ -63,7 +74,7 @@ def test_the_advanced_voice_controls_come_only_when_the_owner_asks(tmp_path):
         app.processEvents()
         assert window.advanced_voice_panel.isVisibleTo(dialog)
     finally:
-        window.close()
+        close_window(app, window)
 
 
 def test_full_access_has_to_be_confirmed_and_a_decline_changes_nothing(tmp_path, monkeypatch):
@@ -79,7 +90,7 @@ def test_full_access_has_to_be_confirmed_and_a_decline_changes_nothing(tmp_path,
         assert window.store.get('security:approval_mode') == setting_before
         assert choice.currentData() == mode_before.value
     finally:
-        window.close()
+        close_window(app, window)
 
 
 def test_opening_the_settings_grants_nothing(tmp_path):
@@ -94,4 +105,4 @@ def test_opening_the_settings_grants_nothing(tmp_path):
         assert window.policy.mode is mode_before
         assert window.start_at_signin.isChecked() == startup_before
     finally:
-        window.close()
+        close_window(app, window)

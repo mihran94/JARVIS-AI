@@ -44,8 +44,17 @@ def test_the_default_suite_is_still_the_quick_one():
 def test_a_requested_suite_is_not_skipped_when_pytest_is_missing(monkeypatch, capsys):
     """A suite the owner asked for must fail loudly, not pass quietly."""
     module = load_verifier()
+    real_find_spec = module.importlib.util.find_spec
+
+    def find_spec(name, *args, **kwargs):
+        # Only pytest is made unavailable. Everything else keeps working,
+        # because the test framework looks modules up as well.
+        if name == 'pytest':
+            return None
+        return real_find_spec(name, *args, **kwargs)
+
     monkeypatch.setattr(module.subprocess, 'call', lambda *args, **kwargs: 0)
-    monkeypatch.setattr(module.importlib.util, 'find_spec', lambda name: None)
+    monkeypatch.setattr(module.importlib.util, 'find_spec', find_spec)
     assert module.run_checks(phase1=True) == 1
     assert 'FAIL' in capsys.readouterr().out
     assert module.run_checks() == 0
