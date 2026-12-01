@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc">
+<title id="title">Exact action review — M-CORE design reference by M. Mihran</title>
+<desc id="desc">Static proposed interface, sample state. No live session, recording, authority, telemetry or action is represented. Author M. Mihran.</desc>
+<defs>
+ <radialGradient id="atmosphere" cx="45%" cy="28%" r="78%"><stop stop-color="#10253A" stop-opacity=".72"/><stop offset=".56" stop-color="#06111D" stop-opacity=".46"/><stop offset="1" stop-color="#030810"/></radialGradient>
+ <linearGradient id="panelGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0C1D2D"/><stop offset="1" stop-color="#07131F"/></linearGradient>
+ <linearGradient id="logoGrad" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#EAF7FF"/><stop offset=".55" stop-color="#7FF0FF"/><stop offset="1" stop-color="#39E7FF"/></linearGradient>
+ <radialGradient id="coreHalo"><stop stop-color="#39E7FF" stop-opacity=".15"/><stop offset=".55" stop-color="#1682A0" stop-opacity=".07"/><stop offset="1" stop-color="#030810" stop-opacity="0"/></radialGradient>
+ <linearGradient id="activeWash"><stop stop-color="#39E7FF" stop-opacity=".12"/><stop offset="1" stop-color="#39E7FF" stop-opacity="0"/></linearGradient>
+ <linearGradient id="blueWash"><stop stop-color="#6E8CFF" stop-opacity=".14"/><stop offset="1" stop-color="#6E8CFF" stop-opacity=".015"/></linearGradient>
+ <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+ <filter id="tinyGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+</defs>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="#030810" stroke="none" stroke-width="1" opacity="1"/>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="url(#atmosphere)" stroke="none" stroke-width="1" opacity="1"/>
+<line x1="40" y1="108" x2="40" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="120" y1="108" x2="120" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="200" y1="108" x2="200" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="280" y1="108" x2="280" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="360" y1="108" x2="360" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="440" y1="108" x2="440" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="520" y1="108" x2="520" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="600" y1="108" x2="600" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="680" y1="108" x2="680" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="760" y1="108" x2="760" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="840" y1="108" x2="840" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="920" y1="108" x2="920" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1000" y1="108" x2="1000" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1080" y1="108" x2="1080" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1160" y1="108" x2="1160" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1240" y1="108" x2="1240" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1320" y1="108" x2="1320" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1400" y1="108" x2="1400" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1480" y1="108" x2="1480" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1560" y1="108" x2="1560" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1640" y1="108" x2="1640" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1720" y1="108" x2="1720" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1800" y1="108" x2="1800" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="1880" y1="108" x2="1880" y2="986" stroke="#213E54" stroke-width="0.55" opacity="0.14"/>
+<line x1="40" y1="146" x2="1880" y2="146" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="226" x2="1880" y2="226" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="306" x2="1880" y2="306" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="386" x2="1880" y2="386" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="466" x2="1880" y2="466" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="546" x2="1880" y2="546" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="626" x2="1880" y2="626" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="706" x2="1880" y2="706" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="786" x2="1880" y2="786" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="866" x2="1880" y2="866" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<line x1="40" y1="946" x2="1880" y2="946" stroke="#213E54" stroke-width="0.55" opacity="0.12"/>
+<path d="M0 140H18L34 124V0" fill="none" stroke="#254457" stroke-width="1" opacity="0.6" />
+<path d="M1920 940H1902L1886 956V1080" fill="none" stroke="#254457" stroke-width="1" opacity="0.6" />
+<g transform="translate(40 27) scale(0.3)">
+<path d="M4 36L36 4H156V124L124 156H4Z" fill="#0B1C2A" stroke="#254457" stroke-width="2" opacity="1" />
+<path d="M4 36L36 4H70" fill="none" stroke="#39E7FF" stroke-width="2" opacity="1" />
+<path d="M156 94V124L124 156H96" fill="none" stroke="#6E8CFF" stroke-width="2" opacity="0.65" />
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+<text x="104" y="62" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="31" font-weight="600" text-anchor="start" letter-spacing="2" opacity="1">JARVIS</text>
+<line x1="251" y1="35" x2="251" y2="70" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="273" y="61" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">M-CORE</text>
+<text x="624" y="59" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Workspace</text>
+<text x="764" y="59" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Activity</text>
+<text x="868" y="59" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Settings</text>
+<line x1="624" y1="82" x2="719" y2="82" stroke="#39E7FF" stroke-width="2" opacity="1"/>
+<text x="1880" y="46" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="end" letter-spacing="1.1" opacity="1">DESIGN REFERENCE · SAMPLE STATE</text>
+<text x="1880" y="73" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">No live session or device connection</text>
+<line x1="40" y1="104" x2="1880" y2="104" stroke="#254457" stroke-width="1" opacity="1"/>
+<rect x="40" y="133" width="310" height="236" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="40" y="128" width="310" height="236" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="58" y1="128.7" x2="332" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="64" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">SYSTEM</text>
+<line x1="64" y1="177" x2="326" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<text x="64" y="211" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">CPU</text>
+<text x="326" y="211" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Unavailable</text>
+<line x1="64" y1="225" x2="326" y2="225" stroke="#254457" stroke-width="0.75" opacity="0.55"/>
+<text x="64" y="253" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">RAM</text>
+<text x="326" y="253" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Unavailable</text>
+<line x1="64" y1="267" x2="326" y2="267" stroke="#254457" stroke-width="0.75" opacity="0.55"/>
+<text x="64" y="295" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">GPU</text>
+<text x="326" y="295" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Unavailable</text>
+<line x1="64" y1="309" x2="326" y2="309" stroke="#254457" stroke-width="0.75" opacity="0.55"/>
+<text x="64" y="337" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Temperature</text>
+<text x="326" y="337" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Unavailable</text>
+<rect x="40" y="393" width="310" height="200" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="40" y="388" width="310" height="200" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="58" y1="388.7" x2="332" y2="388.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="64" y="419" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">STATUS</text>
+<line x1="64" y1="437" x2="326" y2="437" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<circle cx="69" cy="469" r="4" fill="#668397" stroke="none" stroke-width="1" opacity="1" />
+<text x="84" y="475" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Browser disconnected</text>
+<circle cx="69" cy="513" r="4" fill="#668397" stroke="none" stroke-width="1" opacity="1" />
+<text x="84" y="519" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Phone not paired</text>
+<circle cx="69" cy="557" r="4" fill="#668397" stroke="none" stroke-width="1" opacity="1" />
+<text x="84" y="563" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Voice provider offline</text>
+<rect x="40" y="617" width="310" height="188" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="40" y="612" width="310" height="188" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="58" y1="612.7" x2="332" y2="612.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="64" y="643" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">TIME AND WEATHER</text>
+<line x1="64" y1="661" x2="326" y2="661" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<text x="64" y="708" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="46" font-weight="400" text-anchor="start" letter-spacing="-1" opacity="1">19:00</text>
+<text x="326" y="702" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="600" text-anchor="end" letter-spacing="0" opacity="1">CET</text>
+<text x="64" y="741" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0.5" opacity="1">30 NOV 2026</text>
+<g transform="translate(64 758) scale(1.0)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M7 18H6a4 4 0 1 1 1-8 6 6 0 0 1 11-2 5 5 0 0 1 0 10Z"/></g>
+<text x="101" y="777" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Weather unavailable</text>
+<text x="326" y="645" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="11" font-weight="600" text-anchor="end" letter-spacing="0.5" opacity="1">SAMPLE</text>
+<rect x="374" y="133" width="1030" height="672" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="374" y="128" width="1030" height="672" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="392" y1="128.7" x2="1386" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="396" y1="128" x2="488" y2="128" stroke="#39E7FF" stroke-width="2" opacity="0.85"/>
+<text x="398" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">TASK REVIEW</text>
+<line x1="398" y1="177" x2="1380" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<rect x="1196" y="140" width="184" height="30" rx="15" fill="#0C2030" stroke="#254457" stroke-width="0.8" opacity="1"/>
+<circle cx="1210" cy="155" r="3" fill="#FFCA72" stroke="none" stroke-width="1" opacity="1" />
+<text x="1222" y="160" fill="#FFCA72" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Awaiting review</text>
+<text x="398" y="224" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="29" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Review before sending</text>
+<text x="398" y="255" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Read or hear the complete action. Nothing has been sent.</text>
+<rect x="398" y="282" width="982" height="83" rx="11" fill="#0C2232" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="420" y="311" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">ACTION</text>
+<text x="420" y="343" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Send this prompt to ChatGPT</text>
+<rect x="1170" y="308" width="186" height="30" rx="15" fill="#0C2030" stroke="#254457" stroke-width="0.8" opacity="1"/>
+<circle cx="1184" cy="323" r="3" fill="#9CB5C6" stroke="none" stroke-width="1" opacity="1" />
+<text x="1196" y="328" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Version 2 · sample</text>
+<text x="398" y="401" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">DESTINATION</text>
+<text x="550" y="401" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">https://chatgpt.com/</text>
+<text x="1380" y="401" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Not connected</text>
+<rect x="398" y="425" width="982" height="168" rx="11" fill="#07131F" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="420" y="455" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">EXACT PROMPT</text>
+<text x="420" y="495" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Create a one-page study plan for learning Python. Use clear headings and beginner-friendly</text>
+<text x="420" y="528" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">steps. Do not include personal data.</text>
+<text x="398" y="630" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Files: None</text>
+<text x="600" y="630" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Output: No local file requested</text>
+<g transform="translate(398 650) scale(0.9583333333333334)" fill="none" stroke="#FFCA72" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="m12 2 8 4v7c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></g>
+<text x="435" y="669" fill="#FFCA72" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Download not approved. Any download needs a separate review.</text>
+<rect x="398" y="700" width="239" height="46" rx="9" fill="#081522" stroke="#344A5D" stroke-width="1" opacity="1"/>
+<text x="517.5" y="729.3" fill="#748B9A" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Approve · sample</text>
+<rect x="653" y="700" width="133" height="46" rx="9" fill="#291A2B" stroke="#9B5368" stroke-width="1" opacity="1"/>
+<text x="719.5" y="729.3" fill="#FF7B91" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Decline</text>
+<rect x="802" y="700" width="137" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<text x="870.5" y="729.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Correct</text>
+<rect x="955" y="700" width="179" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(971 712.0) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 9h4l5-5v16l-5-5H3ZM16 8c2 2 2 6 0 8M19 5c4 4 4 10 0 14"/></g>
+<text x="1055.5" y="729.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Read aloud</text>
+<rect x="1150" y="700" width="230" height="46" rx="9" fill="#081522" stroke="#344A5D" stroke-width="1" opacity="1"/>
+<text x="1265.0" y="729.3" fill="#748B9A" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Next page · none</text>
+<text x="398" y="779" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Page 1 of 1 · Say “read full action”, “correct” or “decline”.</text>
+<rect x="1428" y="133" width="452" height="672" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="1428" y="128" width="452" height="672" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="1446" y1="128.7" x2="1862" y2="128.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="1452" y="159" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">COMMUNICATIONS</text>
+<line x1="1452" y1="177" x2="1856" y2="177" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<rect x="1452" y="194" width="225" height="30" rx="15" fill="#0C2030" stroke="#254457" stroke-width="0.8" opacity="1"/>
+<circle cx="1466" cy="209" r="3" fill="#9CB5C6" stroke="none" stroke-width="1" opacity="1" />
+<text x="1478" y="214" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="0" opacity="1">Sample conversation</text>
+<rect x="1452" y="252" width="404" height="138" rx="12" fill="#0B1E2D" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="1474" y="286" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">YOU</text>
+<text x="1474" y="329" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Create a one-page Python study plan.</text>
+<rect x="1452" y="411" width="404" height="175" rx="12" fill="#0B1B29" stroke="#254457" stroke-width="1" opacity="1"/>
+<g transform="translate(1472 430) scale(0.2)">
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+<text x="1515" y="455" fill="#39E7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">JARVIS</text>
+<text x="1474" y="504" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">I’ll read the full action before your</text>
+<text x="1474" y="535" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">decision. You can correct or decline it.</text>
+<line x1="1452" y1="622" x2="1856" y2="622" stroke="#254457" stroke-width="1" opacity="1"/>
+<text x="1452" y="659" fill="#FFCA72" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">APPROVAL UNAVAILABLE</text>
+<text x="1452" y="694" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Provider not connected.</text>
+<text x="1452" y="770" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">No submission. No download.</text>
+<rect x="40" y="829" width="310" height="140" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="40" y="824" width="310" height="140" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="58" y1="824.7" x2="332" y2="824.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<text x="64" y="855" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">FILES / FOLDERS</text>
+<line x1="64" y1="873" x2="326" y2="873" stroke="#254457" stroke-width="1" opacity="0.65"/>
+<rect x="226" y="837" width="100" height="31" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(242 841.5) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12 4v16M4 12h16"/></g>
+<text x="287.0" y="857.4" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Attach</text>
+<g transform="translate(64 892) scale(1.125)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 7V5h7l3 3h8v12H3Z"/></g>
+<text x="103" y="913" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Nothing selected</text>
+<rect x="374" y="829" width="1506" height="140" rx="16" fill="#000000" stroke="none" stroke-width="1" opacity="0.16"/>
+<rect x="374" y="824" width="1506" height="140" rx="16" fill="url(#panelGrad)" stroke="#254457" stroke-width="1.1" opacity="1"/>
+<line x1="392" y1="824.7" x2="1862" y2="824.7" stroke="#4B7185" stroke-width="1" opacity="0.6"/>
+<line x1="396" y1="824" x2="488" y2="824" stroke="#39E7FF" stroke-width="2" opacity="0.85"/>
+<text x="398" y="858" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start" letter-spacing="1.6" opacity="1">COMMAND</text>
+<g transform="translate(1745 843) scale(0.9166666666666666)" fill="none" stroke="#9CB5C6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1M10 9h1M14 9h1M18 9h1M6 13h1M10 13h1M14 13h1M18 13h1M7 16h10"/></g>
+<text x="1856" y="859" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Optional</text>
+<text x="398" y="903" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Review by voice, or use the controls above.</text>
+<text x="398" y="937" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Spoken review includes the complete prompt, destination, attachments and output path.</text>
+<line x1="40" y1="988" x2="1880" y2="988" stroke="#254457" stroke-width="1" opacity="1"/>
+<g transform="translate(40 1008) scale(0.2125)">
+<path d="M40 116V44L80 92L120 44V116" fill="none" stroke="url(#logoGrad)" stroke-width="13" opacity="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+</g>
+<text x="88" y="1031" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="start" letter-spacing="1.4" opacity="1">M-CORE</text>
+<text x="223" y="1031" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0" opacity="1">Gemini Live: Inactive</text>
+<rect x="628" y="1005" width="172" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(644 1017.0) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M9 5V4a3 3 0 0 1 6 0v7M8 9v3a4 4 0 0 0 7 3M4 10v2a8 8 0 0 0 13 6M20 10v2a8 8 0 0 1-.7 3M12 20v3M8 23h8M2 2l20 20"/></g>
+<text x="725.0" y="1034.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Mic off</text>
+<rect x="816" y="1005" width="152" height="46" rx="9" fill="#081522" stroke="#344A5D" stroke-width="1" opacity="1"/>
+<g transform="translate(832 1017.0) scale(0.9166666666666666)" fill="none" stroke="#748B9A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M8 4v16M16 4v16"/></g>
+<text x="903.0" y="1034.3" fill="#748B9A" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Interrupt</text>
+<rect x="984" y="1005" width="132" height="46" rx="9" fill="#291A2B" stroke="#9B5368" stroke-width="1" opacity="1"/>
+<g transform="translate(1000 1017.0) scale(0.9166666666666666)" fill="none" stroke="#FF7B91" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<rect x="5" y="5" width="14" height="14" rx="2"/></g>
+<text x="1061.0" y="1034.3" fill="#FF7B91" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Stop</text>
+<rect x="1132" y="1005" width="155" height="46" rx="9" fill="#0C2030" stroke="#4B7185" stroke-width="1" opacity="1"/>
+<g transform="translate(1148 1017.0) scale(0.9166666666666666)" fill="none" stroke="#EAF7FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></g>
+<text x="1220.5" y="1034.3" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle" letter-spacing="0" opacity="1">Settings</text>
+<text x="1880" y="1028" fill="#EAF7FF" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="600" text-anchor="end" letter-spacing="0" opacity="1">Author · M. Mihran</text>
+<text x="1880" y="1051" fill="#9CB5C6" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" text-anchor="end" letter-spacing="0" opacity="1">Illustrative interface · controls are not active</text>
+</svg>

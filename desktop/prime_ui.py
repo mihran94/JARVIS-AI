@@ -48,7 +48,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QBrush, QColor, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QRadialGradient, QShortcut,
+    QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -57,6 +57,26 @@ from PySide6.QtWidgets import (
 
 from desktop.activity_panel import ActivityPanel, STATES
 from desktop.prime_theme import MONO_STACK
+from desktop.mcore_design import (
+    ATTENTION, AUDIO_STALE_MS, AUDIO_STATES, AUTHOR, CONTROL, DANGER,
+    DISABLED, DIVIDER, ECONOMY, MCORE_PALETTE, MOTION_MODES, NORMAL, RAISED,
+    REDUCED, STATIC_STATES, SUCCESS, measured_level, motion_interval,
+    motion_profile, normalise_motion_mode,
+)
+
+
+def engine_with_state(window, engine: str) -> str:
+    """The engine line, carrying the state the M-CORE contract resolved.
+
+    An engine name on its own is a claim the window cannot back up: it says
+    which engine is selected, not whether that engine can answer. The M-CORE
+    state model knows whether the provider has a key, so its answer is added
+    to the line. A line that says "Gemini Live" while nothing is connected
+    is exactly the claim this removes.
+    """
+    snapshot = getattr(window, 'mcore_snapshot', None)
+    state = str(getattr(snapshot, 'provider_text', '') or '') if snapshot is not None else ''
+    return f'{engine} · {state}' if state else engine
 
 
 def build_commit() -> str:
@@ -98,18 +118,13 @@ class PrimePalette:
     def __init__(self, dark: bool = True, theme=None):
         self.dark = dark
         if dark:
-            self.ground = QColor('#02070d')
-            self.ground_far = QColor('#061321')
-            self.glass = QColor('#081b2b')
-            self.glass_edge = QColor('#23475b')
-            self.ink = QColor('#e4f5ff')
-            self.muted = QColor('#90b1c6')
-            self.accent = QColor('#28e3ee')
-            self.accent_deep = QColor('#168cbd')
-            self.good = QColor('#5df2b0')
-            self.warn = QColor('#ffcf6b')
-            self.danger = QColor('#ff6b81')
-            self.bubble_you = QColor(22, 140, 189, 52)
+            (self.ground, self.glass, self.glass_edge, self.ink,
+             self.muted, self.accent, self.accent_deep) = map(QColor, MCORE_PALETTE)
+            self.ground_far = QColor(RAISED)
+            self.good = QColor(SUCCESS)
+            self.warn = QColor(ATTENTION)
+            self.danger = QColor(DANGER)
+            self.bubble_you = _alpha(self.accent_deep.name(), 52)
             self.bubble_jarvis = QColor(255, 255, 255, 16)
         else:
             self.ground = QColor('#f4f6fb')
@@ -127,7 +142,8 @@ class PrimePalette:
             self.bubble_jarvis = QColor(255, 255, 255, 220)
         if theme is not None:
             ground, panels, edges, ink, muted, accent, secondary = map(QColor, theme)
-            self.ground, self.ground_far = ground, ground.lighter(135)
+            self.ground, self.ground_far = ground, (QColor(RAISED) if tuple(theme) == MCORE_PALETTE
+                                                     else ground.lighter(135))
             self.glass, self.glass_edge = panels, edges
             self.ink, self.muted = ink, muted
             self.accent, self.accent_deep = accent, secondary
@@ -229,67 +245,250 @@ class PrimeOrb(QWidget):
         self.state = 'idle'
         self._phase = 0.0
         self._motion = True
+        self._motion_mode = NORMAL
         self._level = 0
         self._target_level = 0
         self._wake_timer = QTimer(self, singleShot=True, interval=900)
         self._wake_timer.timeout.connect(self.end_wake_pulse)
+        self._audio_timer = QTimer(self, singleShot=True, interval=AUDIO_STALE_MS)
+        self._audio_timer.timeout.connect(self._expire_audio)
         self.setMinimumSize(64, 64)
         self.setAccessibleName('JARVIS M hologram')
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
+        # The decorative layers are painted into cached pixmaps. They are
+        # the same shapes every frame, and repainting them from scratch was
+        # the largest cost in the HUD while the voice was listening.
+        self._glow_cache = None
+        self._pool_cache = None
+        self._tick_cache = None
+        self._mark_path = None
+        self._background = False
+
+    def _mark(self):
+        """The angular M, as one path, built once."""
+        if self._mark_path is None:
+            # Four bevelled strokes follow the angular silhouette of the
+            # native M icon.
+            vertices = [(-0.60, 0.48), (-0.60, -0.50), (0, 0.10),
+                        (0.60, -0.50), (0.60, 0.48)]
+            path = QPainterPath(QPointF(*vertices[0]))
+            for vertex in vertices[1:]:
+                path.lineTo(QPointF(*vertex))
+            self._mark_path = path
+        return self._mark_path
+
+    def _glow_pixmap(self, radius, bright, deep, alpha):
+        """The radial glow behind the mark, painted once and reused.
+
+        Filling a large ellipse with a radial gradient was the most
+        expensive single operation in the HUD. The shape never changes,
+        so it is painted once per colour, size and brightness step and
+        then blitted.
+        """
+        key = (radius, bright.name(), deep.name(), alpha)
+        if self._glow_cache is not None and self._glow_cache[0] == key:
+            return self._glow_cache[1]
+        size = max(8, int(math.ceil(radius * 2)))
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(size / 2, size / 2)
+        glow = QRadialGradient(QPointF(0, 0), radius)
+        glow.setColorAt(0.0, _alpha(bright.name(), alpha))
+        glow.setColorAt(0.45, _alpha(deep.name(), 34))
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.setBrush(QBrush(glow))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(0, 0), radius * 0.98, radius * 0.98)
+        painter.end()
+        self._glow_cache = (key, pixmap)
+        return pixmap
+
+    def _pool_pixmap(self, radius, bright, deep, alpha):
+        """The shallow pool of projected light, painted once and reused."""
+        key = (radius, bright.name(), deep.name(), alpha)
+        if self._pool_cache is not None and self._pool_cache[0] == key:
+            return self._pool_cache[1]
+        width = max(4, int(math.ceil(radius * 1.42)))
+        height = max(2, int(math.ceil(radius * 0.16)))
+        pixmap = QPixmap(width, height)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(width / 2, height / 2)
+        painter.scale(width / 2, height / 2)
+        pool = QRadialGradient(QPointF(0, 0), 1)
+        pool.setColorAt(0, _alpha(bright.name(), alpha))
+        pool.setColorAt(0.6, _alpha(deep.name(), 40))
+        pool.setColorAt(1, _alpha(deep.name(), 0))
+        painter.setBrush(pool)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(0, 0), 1, 1)
+        painter.end()
+        self._pool_cache = (key, pixmap)
+        return pixmap
+
+    def _tick_pixmap(self, count, colour, radius):
+        """The graduated tick ring, painted once and reused.
+
+        The ring does not travel: only the sweep moves across it. Drawing
+        48 separate lines on every frame was pure repetition, so the ring
+        is painted once into a pixmap.
+        """
+        key = (count, colour, radius)
+        if self._tick_cache is not None and self._tick_cache[0] == key:
+            return self._tick_cache[1]
+        size = max(8, int(math.ceil(radius * 2)))
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(size / 2, size / 2)
+        painter.scale(radius, radius)
+        for index in range(count):
+            theta = index * math.tau / count
+            major = index % 4 == 0
+            start = 0.82 if major else 0.865
+            painter.setPen(QPen(_alpha(colour, 105 if major else 48),
+                                0.012 if major else 0.008))
+            painter.drawLine(QPointF(start * math.cos(theta), start * math.sin(theta)),
+                             QPointF(0.89 * math.cos(theta), 0.89 * math.sin(theta)))
+        painter.end()
+        self._tick_cache = (key, pixmap)
+        return pixmap
+
+    def _profile(self):
+        """The decoration this state and mode allow."""
+        mode = self._motion_mode if self._motion else REDUCED
+        if self._background and mode == NORMAL:
+            # The window is in the background: the same decoration, drawn at
+            # the economy cadence, so a continuous voice session stays hands
+            # free without the decoration competing with it for the machine.
+            mode = ECONOMY
+        return motion_profile(self.state, mode, self.isVisible())
+
+    def _sync_motion_timer(self):
+        interval = self._profile().interval
+        if interval is None:
+            self._timer.stop()
+        else:
+            if self._timer.interval() != interval:
+                self._timer.setInterval(interval)
+            if not self._timer.isActive():
+                self._timer.start()
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._motion:
-            self._timer.start()
+        self._sync_motion_timer()
 
     def hideEvent(self, event):
         self._wake_timer.stop()
         self._timer.stop()
+        self._clear_audio()
         super().hideEvent(event)
 
+    def _clear_audio(self):
+        self._audio_timer.stop()
+        self._level = self._target_level = 0.0
+
+    def _expire_audio(self):
+        self._target_level = 0.0
+        if not self._motion or not self._timer.isActive():
+            self._level = 0.0
+        self.update()
+
     def set_motion(self, enabled):
-        self._motion = enabled
-        if (enabled or self._wake_timer.isActive()) and self.isVisible():
-            if not self._timer.isActive():
-                self._timer.start()
-        else:
-            self._timer.stop()
+        """The legacy on/off switch. Off means reduced, not "no HUD"."""
+        self._motion = bool(enabled)
+        if not self._motion:
+            self._wake_timer.stop()
+            self._phase = 0.0
+            self._level = self._target_level
+        self._sync_motion_timer()
+        self.update()
+
+    def set_motion_mode(self, mode):
+        """Apply one of the three HUD motion modes."""
+        resolved = normalise_motion_mode(mode)
+        self._motion_mode = resolved
+        self._motion = resolved != REDUCED
+        if resolved == REDUCED:
+            self._wake_timer.stop()
+            self._phase = 0.0
+            self._level = self._target_level
+        self._sync_motion_timer()
+        self.update()
+
+    def motion_mode(self) -> str:
+        """The mode the core is currently honouring."""
+        return self._motion_mode if self._motion else REDUCED
 
     def set_state(self, state: str):
-        """idle, listening, working or error."""
+        """Use actual activity states; never carry mic level into speaker output."""
         if state != self.state:
             self.state = state
-            if state not in ('listening', 'speaking'):
-                self._level = self._target_level = 0
+            self._clear_audio()
+            if state in STATIC_STATES:
+                self._wake_timer.stop()
+                self._phase = 0.0
+            self._sync_motion_timer()
             self.update()
 
     def pulse_wake(self):
+        if not self._motion or not self.isVisible() or self.state in STATIC_STATES:
+            return
         self._wake_timer.start()
-        self._timer.start()
+        self._sync_motion_timer()
         self.update()
 
     def end_wake_pulse(self):
-        if not self._motion:
-            self._timer.stop()
+        self._sync_motion_timer()
         self.update()
 
     def set_level(self, level):
-        self._target_level = max(0, min(100, level))
-        # React immediately to speech, but release the light smoothly between
-        # syllables rather than flickering with every microphone packet.
+        if self.state not in AUDIO_STATES or not self.isVisible():
+            return
+        self._target_level = measured_level(level)
+        # React immediately, then expire stale samples if the source stops
+        # delivering packets. A stopped stream must not appear active forever.
         self._level = (max(self._level, self._target_level) if self._motion
                        else self._target_level)
-        if self.state in ('listening', 'speaking'):
+        self._audio_timer.start()
+        # The level is picked up by the next animation tick. Repainting for
+        # every microphone packet made the HUD repaint far faster than its
+        # own cadence, which was the largest cost while the voice was open.
+        if not self._timer.isActive():
             self.update()
 
+    def set_background(self, background: bool):
+        """Whether the window is in the background.
+
+        A HUD that nobody is looking at does not need to decorate at the
+        full rate. The economy profile keeps the same decoration, drawn
+        more slowly, so a continuous voice session stays hands free without
+        the decoration competing with it for the machine.
+        """
+        background = bool(background)
+        if background == self._background:
+            return
+        self._background = background
+        self._sync_motion_timer()
+        self.update()
+
     def _tick(self):
+        if self._profile().interval is None:
+            self._timer.stop()
+            return
         self._level += (self._target_level - self._level) * .22
+        if self._target_level == 0 and self._level < 0.5:
+            self._level = 0.0
         speed = 0.15 if self._wake_timer.isActive() else {
             'listening': 0.035, 'thinking': 0.07, 'responding': 0.052,
             'speaking': 0.048, 'working': 0.085, 'approval': 0.022,
-            'stopped': 0, 'idle': 0.012,
+            'idle': 0.012, 'standby': 0.012,
         }.get(self.state, 0.012)
         self._phase = (self._phase + speed) % (math.pi * 2)
         self.update()
@@ -303,7 +502,7 @@ class PrimeOrb(QWidget):
         if self.state == 'approval':
             return palette.warn, palette.warn.darker(160)
         if self.state in ('thinking', 'responding'):
-            return palette.warn, palette.accent_deep
+            return palette.accent, palette.accent_deep
         if self.state == 'working':
             return palette.accent.lighter(130), palette.accent_deep
         if self.state in ('error', 'stopped'):
@@ -318,52 +517,73 @@ class PrimeOrb(QWidget):
         radius = side / 2 - 2
         bright, deep = self._colours()
 
-        glow = QRadialGradient(centre, radius)
         signal = self._level / 100 if self.state in ('listening', 'speaking') else 0
-        pulse = signal if not self._motion else max(signal, 0.12 * math.sin(self._phase))
-        glow.setColorAt(0.0, _alpha(bright.name(), round(90 + 100 * pulse)))
-        glow.setColorAt(0.45, _alpha(deep.name(), 34))
-        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
-        painter.setBrush(QBrush(glow))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(centre, radius * 0.98, radius * 0.98)
+        animate = self._motion and self.state not in STATIC_STATES
+        pulse = signal if not animate else max(signal, 0.12 * math.sin(self._phase))
+        # The brightness steps are rounded so that a cached glow is reused
+        # instead of being repainted on every frame.
+        glow_alpha = int(round(90 + 100 * pulse) / 16) * 16
+        glow = self._glow_pixmap(radius, bright, deep, glow_alpha)
+        painter.drawPixmap(QPointF(centre.x() - radius, centre.y() - radius), glow)
 
         painter.translate(centre)
         painter.scale(radius, radius)
-        phase = self._phase if self._motion else 0.0
+        phase = self._phase if animate else 0.0
 
         # A shallow pool of projected light anchors the suspended glass mark.
         base = QRectF(-0.71, 0.68, 1.42, 0.16)
+        pool_alpha = int(round(125 + 50 * signal) / 8) * 8
+        pool = self._pool_pixmap(radius, bright, deep, pool_alpha)
         painter.save()
-        painter.translate(0, base.center().y())
-        painter.scale(base.width() / 2, base.height() / 2)
-        pool = QRadialGradient(QPointF(0, 0), 1)
-        pool.setColorAt(0, _alpha(bright.name(), 125 + round(50 * signal)))
-        pool.setColorAt(0.6, _alpha(deep.name(), 40))
-        pool.setColorAt(1, _alpha(deep.name(), 0))
-        painter.setBrush(pool)
-        painter.drawEllipse(QPointF(0, 0), 1, 1)
+        painter.resetTransform()
+        painter.translate(centre)
+        painter.drawPixmap(QPointF(centre.x() - radius * 0.71, centre.y() + radius * 0.68),
+                           pool)
         painter.restore()
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(_alpha(bright.name(), 105), 0.012))
         painter.drawArc(base, 15 * 16, 148 * 16)
         painter.drawArc(base, 194 * 16, 141 * 16)
-        if side >= 100:
-            orbit = QRectF(-0.84, -0.82, 1.68, 1.52)
+        profile = self._profile()
+        if profile.layers and side >= 72:
+            # Multi-layer holographic instrumentation surrounds the M mark.
+            # These rings are decoration only: they never stand for a
+            # progress value, a signal strength or a running task.
+            outer = QRectF(-0.93, -0.93, 1.86, 1.86)
+            inner = QRectF(-0.76, -0.76, 1.52, 1.52)
             angle = round(math.degrees(phase) * 16)
-            painter.setPen(QPen(_alpha(bright.name(), 48), 0.009))
+            # Layer one — the outer ring and its three lit segments.
+            painter.setPen(QPen(_alpha(bright.name(), 55), 0.008))
+            painter.drawEllipse(outer)
             for offset in (20, 140, 260):
-                painter.drawArc(orbit, angle + offset * 16, 44 * 16)
+                painter.setPen(QPen(_alpha(bright.name(), 160), 0.016))
+                painter.drawArc(outer, angle + offset * 16, 39 * 16)
+            if profile.layers >= 2:
+                # Layer two — the inner ring turning the other way.
+                painter.setPen(QPen(_alpha(bright.name(), 45), 0.007))
+                painter.drawEllipse(inner)
+                for offset in (20, 140, 260):
+                    painter.setPen(QPen(_alpha(deep.name(), 135), 0.012))
+                    painter.drawArc(inner, -angle + offset * 16, 27 * 16)
+            if profile.layers >= 3:
+                # Layer three — the graduated tick ring and its slow sweep.
+                count = 48 if side >= 130 else 24
+                ring = self._tick_pixmap(count, bright.name(), radius)
+                painter.save()
+                painter.resetTransform()
+                painter.translate(centre)
+                painter.drawPixmap(QPointF(centre.x() - radius, centre.y() - radius), ring)
+                painter.restore()
+                sweep = math.radians((angle / 16) % 360)
+                sweep_pen = QPen(_alpha(bright.lighter(150).name(), 150), 0.022)
+                painter.setPen(sweep_pen)
+                painter.drawLine(QPointF(0.70 * math.cos(sweep), 0.70 * math.sin(sweep)),
+                                 QPointF(0.90 * math.cos(sweep), 0.90 * math.sin(sweep)))
 
         painter.save()
         painter.translate(0.012 * math.sin(phase), -0.06 - 0.022 * math.cos(phase))
-        # Four bevelled strokes follow the angular silhouette of the native M icon.
-        vertices = [(-0.60, 0.48), (-0.60, -0.50), (0, 0.10),
-                    (0.60, -0.50), (0.60, 0.48)]
-        mark = QPainterPath(QPointF(*vertices[0]))
-        for vertex in vertices[1:]:
-            mark.lineTo(QPointF(*vertex))
+        mark = self._mark()
 
         def stroke(brush, width):
             painter.setPen(QPen(QBrush(brush), width, Qt.PenStyle.SolidLine,
@@ -386,7 +606,7 @@ class PrimeOrb(QWidget):
         stroke(_alpha(bright.lighter(175).name(), 195), 0.014)
         painter.restore()
 
-        if self.state in ('listening', 'speaking'):
+        if self.state in AUDIO_STATES and signal > 0:
             for index in range(9):
                 offset = abs(index - 4)
                 level = signal * (0.65 + 0.35 * abs(math.sin(self._phase + index * 0.7)))
@@ -612,7 +832,7 @@ class PrimeAssistant(QWidget):
         layout.addStretch(1)
         self.orb = PrimeOrb(palette)
         window.voice_panel.audio_level.connect(self.set_microphone_level)
-        self.orb.set_motion(not window.store.get('omega:reduced', False))
+        self.orb.set_motion_mode(window.motion_mode())
         self.orb.setFixedSize(200, 200)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -734,6 +954,93 @@ class PrimeAssistant(QWidget):
         window = self.window_ref
         self.caption.setVisible(bool(self.caption.text()) and not window.voice_panel.microphone_muted
                                 and window.hologram_captions.isChecked())
+
+
+class FileDropZone(QFrame):
+    """A staging area that accepts dropped files and folders.
+
+    Dropping is a local staging gesture. It never uploads anything and it
+    never approves anything: the staged path still has to travel through
+    the ordinary review before it can be used.
+
+    The zone is deliberately plain text and a real frame, so the label stays
+    readable at 200 percent scaling and to a screen reader.
+    """
+
+    files_dropped = Signal(list)
+
+    def __init__(self, palette: PrimePalette, parent=None):
+        super().__init__(parent)
+        self.palette_ = palette
+        self.setObjectName('fileDropZone')
+        self.setAcceptDrops(True)
+        self.setAccessibleName('File and folder staging area')
+        self.setToolTip('Drop a file or a folder here to stage it for review.')
+        self._active = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(2)
+        self.title = QLabel('FILE / FOLDER')
+        self.title.setObjectName('hudSectionTitle')
+        self.hint = QLabel('Drop files or folders to stage them for review.')
+        self.hint.setWordWrap(True)
+        self.hint.setAccessibleName('File and folder staging hint')
+        self.detail = QLabel('')
+        self.detail.setWordWrap(True)
+        self.detail.setStyleSheet(f'color: {palette.muted.name()}; font-size: 10px;')
+        layout.addWidget(self.title)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.detail)
+        self.refresh_style()
+
+    def refresh_style(self):
+        palette = self.palette_
+        edge = palette.accent.name() if self._active else palette.glass_edge.name()
+        self.setStyleSheet(
+            f'QFrame#fileDropZone {{ background: rgba({palette.ground.red()}, '
+            f'{palette.ground.green()}, {palette.ground.blue()}, 90);'
+            f' border: 1px dashed {edge}; border-radius: 10px; }}'
+            f' QLabel#hudSectionTitle {{ color: {palette.accent.name()};'
+            f' font-size: 12px; font-weight: 600; letter-spacing: 1px; }}'
+            f' QFrame#fileDropZone QLabel {{ color: {palette.ink.name()}; font-size: 11px; }}')
+        self.update()
+
+    def set_active(self, active: bool):
+        """Show that a drag is over the zone."""
+        if bool(active) == self._active:
+            return
+        self._active = bool(active)
+        self.refresh_style()
+
+    def set_detail(self, text: str):
+        """Describe what is currently staged."""
+        self.detail.setText(text or '')
+
+    def _urls(self, event):
+        mime = event.mimeData()
+        if not mime.hasUrls():
+            return []
+        return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+
+    def dragEnterEvent(self, event):
+        if self._urls(event):
+            self.set_active(True)
+            event.acceptProposedAction()
+            return
+        event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self.set_active(False)
+        event.accept()
+
+    def dropEvent(self, event):
+        self.set_active(False)
+        paths = self._urls(event)
+        if not paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.files_dropped.emit(paths)
 
 
 class PrimeComposer(QWidget):
@@ -939,10 +1246,14 @@ class PrimeChat(QWidget):
         gauges = QGridLayout()
         for index, meter in enumerate((window.hud.strip.cpu, window.hud.strip.ram,
                                        self.gpu_dial, self.temperature_dial)):
-            meter.setFixedHeight(82)
+            # Review cards can reduce the rail's available height. HudDial
+            # already places captions beside its ring below 78 px, so allow
+            # both rows to shrink instead of clipping their bottom captions.
+            meter.setMinimumHeight(60)
+            meter.setMaximumHeight(82)
             meter.setMinimumWidth(0)
             meter.setMaximumWidth(16777215)
-            meter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            meter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             gauges.addWidget(meter, index // 2, index % 2)
         workspace.addLayout(gauges)
         self.system_rail = QWidget()
@@ -1024,6 +1335,12 @@ class PrimeChat(QWidget):
         command.addWidget(command_heading)
         command.addWidget(self.composer)
         command.addLayout(self.safety_controls)
+        # File and folder staging lives beside the command, as the HUD v2
+        # reference describes it. Dropping stages a path for review; it never
+        # uploads or approves anything by itself.
+        self.drop_zone = FileDropZone(palette)
+        self.drop_zone.files_dropped.connect(self.stage_dropped_paths)
+        command.addWidget(self.drop_zone)
         chat_column.addWidget(self.command_panel)
         self.voice_button = QPushButton('Start voice')
         self.voice_button.setAccessibleName('Start Gemini voice conversation')
@@ -1058,6 +1375,7 @@ class PrimeChat(QWidget):
             uptime = processes = 'Unavailable'
         engine = ('Gemini Live' if window.live_voice is not None and window.live_voice.active
                   else window.conversation_provider())
+        engine = engine_with_state(window, engine)
         network = (data or {}).get('network_status', 'Not measured')
         self.status_detail.setText(f'UPTIME   {uptime}\nPROCESSES   {processes}\n'
                                    f'NETWORK   {network}\nPLATFORM   {platform.system()}\nENGINE   {engine}')
@@ -1265,6 +1583,35 @@ class PrimeChat(QWidget):
         self._safety_buttons = buttons
         self.layout_safety_controls(self.chat_history.width())
 
+    def stage_dropped_paths(self, paths):
+        """Stage the files and folders the owner dropped on the HUD.
+
+        The window owns the attachment rules, so the HUD only hands the
+        paths over and then shows whatever the window really staged.
+        """
+        stage = getattr(self.window_ref, 'stage_dropped_paths', None)
+        if stage is None:
+            return
+        stage(list(paths))
+        self.refresh_drop_zone()
+
+    def refresh_drop_zone(self):
+        """Describe the current staging list, truthfully."""
+        zone = getattr(self, 'drop_zone', None)
+        if zone is None:
+            return
+        staged = getattr(self.window_ref, 'attachments', ()) or ()
+        names = []
+        for item in staged:
+            name = getattr(item, 'name', None) or getattr(item, 'path', '')
+            if name:
+                names.append(str(name))
+        if names:
+            zone.set_detail(f'{len(names)} staged · ' + ', '.join(names[:3])
+                            + ('…' if len(names) > 3 else ''))
+        else:
+            zone.set_detail('')
+
     def layout_safety_controls(self, width):
         if not self._safety_buttons or not self._safety_buttons[0].parentWidget():
             return
@@ -1282,6 +1629,9 @@ class PrimeChat(QWidget):
         self.chat_history.refresh()
         self.workspace.refresh()
         self.command_panel.refresh()
+        drop_zone = getattr(self, 'drop_zone', None)
+        if drop_zone is not None:
+            drop_zone.refresh_style()
         self.voice_display.refresh()
         for card in self.reference_cards:
             card.refresh()
@@ -1384,10 +1734,16 @@ class PrimeShell(QWidget):
         self.footer_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.footer_status.setStyleSheet(f'color: {palette.accent.name()}; font-size: 10px;')
         footer.addWidget(self.footer_status, 1)
-        self.footer_shortcuts = QLabel('F4  MUTE   ·   F11  FULLSCREEN   ·   ESC  INTERRUPT')
+        self.footer_shortcuts = QLabel('F4  MIC   ·   F11  FULLSCREEN   ·   ESC  STOP')
+        self.footer_shortcuts.setToolTip('Escape closes an open settings or side panel; otherwise it activates Emergency stop.')
         self.footer_shortcuts.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.footer_shortcuts.setAlignment(Qt.AlignmentFlag.AlignRight)
         footer.addWidget(self.footer_shortcuts, 1)
+        self.author_credit = QLabel(AUTHOR)
+        self.author_credit.setAccessibleName(f'Author: {AUTHOR}')
+        self.author_credit.setToolTip(f'M-CORE · Author: {AUTHOR}')
+        self.author_credit.setStyleSheet(f'color: {palette.muted.name()}; font-size: 10px;')
+        footer.addWidget(self.author_credit)
         window.hud.strip.mic.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         window.hud.strip.mic.setMinimumWidth(110)
         window.hud.strip.mic.hide()
@@ -1406,7 +1762,7 @@ class PrimeShell(QWidget):
         window.pages.currentChanged.connect(self.refresh_mark)
 
     def pulse_wake(self):
-        if self.window_ref.store.get('omega:reduced', False):
+        if self.window_ref.motion_mode() == REDUCED:
             return
         chat = self.window_ref.prime_chat
         if chat.assistant.orb.isVisible():
@@ -1445,6 +1801,7 @@ class PrimeShell(QWidget):
         mark = CoreMark(palette)
         mark.setObjectName('mCoreLogo')
         mark.setAccessibleName('M Core logo')
+        mark.setToolTip(f'M-CORE · Author: {AUTHOR}')
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark.setFixedSize(40, 40)
         self.style_core_logo(mark)
@@ -1514,6 +1871,16 @@ class PrimeShell(QWidget):
             f'{palette.danger.green()}, {palette.danger.blue()}, 48); }}')
         self.safety_controls.addWidget(self.stop_button)
         layout.addLayout(self.safety_controls)
+        # Interrupt stops speech playback only. It is deliberately a separate
+        # control from Stop, which cancels further work, so the two never
+        # look or behave alike.
+        self.interrupt_button = QPushButton('Interrupt')
+        self.interrupt_button.setAccessibleName('Interrupt speech playback')
+        self.interrupt_button.setToolTip('Interrupt speech playback (does not cancel a submitted task)')
+        self.interrupt_button.setFixedWidth(78)
+        self.interrupt_button.clicked.connect(self.interrupt_speech)
+        self.interrupt_button.setEnabled(False)
+        layout.addWidget(self.interrupt_button)
         self.settings_button = QPushButton('⚙')
         self.settings_button.setAccessibleName('Settings')
         self.settings_button.setToolTip('Settings')
@@ -1522,6 +1889,10 @@ class PrimeShell(QWidget):
         self.settings_button.clicked.connect(lambda checked: (
             self.open_section('Settings & Safety') if checked else self.settings_dialog.close()))
         layout.addWidget(self.settings_button)
+        # The JARVIS menu owns the Settings entry, so a second visible
+        # Settings control would offer the owner the same action twice. The
+        # button stays in the bar so the drawer can still open the sheet and
+        # keep its checked state in step, but it is not shown.
         self.settings_button.hide()
 
         self.menu_button = QPushButton('☷')
@@ -1548,15 +1919,53 @@ class PrimeShell(QWidget):
         else:
             self.window_ref.stop()
 
+    def interrupt_speech(self):
+        """Stop the speech playback only.
+
+        This never claims that a submitted task was cancelled, and it is
+        not the same thing as the Emergency stop, which cancels further
+        work through the existing policy boundary.
+        """
+        interrupt = getattr(self.window_ref, 'interrupt_live_voice', None)
+        if interrupt is not None:
+            interrupt()
+        self.refresh_controls()
+
+    def speech_is_playing(self):
+        """Whether speech playback is really running right now."""
+        live = getattr(self.window_ref, 'live_voice', None)
+        if live is None:
+            return False
+        if getattr(live, 'state', '') == 'speaking':
+            return True
+        return bool(getattr(live, 'pending', b''))
+
+    def refresh_controls(self):
+        """Match every enabled control to what the runtime can actually do.
+
+        A control that cannot run is disabled and says why, so the owner is
+        never offered a button that silently does nothing.
+        """
+        button = getattr(self, 'interrupt_button', None)
+        if button is None:
+            return
+        playing = self.speech_is_playing()
+        button.setEnabled(playing)
+        button.setToolTip(
+            'Interrupt speech playback (does not cancel a submitted task)' if playing
+            else 'No speech is playing right now.')
+
     def refresh_clock(self):
         now = datetime.now().astimezone()
         self.clock_label.setText(now.strftime('%H:%M:%S'))
         self.date_label.setText(now.strftime('%A, %d %b %Y'))
         live = getattr(self.window_ref, 'live_voice', None)
         engine = 'GEMINI LIVE' if live is not None and live.active else self.window_ref.conversation_provider().upper()
+        engine = engine_with_state(self.window_ref, engine)
         mic = self.window_ref.mic_status_label()
         control = 'CONTROL ACTIVE' if self.window_ref.desktop_control_active else 'M-CORE'
         self.footer_status.setText(f'● ENGINE · {engine}     ● MIC · {mic}     ● {control}')
+        self.refresh_controls()
 
     def build_drawer(self):
         self.drawer = QFrame(self)
@@ -1608,7 +2017,7 @@ class PrimeShell(QWidget):
             ('Version & Updates', lambda: self.window_ref.open_setting_category('Version & Updates')),
             ('Help', lambda: self.window_ref.show_local_system_reply('Help',
                 'Speak in Tamil or Tanglish, or type and press Enter. Use /suggest for ideas. '
-                'F4 toggles the mic; F11 toggles fullscreen; Esc interrupts.')),
+                'F4 toggles the mic; F11 toggles fullscreen; Esc closes an open panel or activates Emergency stop.')),
         ):
             button = QPushButton(title)
             button.clicked.connect(self.close_drawer)
@@ -1732,6 +2141,8 @@ class PrimeShell(QWidget):
         super().resizeEvent(event)
         if hasattr(self, 'drawer'):
             self.resize_drawer()
+        if hasattr(self, 'author_credit'):
+            self.author_credit.setVisible(event.size().width() >= 900)
 
     def resize_drawer(self):
         news = self.drawer_content.currentIndex() == 1
@@ -1766,6 +2177,8 @@ class PrimeShell(QWidget):
         self.brand.setStyleSheet(
             f'color: {palette.ink.name()}; font-size: 21px; font-weight: 700;')
         self.build_label.setStyleSheet(f'color: {palette.muted.name()}; font-size: 11px;')
+        self.footer_status.setStyleSheet(f'color: {palette.accent.name()}; font-size: 10px;')
+        self.author_credit.setStyleSheet(f'color: {palette.muted.name()}; font-size: 10px;')
         self.style_core_logo(self.mark)
         self.set_state(self.window_ref.prime_state())
         self.style_drawer()

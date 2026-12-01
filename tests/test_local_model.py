@@ -121,3 +121,53 @@ def test_the_executable_is_looked_for_in_the_known_places():
 def test_the_default_model_is_the_one_the_registry_names():
     assert DEFAULT_MODEL == 'qwen3:8b'
     assert DEFAULT_BASE == 'http://127.0.0.1:11434'
+
+
+# ── the environment proxies must not reach the on-device model (OPS-01) ─────
+
+def _record_clients(monkeypatch):
+    """Record how every httpx client in this process is configured."""
+    recorded = []
+    original = httpx.Client
+
+    class RecordingClient(original):
+        def __init__(self, *args, **kwargs):
+            recorded.append(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, 'Client', RecordingClient)
+    return recorded
+
+
+def test_the_model_listing_ignores_the_environment_proxies(monkeypatch):
+    """A proxy variable on the machine must not redirect a local request.
+
+    The listing is a health check of a server that runs on this computer.
+    It must reach it directly, exactly like the generation adapter does, and
+    it must not be sent through a proxy that happens to be configured.
+    """
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy',
+                 'https_proxy', 'all_proxy'):
+        monkeypatch.setenv(name, 'http://127.0.0.1:9/proxy-that-must-not-be-used')
+
+    recorded = _record_clients(monkeypatch)
+    supervisor = LocalModelSupervisor(transport=server(['qwen3:8b']))
+    assert supervisor.installed_models() == ['qwen3:8b']
+    assert recorded, 'the supervisor did not make a request'
+    assert all(kwargs.get('trust_env') is False for kwargs in recorded), recorded
+
+
+def test_the_generation_adapter_uses_the_same_direct_behaviour(monkeypatch):
+    """The listing and the generation must agree about the proxy rule."""
+    from providers import ollama
+
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy',
+                 'https_proxy', 'all_proxy'):
+        monkeypatch.setenv(name, 'http://127.0.0.1:9/proxy-that-must-not-be-used')
+
+    recorded = _record_clients(monkeypatch)
+    ok, message = ollama.probe_model_listing('qwen3:8b',
+                                              transport=server(['qwen3:8b']))
+    assert ok, message
+    assert recorded, 'the adapter did not make a request'
+    assert all(kwargs.get('trust_env') is False for kwargs in recorded), recorded

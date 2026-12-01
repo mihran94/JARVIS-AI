@@ -29,10 +29,36 @@ PLAYBACK_LEAD_MS = 180
 SPEAKER_BUFFER_MS = 250
 
 
-def setup_message(guidance, *, tamil_tanglish=False, preferred_name=''):
+#: The reply languages the Live session can be told to use.
+REPLY_LANGUAGE_CODES = {'en': ['en-IN'], 'ta': ['ta-IN', 'en-IN'],
+                        'fr': ['fr-FR', 'en-IN']}
+
+#: The instruction that makes the session match the owner's language.
+AUTO_LANGUAGE_GUIDANCE = (
+    'Reply in the same language the owner just used. English, Tamil and French '
+    'are supported, and the owner may switch between them at any time in the '
+    'same conversation. When the owner mixes languages in one sentence, reply '
+    'in the main language of that sentence and keep the other words exactly '
+    'as they were spoken. When the owner asks for another language in words, '
+    'use that language for that reply and keep the language of the '
+    'conversation unchanged. Keep app names, numbers, filenames and technical '
+    'terms exactly as they are. A short unclear word is not a reason to change '
+    'language; ask one short question instead.'
+)
+
+
+def setup_message(guidance, *, tamil_tanglish=False, preferred_name='', reply_language='auto'):
     transcription = {}
+    language = (reply_language or 'auto')
+    if language == 'auto':
+        # Automatic mode must not restrict the input language. The model
+        # decides the language of each turn, and the guidance tells it how
+        # to reply (LANG-03, LANG-04).
+        guidance = AUTO_LANGUAGE_GUIDANCE + ' ' + guidance
+    elif language == 'ta':
+        transcription = {'languageCodes': list(REPLY_LANGUAGE_CODES['ta'])}
     if tamil_tanglish:
-        transcription = {'languageCodes': ['ta-IN', 'en-IN'],
+        transcription = {'languageCodes': list(REPLY_LANGUAGE_CODES['ta']),
                          'customVocabulary': ['வவுனியா', 'Vavuniya', 'இலங்கை', 'Sri Lanka',
                                               'யாழ்ப்பாணம்', 'Jaffna', 'முல்லைத்தீவு', 'Mullaitivu']}
         guidance += (' Sri Lankan Tamil place names include வவுனியா (Vavuniya), யாழ்ப்பாணம் (Jaffna), '
@@ -96,6 +122,7 @@ def microphone_pcm(raw, channels, sample_format):
 
 class LiveVoice(QObject):
     reconnect_requested = Signal()
+    audio_device_lost = Signal()
     state_changed = Signal(str)
     status = Signal(str)
     turn_finished = Signal(str, str)
@@ -114,6 +141,8 @@ class LiveVoice(QObject):
         self.pending = bytearray()
         self.buffer_until = None
         self.completed_turns = []
+        # Valid only during a final user-turn signal from this exact socket.
+        self.final_turn_socket = None
         self.echo_filter = PlaybackEchoFilter()
         self.noise_filter = MicrophoneRumbleFilter()
         self.noise_reduction = True
@@ -182,7 +211,7 @@ class LiveVoice(QObject):
         })
 
     def start(self, key, guidance, *, tamil_tanglish=False, preferred_name='', readout='',
-              microphone=None, output_device=None):
+              microphone=None, output_device=None, reply_language='auto'):
         if self.active:
             return
         self.retry_pending = False
@@ -197,7 +226,7 @@ class LiveVoice(QObject):
         self.input_format = input_format if usable_input else None
         self.output_format = None if speaker.isNull() else AudioTest.pcm_format(speaker)
         if self.output_format is None or (not readout and self.input_format is None):
-            self.status.emit('Live Voice needs a working default Windows microphone and speaker.')
+            self.status.emit('Live Voice needs a working selected Windows microphone and speaker.')
             return
         self.readout = readout
         self.readout_finished = False
@@ -213,7 +242,8 @@ class LiveVoice(QObject):
             aec = AcousticEchoFilter(self.input_format.sampleRate(), noise_reduction=self.noise_reduction)
             self.echo_filter = aec if aec.available else PlaybackEchoFilter()
         socket = self.socket = QWebSocket(parent=self)
-        setup = setup_message(guidance, tamil_tanglish=tamil_tanglish, preferred_name=preferred_name)
+        setup = setup_message(guidance, tamil_tanglish=tamil_tanglish,
+                              preferred_name=preferred_name, reply_language=reply_language)
         socket.connected.connect(lambda: self.send(setup) if self.socket is socket else None)
         socket.textMessageReceived.connect(lambda data: self.receive_from(socket, data))
         socket.binaryMessageReceived.connect(lambda data: self.receive_from(socket, bytes(data)))
@@ -298,7 +328,9 @@ class LiveVoice(QObject):
         if (state == QAudio.State.StoppedState and self.active
                 and self.sender() in (self.capture, self.player)
                 and self.sender().error() != QAudio.Error.NoError):
-            self.stop('Live Voice lost the microphone or speaker. Check Windows audio settings.')
+            self.audio_device_lost.emit()
+            if self.active:
+                self.stop('Live Voice lost the microphone or speaker. Check Windows audio settings.')
 
     def open_audio(self):
         self.connection_timer.stop()
@@ -369,6 +401,15 @@ class LiveVoice(QObject):
         # abort/deleteLater can leave queued messages from the previous session.
         if self.socket is socket:
             self.receive(raw)
+
+    def emit_finished_turn(self, turn, socket):
+        if not self.active or self.socket is not socket:
+            return
+        self.final_turn_socket = socket if not self.readout else None
+        try:
+            self.turn_finished.emit(*turn)
+        finally:
+            self.final_turn_socket = None
 
     def receive(self, raw):
         if not self.active:
@@ -471,7 +512,7 @@ class LiveVoice(QObject):
                             return
                         self.completed_turns.append(turn)
                     else:
-                        self.turn_finished.emit(*turn)
+                        self.emit_finished_turn(turn, socket)
         except (AttributeError, KeyError, ValueError, TypeError, binascii.Error):
             self.stop('Gemini Live returned an unsupported audio response.')
 
@@ -540,7 +581,7 @@ class LiveVoice(QObject):
         for turn in turns:
             if self.state != 'listening' or self.socket is not socket:
                 break
-            self.turn_finished.emit(*turn)
+            self.emit_finished_turn(turn, socket)
 
     def interrupt(self):
         if self.state != 'speaking':
@@ -578,6 +619,7 @@ class LiveVoice(QObject):
 
 
     def stop(self, message='Live Voice stopped. The microphone is closed.'):
+        self.final_turn_socket = None
         self.look_timer.stop()
         self.look_request = None
         if not self.active:

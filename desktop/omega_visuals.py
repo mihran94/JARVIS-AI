@@ -7,9 +7,12 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QRadial
 from PySide6.QtWidgets import QWidget
 
 
+from desktop.mcore_design import MCORE_PALETTE
+
+
 DEFAULT_THEME = 'M-Core'
 THEMES = {
-    DEFAULT_THEME: ('#02070d', '#081b2b', '#23475b', '#e4f5ff', '#90b1c6', '#28e3ee', '#168cbd'),
+    DEFAULT_THEME: MCORE_PALETTE,
     'Warm Graphite': ('#141218', '#292230', '#554859', '#fff5ee', '#c5b5c5', '#ffbd93', '#b883d5'),
     'Midnight Blue': ('#060d1a', '#10253d', '#203f57', '#eef9ff', '#9db9cd', '#6ae6ff', '#ffae68'),
     'Apple Silver': ('#dfeaf4', '#f3f8fd', '#a0b9cb', '#132939', '#426176', '#006fa3', '#a6470f'),

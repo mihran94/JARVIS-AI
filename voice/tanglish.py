@@ -324,6 +324,79 @@ def split_mixed(text: str) -> list:
     return parts
 
 
+def to_tamil_script_loose(text: str) -> str:
+    """Turn Latin into the Tamil script without the Tanglish word gate.
+
+    ``to_tamil_script`` leaves a word alone unless it recognises it as
+    Tanglish, because it is used for text that is about to be spoken and a
+    mangled English word would be embarrassing. This one is for
+    *comparison*: it applies the phonetic rules to every Latin word, so
+    two spellings of the same Tamil word can be reduced to one form even
+    when the word is not in the dictionary.
+
+    A word in the known English list is still left alone.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return ''
+    pieces = []
+    for token in re.findall(r"[\u0B80-\u0BFF\u0964-\u0965\u0BE6-\u0BEF]+|[^\s]+|\s+", text):
+        if TAMIL_PATTERN.match(token):
+            pieces.append(token)
+            continue
+
+        def convert(match):
+            word = match.group(0)
+            if word.casefold() in ENGLISH_WORDS:
+                return word
+            return _transliterate_word(word)
+
+        pieces.append(_LATIN_WORD.sub(convert, token))
+    return ''.join(pieces)
+
+
+def tamil_root(text: str) -> str:
+    """The canonical root of a Tamil word, in one script.
+
+    Two spellings of the same Tamil word — the script and the Latin
+    transliteration — are reduced to the same root, so they can be
+    compared with a plain string match:
+
+        துனைப்படம்   ->  துனைபடம
+        thunaipadam  ->  துனைபடம
+
+    Three differences are absorbed, because the two spellings disagree
+    about them: the pulli, the doubling of a consonant, and the 'a' that a
+    bare consonant implies.
+
+    The rules are phonetic, so the root of an English word is meaningless.
+    It is only meaningful when both sides are Tamil.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return ''
+    value = text.strip()
+    if TAMIL_PATTERN.match(value):
+        root = value.replace('்', '')
+    else:
+        root = to_tamil_script_loose(value).replace('்', '')
+    return _collapse(root)
+
+
+def _collapse(text: str) -> str:
+    """Fold a doubled consonant into one.
+
+    Tamil writes a doubled consonant with a pulli, and the Latin
+    transliteration sometimes writes it as two letters and sometimes as
+    one, so the two spellings are folded together before they are
+    compared.
+    """
+    out = []
+    for char in text:
+        if out and out[-1] == char:
+            continue
+        out.append(char)
+    return ''.join(out)
+
+
 def language_for(text: str) -> str:
     """Which speech model should hear this text.
 

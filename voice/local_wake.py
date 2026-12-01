@@ -1,4 +1,5 @@
 """Local fixed-vocabulary wake recognition; no cloud or dictation in standby."""
+from contextlib import closing
 from functools import lru_cache
 from importlib.util import find_spec
 import json
@@ -29,11 +30,14 @@ def load_model(path):
     return Model(str(path))
 
 
+WAKE_PHRASES = ("hey jarvis", "hi jarvis", "jarvis")
+
+
 def wake_result(payload):
     """Only a complete, confident fixed wake phrase may summon JARVIS."""
     try:
         result = json.loads(payload)
-        if result.get('text', '').strip().casefold() not in {'jarvis', 'hey jarvis'}:
+        if result.get('text', '').strip().casefold() not in WAKE_PHRASES:
             return False
         words = result.get('result', [])
         return bool(words) and all(float(word.get('conf', 0)) >= .80 for word in words)
@@ -49,21 +53,39 @@ class LocalWakeRecognizer:
         self.cancelled = lambda: False
         self.stream = self.decoder = None
         self.block = 1600
+        self.microphone = None
 
     def set_cancel_check(self, check):
         self.cancelled = check
 
     def wait_for_wake_phrase(self, timeout_seconds=5):
-        import sounddevice as sd
         from vosk import KaldiRecognizer
         self.consent.require_listening()
+        if self.microphone is not None:
+            import numpy as np
+            if self.decoder is None:
+                self.decoder = KaldiRecognizer(load_model(model_path().resolve()), 16000,
+                                              json.dumps([*WAKE_PHRASES, "[unk]"]))
+                self.decoder.SetWords(True)
+            with closing(self.microphone.blocks(timeout_seconds, self.consent, self.cancelled)) as blocks:
+                for samples in blocks:
+                    self.consent.require_listening()
+                    if self.cancelled():
+                        break
+                    pcm = (np.clip(samples, -1, 1) * 32767).astype('<i2').tobytes()
+                    if self.decoder.AcceptWaveform(pcm) and wake_result(self.decoder.Result()):
+                        self.consent.require_listening()
+                        if not self.cancelled():
+                            return 'Hey Jarvis', ''
+            return '', ''
+        import sounddevice as sd
         if self.stream is None:
             model = load_model(model_path().resolve())
             if self.cancelled():
                 return '', ''
             rate = round(sd.query_devices(kind='input')['default_samplerate'])
             self.block = max(1, rate // 10)
-            self.decoder = KaldiRecognizer(model, rate, json.dumps(['hey jarvis', 'jarvis', '[unk]']))
+            self.decoder = KaldiRecognizer(model, rate, json.dumps([*WAKE_PHRASES, "[unk]"]))
             self.decoder.SetWords(True)
             self.consent.require_listening()
             self.stream = sd.RawInputStream(samplerate=rate, channels=1, dtype='int16',

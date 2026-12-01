@@ -9,6 +9,9 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.prime_theme import MONO_STACK
+from desktop.mcore_design import (
+    ATTENTION, CONTROL, CYAN, DANGER, GROUND, INK, MUTED, PANEL, SUCCESS,
+)
 
 #: The font stack for Tamil. Nirmala UI is the Tamil font of Windows, and
 #: it has to be named: a font with no Tamil glyphs measures the Latin
@@ -16,16 +19,14 @@ from desktop.prime_theme import MONO_STACK
 TAMIL_STACK = "'Nirmala UI', 'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif"
 
 #: The colours of the HUD.
-GROUND = '#000000'
-PANEL = '#0b1220'
-EDGE = '#1d3b57'
-CYAN = '#63dcff'
+#:
+#: These used to be a second, hand-written palette that drifted away from
+#: the M-CORE tokens. They now come from the shared design tokens, so the
+#: telemetry strip, the painted core and the stylesheet are one system.
+EDGE = CONTROL
 CYAN_DEEP = '#1f6f9c'
-GOLD = '#efae67'
-INK = '#e9f3fc'
-MUTED = '#8ba3bd'
-DANGER = '#ff7286'
-GOOD = '#5df2b0'
+GOLD = ATTENTION
+GOOD = SUCCESS
 
 def _font(families: str, size: int, weight: int = 500) -> QFont:
     """A font from a stack, with a weight Qt understands."""

@@ -12,6 +12,8 @@ WHAT THIS IS NOT
 """
 from __future__ import annotations
 
+from threading import Event
+
 from PySide6.QtCore import QThread, Signal
 
 from security.policy import Stopped
@@ -23,6 +25,7 @@ class CodingMissionWorker(QThread):
     event = Signal(object)
     result = Signal(object)
     failed = Signal(str)
+    approval_requested = Signal(object, object, object)
 
     def __init__(self, mission, policy, ticket, parent=None):
         super().__init__(parent)
@@ -42,8 +45,20 @@ class CodingMissionWorker(QThread):
         if self._cancelled or self.isInterruptionRequested():
             raise Stopped('The coding mission was cancelled.')
 
+    def confirm(self, action):
+        """Wait for the window's queued answer without operating any widgets."""
+        self.check()
+        done = Event()
+        answer = []
+        self.approval_requested.emit(action, done, answer)
+        while not done.wait(0.1):
+            self.check()
+        self.check()
+        return bool(answer and answer[0])
+
     def run(self):
         self.mission.cancel = self.check
+        self.mission.confirm = self.confirm
         self.mission.on_event = self.event.emit
         try:
             result = self.mission.run()

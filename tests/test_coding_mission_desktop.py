@@ -16,9 +16,12 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
+from providers import routing
 
 import desktop.app as desktop
 from developer_studio.projects import SavedProject
@@ -85,7 +88,7 @@ def wait_for(win, app, seconds=25):
         app.processEvents()
         if win.coding_mission_worker is not None:
             started = True
-        elif started:
+        elif started or (win.coding and win.coding.get('outcome')):
             return True
         time.sleep(0.01)
     return False
@@ -93,33 +96,67 @@ def wait_for(win, app, seconds=25):
 
 # ── the path ───────────────────────────────────────────────────────────────
 
-def test_without_the_codex_cli_the_mission_starts(tmp_path, monkeypatch, project):
+def test_selected_api_agent_isolates_change_and_tests_need_separate_approval(tmp_path, monkeypatch, project):
     win, app = window(tmp_path, monkeypatch)
     try:
         save_project(win, path=project)
-        # The Codex CLI is not installed on this machine.
-        monkeypatch.setattr('developer_studio.codex_task.codex_executable',
-                            lambda: (_ for _ in ()).throw(ValueError('not installed')))
-        monkeypatch.setattr(win, 'confirm', lambda action: True)
-        monkeypatch.setattr(win.router, 'stream', answer_with([
+        routing.set_coding_provider(win.store, 'OpenAI')
+        win.chat_provider.setCurrentText('Gemini')
+        assert win.chat_provider.currentText() == 'Gemini'
+        monkeypatch.setattr(win, 'codex_is_available', lambda: True)
+        approvals = []
+        providers = []
+        (project / 'app.py').write_text('VALUE = 100  # owner edit\n', encoding='utf-8')
+
+        def confirm(action):
+            assert QThread.currentThread() is win.thread()
+            approvals.append(action)
+            return True
+
+        monkeypatch.setattr(win, 'confirm', confirm)
+        response = answer_with([
             json.dumps({'action': 'tool', 'tool': 'read_file',
                         'arguments': {'path': 'app.py'}, 'thought': 'Look first.'}),
             json.dumps({'action': 'tool', 'tool': 'write_file',
                         'arguments': {'path': 'app.py', 'content': 'VALUE = 2\n'},
                         'thought': 'The value is wrong.'}),
-            json.dumps({'action': 'answer', 'answer': 'I changed app.py.',
-                        'thought': 'Done.'}),
-        ]))
-        request = win.coding_request('fix the failing test in project-a')
-        assert request is not None
-        win.start_coding_task(request, 'fix the failing test in project-a')
+            json.dumps({'action': 'answer', 'answer': 'I changed app.py.', 'thought': 'Done.'}),
+        ])
+
+        def stream(spec, *args, **kwargs):
+            assert QThread.currentThread() is not win.thread()
+            providers.append(spec)
+            return response(spec, *args, **kwargs)
+
+        monkeypatch.setattr(win.router, 'stream', stream)
+        command = 'fix the failing test in project-a and run tests'
+        request = win.coding_request(command)
+        assert request is not None and request.make_change and request.run_tests
+        win.start_coding_task(request, command)
+        assert 'OpenAI' in win.coding_pending[2].target
         win.finish_coding_approval(True)
         assert wait_for(win, app)
-        # The change was really made, in the project.
-        assert (project / 'app.py').read_text(encoding='utf-8') == 'VALUE = 2\n'
-        # And the answer reached the conversation.
-        messages = win.store.messages(win.session)
-        assert any('changed app.py' in message['content'] for message in messages)
+        outcome = win.coding['outcome']
+        assert outcome.status == 'completed', outcome.summary
+        assert outcome.test_status == 'not run'
+        assert win.test_worker is None
+        assert approvals and 'write_file' in approvals[0].target and approvals[0].digest
+        assert providers and all(spec == win.router.spec('OpenAI') for spec in providers)
+        assert (project / 'app.py').read_text(encoding='utf-8') == 'VALUE = 100  # owner edit\n'
+        assert (Path(outcome.worktree) / 'app.py').read_text(encoding='utf-8') == 'VALUE = 2\n'
+        assert 'VALUE = 1' in outcome.diff and 'VALUE = 2' in outcome.diff
+        assert 'owner edit' not in outcome.diff
+        step, _, approval, _ = win.coding_pending
+        assert step['key'] == 'tests'
+        assert approval.kind == 'run_project_tests'
+        assert outcome.worktree in approval.target and 'pytest' in approval.target
+        win.finish_coding_approval(True)
+        deadline = time.monotonic() + 20
+        while win.test_worker is not None and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        assert outcome.test_status == 'passed', outcome.test_output
+        assert any('changed app.py' in message['content'] for message in win.store.messages(win.session))
     finally:
         win.close()
         win.deleteLater()
@@ -169,6 +206,78 @@ def test_a_refused_change_changes_nothing(tmp_path, monkeypatch, project):
         win.finish_coding_approval(True)
         assert wait_for(win, app)
         assert (project / 'app.py').read_text(encoding='utf-8') == 'VALUE = 1\n'
+    finally:
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+
+
+def test_missing_selected_codex_does_not_send_project_to_another_agent(tmp_path, monkeypatch, project):
+    win, app = window(tmp_path, monkeypatch)
+    try:
+        save_project(win, path=project)
+        routing.set_coding_provider(win.store, 'Codex')
+        monkeypatch.setattr(win, 'codex_is_available', lambda: False)
+        monkeypatch.setattr(win.router, 'stream', lambda *a, **kw: pytest.fail('An API received a Codex project'))
+        command = 'fix the value in project-a and run tests'
+        win.start_coding_task(win.coding_request(command), command)
+        assert 'Codex' in win.coding_pending[2].target
+        win.finish_coding_approval(True)
+        assert win.coding['outcome'].status == 'blocked'
+        assert 'not available' in win.coding['outcome'].message
+        assert win.coding_pending is None and win.test_worker is None
+    finally:
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+
+
+def test_stop_inside_ui_approval_cannot_authorize_write(tmp_path, monkeypatch, project):
+    win, app = window(tmp_path, monkeypatch)
+    try:
+        save_project(win, path=project)
+        routing.set_coding_provider(win.store, 'MiniMax')
+        monkeypatch.setattr(win.router, 'stream', answer_with([
+            json.dumps({'action': 'tool', 'tool': 'write_file',
+                        'arguments': {'path': 'app.py', 'content': 'VALUE = 9\n'},
+                        'thought': 'A guess.'}),
+        ]))
+
+        def confirm(action):
+            assert QThread.currentThread() is win.thread()
+            win.stop()
+            return True
+
+        monkeypatch.setattr(win, 'confirm', confirm)
+        command = 'fix the value in project-a'
+        win.start_coding_task(win.coding_request(command), command)
+        win.finish_coding_approval(True)
+        assert wait_for(win, app)
+        outcome = win.coding['outcome']
+        assert outcome.status == 'cancelled', outcome.message
+        assert (Path(outcome.worktree) / 'app.py').read_text(encoding='utf-8') == 'VALUE = 1\n'
+        assert win.coding_pending is None
+        win.resume()
+        assert not win.coding_task_active()
+    finally:
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+
+
+def test_changed_coding_selection_requires_a_new_review(tmp_path, monkeypatch, project):
+    win, app = window(tmp_path, monkeypatch)
+    try:
+        save_project(win, path=project)
+        routing.set_coding_provider(win.store, 'OpenAI')
+        monkeypatch.setattr(win.router, 'stream', lambda *a, **kw: pytest.fail('New agent was not approved'))
+        command = 'fix the value in project-a'
+        win.start_coding_task(win.coding_request(command), command)
+        assert 'OpenAI' in win.coding_pending[2].target
+        routing.set_coding_provider(win.store, 'MiniMax')
+        win.finish_coding_approval(True)
+        assert win.coding['outcome'].status == 'blocked'
+        assert 'changed' in win.coding['outcome'].message
     finally:
         win.close()
         win.deleteLater()

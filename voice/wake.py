@@ -21,10 +21,23 @@ FRENCH = 'fr'
 DEFAULT_PHRASE = 'Hey Jarvis Blue'
 ACCEPTANCE_THRESHOLD = 0.75
 
+#: The accepted local wake calls in Latin script. "Hi Jarvis" is an accepted
+#: alternative to "Hey Jarvis" in the opt-in local standby (VOICE-13).
+WAKE_PHRASES = ('hey jarvis', 'hi jarvis')
+
+
+def is_wake_call_text(text):
+    """True when a transcript is exactly one of the accepted wake calls."""
+    normalised = normalize(text or '')
+    return bool(normalised) and normalised in WAKE_PHRASES
+
+
 VARIANTS = {
     ENGLISH: [
         'hey jarvis blue',
         'hey jarvis',
+        'hi jarvis blue',
+        'hi jarvis',
         'jarvis blue',
         'jarvis',
         'hey jarvis bleu',

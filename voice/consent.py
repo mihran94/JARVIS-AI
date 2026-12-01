@@ -22,6 +22,7 @@ class VoiceConsent:
         self._lock = RLock()
         self._granted = False
         self._stopped = False
+        self._revision = 0
         self._listener = None
 
     # ------------------------------------------------------------ properties
@@ -43,6 +44,12 @@ class VoiceConsent:
             return self._granted and not self._stopped
 
     @property
+    def revision(self) -> int:
+        """Changes whenever microphone permission is granted or withdrawn."""
+        with self._lock:
+            return self._revision
+
+    @property
     def listener(self) -> str:
         """What the owner was told about the microphone state."""
         with self._lock:
@@ -59,22 +66,32 @@ class VoiceConsent:
         with self._lock:
             if self._stopped:
                 raise VoiceError('Resume the voice feature before allowing the microphone.')
+            if not self._granted:
+                self._revision += 1
             self._granted = True
+
+    def retire_session(self):
+        """Invalidate work bound to a disconnected capture device."""
+        with self._lock:
+            self._revision += 1
 
     def revoke(self) -> None:
         """Withdraw the permission and close the microphone."""
         with self._lock:
+            self._revision += 1
             self._granted = False
 
     def stop(self) -> None:
         """Close the microphone. The permission is not restored by resuming."""
         with self._lock:
+            self._revision += 1
             self._stopped = True
             self._granted = False
 
     def resume(self) -> None:
         """Allow the microphone to be opened again. The owner must grant it."""
         with self._lock:
+            self._revision += 1
             self._stopped = False
             self._granted = False
 

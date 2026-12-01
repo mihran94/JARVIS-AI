@@ -272,9 +272,11 @@ def git_output(folder, *arguments) -> str:
 # ── the tools ─────────────────────────────────────────────────────────────
 
 
-def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=None) -> ToolRegistry:
+def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=None,
+                          review_only=False, git_reader=None) -> ToolRegistry:
     """The coding agent's tools, bound to one workspace."""
     registry = ToolRegistry(root=workspace.root)
+    read_git = git_reader or git_output
     run = runner or (lambda command: run_command(command, workspace.root, cancel=cancel))
 
     def read_file(arguments):
@@ -332,19 +334,22 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
         return result.as_text()
 
     def git_status(arguments):
-        output = git_output(workspace.root, 'status', '--short', '--branch')
+        output = read_git(workspace.root, 'status', '--short', '--branch')
         return output.strip() or 'The working tree is clean.'
 
     def git_diff(arguments):
         path = arguments.get('path')
-        arguments_list = ['diff', '--stat'] if not path else ['diff', '--', path]
-        output = git_output(workspace.root, *arguments_list)
+        if path and review_only and workspace.is_protected(path):
+            raise ToolError('The selected file is protected.')
+        arguments_list = ['diff', '--no-ext-diff', '--no-textconv']
+        arguments_list.extend(['--stat'] if not path else ['--', path])
+        output = read_git(workspace.root, *arguments_list)
         return output.strip() or 'There is no difference to show.'
 
     def git_log(arguments):
         limit = int(arguments.get('limit', 10))
         limit = max(1, min(limit, 100))
-        output = git_output(workspace.root, 'log', f'-{limit}', '--pretty=%h %s')
+        output = read_git(workspace.root, 'log', f'-{limit}', '--pretty=%h %s')
         return output.strip() or 'This project has no commits yet.'
 
     def inspect_dependencies(arguments):
@@ -355,9 +360,8 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
             if not path.is_file():
                 continue
             try:
-                parts.append(f'--- {name} ---\n'
-                             + path.read_text('utf-8', errors='replace')[:4000])
-            except OSError:
+                parts.append(f'--- {name} ---\n' + workspace.read_text(name)[:4000])
+            except (OSError, WorkspaceRefused):
                 continue
         return '\n\n'.join(parts) if parts else 'This project declares no dependencies file.'
 
@@ -397,7 +401,7 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
         name = arguments['name']
         if not name or '/' in name or name.startswith('-'):
             raise ToolError('Give a branch name without a slash.')
-        current = git_output(workspace.root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+        current = read_git(workspace.root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
         if current:
             try:
                 subprocess.run(['git', 'checkout', '-b', name], cwd=str(workspace.root),
@@ -420,8 +424,8 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
         return f'The worktree was created at {target}. The project folder was not touched.'
 
     def prepare_pull_request(arguments):
-        status = git_output(workspace.root, 'status', '--short').strip()
-        diff = git_output(workspace.root, 'diff', '--stat').strip()
+        status = read_git(workspace.root, 'status', '--short').strip()
+        diff = read_git(workspace.root, 'diff', '--stat').strip()
         if not status:
             return 'There is nothing to prepare: the working tree is clean.'
         title = (arguments.get('title') or 'The changes made in this project').strip()
@@ -489,13 +493,14 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
         parameters={'type': 'object', 'properties': {}},
         read_only=True, run=inspect_dependencies, returns='The dependency files.'))
 
-    registry.register(Tool(
-        name='artifact_info',
-        description='The size and the checksum of a built file, and what it really is.',
-        parameters={'type': 'object', 'properties': {
-            'path': {'type': 'string', 'description': 'The artefact to inspect.'}},
-            'required': ['path']},
-        read_only=True, run=artifact_info, returns='What the artefact is.'))
+    if not review_only:
+        registry.register(Tool(
+            name='artifact_info',
+            description='The size and the checksum of a built file, and what it really is.',
+            parameters={'type': 'object', 'properties': {
+                'path': {'type': 'string', 'description': 'The artefact to inspect.'}},
+                'required': ['path']},
+            read_only=True, run=artifact_info, returns='What the artefact is.'))
 
     registry.register(Tool(
         name='write_file',
@@ -524,39 +529,40 @@ def build_coding_registry(workspace: CodingWorkspace, *, runner=None, cancel=Non
             'required': ['patch']},
         read_only=False, run=apply_patch, returns='Which files were changed.'))
 
-    registry.register(Tool(
-        name='create_branch',
-        description='Create a branch in the project and move onto it.',
-        parameters={'type': 'object', 'properties': {
-            'name': {'type': 'string', 'description': 'The branch name.'}},
-            'required': ['name']},
-        read_only=False, run=create_branch, returns='What was created.'))
+    if not review_only:
+        registry.register(Tool(
+            name='create_branch',
+            description='Create a branch in the project and move onto it.',
+            parameters={'type': 'object', 'properties': {
+                'name': {'type': 'string', 'description': 'The branch name.'}},
+                'required': ['name']},
+            read_only=False, run=create_branch, returns='What was created.'))
 
-    registry.register(Tool(
-        name='create_worktree',
-        description='Create an isolated worktree of the project, leaving the folder alone.',
-        parameters={'type': 'object', 'properties': {
-            'name': {'type': 'string', 'description': 'The name of the worktree.'},
-            'path': {'type': 'string', 'description': 'Where the worktree is put.'}},
-            'required': []},
-        read_only=False, run=create_worktree, returns='Where the worktree is.'))
+        registry.register(Tool(
+            name='create_worktree',
+            description='Create an isolated worktree of the project, leaving the folder alone.',
+            parameters={'type': 'object', 'properties': {
+                'name': {'type': 'string', 'description': 'The name of the worktree.'},
+                'path': {'type': 'string', 'description': 'Where the worktree is put.'}},
+                'required': []},
+            read_only=False, run=create_worktree, returns='Where the worktree is.'))
 
-    registry.register(Tool(
-        name='run_tests',
-        description="Run the project's own tests and report what they printed.",
-        parameters={'type': 'object', 'properties': {
-            'command': {'type': 'string',
-                        'description': 'The test command, for example "python -m pytest".'}},
-            'required': []},
-        read_only=False, run=run_tests, returns='The real output of the test run.'))
+        registry.register(Tool(
+            name='run_tests',
+            description="Run the project's own tests and report what they printed.",
+            parameters={'type': 'object', 'properties': {
+                'command': {'type': 'string',
+                            'description': 'The test command, for example "python -m pytest".'}},
+                'required': []},
+            read_only=False, run=run_tests, returns='The real output of the test run.'))
 
-    registry.register(Tool(
-        name='run_command',
-        description='Run one allowed command in the project, such as a build.',
-        parameters={'type': 'object', 'properties': {
-            'command': {'type': 'string', 'description': 'The command to run.'}},
-            'required': ['command']},
-        read_only=False, run=run_any, returns='The real output of the command.'))
+        registry.register(Tool(
+            name='run_command',
+            description='Run one allowed command in the project, such as a build.',
+            parameters={'type': 'object', 'properties': {
+                'command': {'type': 'string', 'description': 'The command to run.'}},
+                'required': ['command']},
+            read_only=False, run=run_any, returns='The real output of the command.'))
 
     registry.register(Tool(
         name='prepare_pull_request',

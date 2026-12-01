@@ -162,8 +162,12 @@ class LocalModelSupervisor:
         return f'{self.base}/v1/chat/completions'
 
     def _get(self, path: str):
+        # The on-device model is reached on the loopback interface only. The
+        # environment proxies must not be inherited here, exactly as in the
+        # generation adapter: a proxy variable on the machine must not send a
+        # local request somewhere else (OPS-01).
         with httpx.Client(timeout=self.timeout, follow_redirects=False,
-                          transport=self._transport) as client:
+                          transport=self._transport, trust_env=False) as client:
             response = client.get(f'{self.base}{path}')
         return response
 

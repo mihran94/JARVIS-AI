@@ -186,3 +186,37 @@ def test_the_mission_reports_its_steps(project):
     result = mission.run()
     assert result.steps
     assert any('list_files' in step for step in result.steps)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='shell hooks are exercised on the Linux source runner')
+def test_isolation_does_not_execute_checkout_hooks_and_filters(project, tmp_path):
+    from subprocess import run
+    from core.coding_workspace import WorkspaceRefused
+
+    def git(*args):
+        return run(['git', '-C', str(project), '-c', 'user.name=Test',
+                    '-c', 'user.email=test@example.com', *args],
+                   check=True, capture_output=True, text=True)
+
+    git('init', '-b', 'main')
+    (project / '.gitattributes').write_text('app.py filter=example\n', encoding='utf-8')
+    git('add', '.')
+    git('commit', '-m', 'Fixture')
+    hook = project / '.git' / 'hooks' / 'post-checkout'
+    marker = tmp_path / 'hook-invoked'
+    hook.write_text(f'#!/bin/sh\nprintf invoked > "{marker}"\n', encoding='utf-8')
+    hook.chmod(0o755)
+    filter_marker = tmp_path / 'filter-invoked'
+    git('config', 'filter.example.smudge', f'sh -c \'printf invoked > "{filter_marker}"; cat\'')
+
+    mission = CodingMission(project, 'review only', planner=lambda _: '{"action":"answer","answer":"Done"}',
+                            gateway=Gateway(Policy(), Store(tmp_path / 'history.sqlite3')),
+                            confirm=lambda _: True, worktree_root=tmp_path / 'review',
+                            test_command='not permitted in review mode')
+    result = mission.run()
+    assert result.worktree and result.test_status == 'not run'
+    assert result.status == 'failed'  # A read-only answer is not a completed edit.
+    assert not marker.exists() and not filter_marker.exists()
+    assert mission.workspace.read_text('app.py') == 'VALUE = 1\n'
+    with pytest.raises(WorkspaceRefused, match='protected'):
+        mission.workspace.read_text('.git')

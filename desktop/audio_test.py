@@ -7,16 +7,17 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout
 
 try:
-    from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QAudioSource, QMediaDevices
+    from PySide6.QtMultimedia import QAudio, QAudioDevice, QAudioFormat, QAudioSink, QAudioSource, QMediaDevices
 except ImportError:
     # The desktop can run on systems without Qt's native multimedia libraries.
-    QAudio = QAudioFormat = QAudioSink = QAudioSource = QMediaDevices = None
+    QAudio = QAudioDevice = QAudioFormat = QAudioSink = QAudioSource = QMediaDevices = None
 
 
 class AudioTest(QGroupBox):
     """Capture only for a level meter, then discard the samples."""
 
     finished = Signal()
+    endpoints_changed = Signal()
 
     def __init__(self, voice, policy, store=None):
         super().__init__('Audio devices and testing')
@@ -81,6 +82,22 @@ class AudioTest(QGroupBox):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         voice.activity_changed.connect(self.check_permission)
+        if QMediaDevices is not None:
+            self.monitor = QMediaDevices(self)
+            self.endpoint_ids = self.current_endpoint_ids()
+            self.monitor.audioInputsChanged.connect(self.check_endpoints)
+            self.monitor.audioOutputsChanged.connect(self.check_endpoints)
+            voice.input_device = lambda: self.audio_device('microphone')
+
+    def current_endpoint_ids(self):
+        return tuple(bytes(self.audio_device(mode).id()) for mode in ('microphone', 'speaker'))
+
+    def check_endpoints(self):
+        ids = self.current_endpoint_ids()
+        if ids != self.endpoint_ids:
+            self.endpoint_ids = ids
+            self.endpoints_changed.emit()
+        self.refresh_devices()
 
     def refresh_devices(self):
         if QMediaDevices is None:
@@ -98,6 +115,8 @@ class AudioTest(QGroupBox):
             choice.addItem('Windows default', '')
             for device in devices:
                 choice.addItem(device.description(), bytes(device.id()).hex())
+            if saved and choice.findData(saved) < 0:
+                choice.addItem('Saved device (disconnected)', saved)
             choice.setCurrentIndex(max(0, choice.findData(saved)))
 
     def saved_device_id(self, mode):
@@ -108,6 +127,7 @@ class AudioTest(QGroupBox):
             return
         for mode, choice in self.device_choices.items():
             self.store.set('audio:device:' + mode, choice.currentData() or '')
+        self.check_endpoints()
         self.status.setText('Audio devices saved.')
 
     def audio_device(self, mode, *, use_selection=False):
@@ -119,6 +139,7 @@ class AudioTest(QGroupBox):
             for device in devices:
                 if bytes(device.id()).hex() == picked:
                     return device
+            return QAudioDevice()
         return fallback()
 
     def ready(self, mode):

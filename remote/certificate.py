@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 #: The block markers of a PEM certificate.
 _PEM_CERTIFICATE = re.compile(
@@ -44,6 +45,39 @@ DEFAULT_VALIDITY_DAYS = 825
 
 #: The subject of a certificate that is created here.
 DEFAULT_SUBJECT = '/CN=JARVIS AI bridge/O=JARVIS AI'
+
+#: Where OpenSSL is installed on Windows when it is not on the PATH.
+#:
+#: Git for Windows ships an OpenSSL that is never added to the PATH, and the
+#: owner who installed Git never asked for a certificate authority to be
+#: missing. Looking in the places Windows keeps it means the bridge can make
+#: its own certificate instead of refusing.
+_OPENSSL_LOCATIONS = (
+    r'C:\Program Files\Git\usr\bin\openssl.exe',
+    r'C:\Program Files\Git\mingw64\bin\openssl.exe',
+    r'C:\Program Files (x86)\Git\usr\bin\openssl.exe',
+    r'C:\Program Files\OpenSSL-Win64\bin\openssl.exe',
+    r'C:\Program Files (x86)\OpenSSL-Win32\bin\openssl.exe',
+    r'C:\Windows\System32\openssl.exe',
+)
+
+
+def find_openssl() -> str:
+    """The OpenSSL executable, on the PATH or where Windows keeps it.
+
+    An empty string means OpenSSL really is not on this machine, and the
+    caller has to say so rather than guess.
+    """
+    found = shutil.which('openssl')
+    if found:
+        return found
+    for location in _OPENSSL_LOCATIONS:
+        try:
+            if Path(location).is_file():
+                return location
+        except OSError:
+            continue
+    return ''
 
 
 class CertificateError(RuntimeError):
@@ -104,7 +138,7 @@ def describe(path: str) -> str:
     except (OSError, CertificateError) as error:
         return 'The certificate could not be read: ' + str(error)
     description = 'SHA-256 ' + group(digest)
-    openssl = shutil.which('openssl')
+    openssl = find_openssl()
     if not openssl:
         return description
     try:
@@ -128,7 +162,7 @@ def create_certificate(cert_path: str, key_path: str,
     the private listener only: the phone pins it, so it does not have to be
     signed by a public authority.
     """
-    openssl = shutil.which('openssl')
+    openssl = find_openssl()
     if not openssl:
         raise CertificateError(
             'OpenSSL was not found, so a certificate could not be created. '

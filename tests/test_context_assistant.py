@@ -64,6 +64,7 @@ def jarvis(tmp_path, monkeypatch):
     """
     app = QApplication.instance() or QApplication([])
     window = desktop.Window(tmp_path)
+    window.coding_provider.setCurrentText('Codex')
     monkeypatch.setattr(window, 'get_key', lambda provider: 'fake-key')
     # The workflow may approve an editor step; never launch the owner's editor.
     window.test_editor_launches = []
@@ -209,12 +210,21 @@ def test_a_missing_editor_is_reported_as_setup_needed(jarvis, tmp_path):
     request = win.coding_request('open project-a and fix the login validation')
     win.start_coding_task(request, 'open project-a')
     card = win.chat_task_text.text()
-    # The card is written in the language the owner asked for; the app's
-    # default language is Tamil.
-    assert 'அமைப்பு தேவை' in card
+    # The card is written in the language the owner asked for. This request
+    # is English, so the card is English (LANG-03).
+    assert 'SETUP NEEDED' in card
     assert 'PyCharm' in card
     # The owner is told what to do about it, not only that it is missing.
     assert 'PATH' in card or 'Settings' in card
+
+
+def test_the_card_follows_the_language_of_the_request(jarvis, tmp_path):
+    win, app = jarvis
+    save_project(win, path=tmp_path, editor='PyCharm')
+    request = win.coding_request('open project-a and fix the login validation')
+    win.start_coding_task(request, 'project-a open pannu')
+    # The same card, asked for in Tamil, is in Tamil.
+    assert 'அமைப்பு தேவை' in win.chat_task_text.text()
 
 
 # ── more than one project could be meant ────────────────────────────────────

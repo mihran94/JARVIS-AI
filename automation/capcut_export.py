@@ -5,6 +5,7 @@ from ctypes import wintypes
 import math
 import os
 from pathlib import Path, PureWindowsPath
+import stat
 import sys
 import time
 
@@ -13,7 +14,8 @@ import psutil
 from automation import win_controls
 from automation.input import InputTarget, _keyboard_event, click_at, press_key, send_input, type_text
 from automation.windows import editor_executable, launch_editor
-from video_studio.verification import ffprobe_executable, probe, verify_media
+from video_studio.preview import media_tools, run_media_command
+from video_studio.verification import probe, verify_media
 
 
 # CapCut Desktop 9.9 paints its own controls. Coordinates are relative to
@@ -54,6 +56,14 @@ def new_mp4(path):
     output = parent / output.name
     if output.exists() or output.is_symlink():
         raise ValueError('Choose a new MP4 filename. Existing files will not be overwritten.')
+    return output
+
+
+def _reviewed_mp4(path):
+    """Keep a reviewed destination from silently resolving to another folder."""
+    output = new_mp4(path)
+    if output != Path(path):
+        raise ValueError('The reviewed export folder changed. Repeat the export request.')
     return output
 
 
@@ -106,6 +116,7 @@ class _CapCutExportUI:
     def __init__(self, user, check_cancelled):
         self.user = user
         self.check = check_cancelled
+        self.expected_target = None
         gdi = ctypes.WinDLL('gdi32', use_last_error=True)
         self.get_pixel = gdi.GetPixel
         self.get_pixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
@@ -115,6 +126,16 @@ class _CapCutExportUI:
         self.editor = hwnd
         self.pid = win_controls.window_process(hwnd)
         self.target = InputTarget(self.pid, 'CapCut')
+
+    def _check_binding(self, *, foreground=False):
+        expected = getattr(self, 'expected_target', None)
+        if expected is None:
+            return
+        if ((self.pid, self.editor) != expected
+                or win_controls.window_process(self.editor) != self.pid):
+            raise RuntimeError('The reviewed CapCut window changed. Repeat the export request.')
+        if foreground and self._foreground() is None:
+            raise RuntimeError('Focus left the reviewed CapCut window. Check the project and retry.')
 
     def _title(self, hwnd):
         return self._window_text(self.user.GetWindowTextW, hwnd)
@@ -173,6 +194,9 @@ class _CapCutExportUI:
     def _popup(self):
         popup = self.user.GetWindow(self.editor, _GW_ENABLEDPOPUP)
         if (popup and popup != self.editor and self.user.IsWindowVisible(popup)
+                and (getattr(self, 'expected_target', None) is None
+                     or (win_controls.window_process(popup) == self.pid
+                         and self.user.GetAncestor(popup, _GA_ROOTOWNER) == self.editor))
                 and (self._title(popup).startswith('Export-') or self._class(popup) == '#32770')):
             return popup
         return None
@@ -225,6 +249,8 @@ class _CapCutExportUI:
 
     def _form_ready(self, form):
         return (win_controls.window_process(form) == self.pid
+                and (getattr(self, 'expected_target', None) is None
+                     or self.user.GetAncestor(form, _GA_ROOTOWNER) == self.editor)
                 and win_controls.foreground_window() in (self.editor, form)
                 and self._popup() in (None, form))
 
@@ -236,6 +262,7 @@ class _CapCutExportUI:
 
     def _guard(self, ready, action):
         self.check()
+        self._check_binding(foreground=True)
         if not ready():
             raise RuntimeError(f'CapCut focus changed while trying to {action}. Check the project and retry.')
         return self.pid
@@ -246,8 +273,10 @@ class _CapCutExportUI:
     def _type(self, text, ready):
         type_text(text, self.target, foreground=lambda: self._guard(ready, 'enter the filename'))
 
-    def _click(self, form, coordinate, *, sync=None):
+    def _click(self, form, coordinate, *, sync=None, before_input=None):
         def locate():
+            if before_input is not None:
+                before_input()
             if self._form_ready(form):
                 return self._form_point(form, coordinate, sync=sync)
             return None
@@ -256,6 +285,7 @@ class _CapCutExportUI:
 
     def _click_point(self, locate, action):
         self.check()
+        self._check_binding(foreground=True)
         point = locate()
         if point is None or not self.user.SetCursorPos(*point):
             raise RuntimeError('CapCut lost focus or its Export controls could not be verified.')
@@ -497,6 +527,7 @@ class _CapCutExportUI:
     def _press_picker_button(self, picker, label, current_picker, *, control_id=1):
         button = self.user.GetDlgItem(picker, control_id)
         self.check()
+        self._check_binding(foreground=True)
         caption = win_controls.contents(button) if button else None
         if (current_picker() != picker or not button or not self.user.IsWindowVisible(button)
                 or not self.user.IsWindowEnabled(button) or self._class(button) != 'Button'
@@ -549,6 +580,9 @@ class _CapCutExportUI:
         hit = self.user.GetAncestor(self.user.WindowFromPoint(probe), _GA_ROOT)
         if not hit or hit == self.editor or win_controls.window_process(hit) != self.pid:
             return None
+        if (getattr(self, 'expected_target', None) is not None
+                and self.user.GetAncestor(hit, _GA_ROOTOWNER) != self.editor):
+            return None
         popup = self._geometry(hit)
         if not popup or not (173 <= popup[2] <= 181 and 226 <= popup[3] <= 235):
             return None
@@ -577,6 +611,7 @@ class _CapCutExportUI:
 
     def export(self, output):
         self.check()
+        self._check_binding()
         if self.user.IsIconic(self.editor):
             self.user.ShowWindow(self.editor, 9)  # SW_RESTORE
         self.user.SetForegroundWindow(self._popup() or self.editor)
@@ -603,8 +638,12 @@ class _CapCutExportUI:
             self._click(form, _SYNC_CHECK, sync=_teal)
         if not self._form_point(form, _EXPORT_BUTTON, sync=_unchecked):
             raise RuntimeError('JARVIS could not verify that CapCut’s space sync is off.')
-        new_mp4(output)
-        self._click(form, _EXPORT_BUTTON, sync=_unchecked)
+        bound = getattr(self, 'expected_target', None) is not None
+        def verify_output():
+            return _reviewed_mp4(output) if bound else new_mp4(output)
+        verify_output()
+        self._click(form, _EXPORT_BUTTON, sync=_unchecked,
+                    before_input=verify_output if bound else None)
 
 
 @contextmanager
@@ -633,24 +672,63 @@ def prepare_capcut_project(source, executable, check_cancelled):
     return f'CapCut project opened and timeline insert requested for {source.name}. Review it in CapCut.'
 
 
-def _verify_export(output, source_info):
+def _verify_export(output, source_info, check_cancelled=None):
+    check = check_cancelled or (lambda: None)
+    check()
     result = verify_media(
         output, expect_duration=source_info.duration if source_info else None,
         expect_audio=True if source_info and source_info.has_audio else None)
+    check()
     if result.ok:
         info = result.info
         if ('mp4' not in info.format_name.split(',') or not math.isfinite(info.duration)
                 or info.duration <= 0 or min(info.width, info.height) <= 0):
             raise RuntimeError('CapCut produced a file without a verified MP4 video timeline.')
+        # Faststart MP4s expose their final duration before the media data has
+        # finished arriving. Metadata alone can therefore accept a truncated
+        # export. Decode every video/audio stream before reporting completion.
+        ffmpeg, _ = media_tools()
+        try:
+            run_media_command([
+                ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-xerror',
+                '-err_detect', 'explode', '-protocol_whitelist', 'file',
+                '-i', str(output), '-map', '0:v', '-map', '0:a?', '-f', 'null', '-',
+            ], Path(output).parent, check)
+        except ValueError as error:
+            result.ok = False
+            result.problems.append('The CapCut MP4 could not be decoded completely.')
+            result.message = result.problems[-1] + ' ' + str(error)
     return result
 
 
-def save_open_capcut_export(path, check_cancelled, *, source=None, executable=None):
-    """Export an open project or build a fresh one from a single approved clip."""
+def _export_identity(output):
+    try:
+        info = output.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError('CapCut export verification requires a regular local file.')
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def save_open_capcut_export(path, check_cancelled, *, source=None, executable=None,
+                           expected_target=None):
+    """Export a project, optionally bound to the existing window reviewed earlier.
+
+    ``expected_target`` is an immutable ``(process_id, editor_handle)`` pair.
+    It cannot describe a source import, which creates a new project/window.
+    """
     if sys.platform != 'win32':
         raise RuntimeError('CapCut Desktop export is available on Windows only.')
-    output = new_mp4(path)
-    ffprobe_executable()
+    if expected_target is not None:
+        if (not isinstance(expected_target, tuple) or len(expected_target) != 2
+                or any(type(value) is not int or value <= 0 for value in expected_target)):
+            raise ValueError('Provide the reviewed CapCut window as its process ID and editor handle.')
+        if source is not None:
+            raise ValueError('An existing-window export review cannot be used to import a source clip.')
+    check_cancelled()
+    output = _reviewed_mp4(path) if expected_target is not None else new_mp4(path)
+    media_tools()
     source_info = None
     if source is not None:
         source = Path(source).resolve(strict=True)
@@ -663,24 +741,41 @@ def save_open_capcut_export(path, check_cancelled, *, source=None, executable=No
             ui.bind_existing()
         else:
             ui.create_project(executable, source)
+        check_cancelled()
+        if expected_target is not None:
+            if (ui.pid, ui.editor) != expected_target:
+                raise RuntimeError('The reviewed CapCut window changed. Repeat the export request.')
+            ui.expected_target = expected_target
         ui.export(output)
 
     deadline = time.monotonic() + 600
-    last_size = 0
+    last_identity = None
+    last_problem = ''
+
+    def check_verification():
+        check_cancelled()
+        if time.monotonic() >= deadline:
+            raise TimeoutError('CapCut export verification timed out.')
+
     while time.monotonic() < deadline:
         check_cancelled()
-        if output.is_symlink():
-            raise RuntimeError('CapCut export verification requires a regular local file.')
-        if output.is_file():
-            size = output.stat().st_size
-            if size and size == last_size:
-                verified = _verify_export(output, source_info)
-                if verified.ok:
-                    check_cancelled()
-                    return output
-                if verified.info.has_video:
-                    raise RuntimeError(verified.message)
-            last_size = size
+        identity = _export_identity(output)
+        if identity is not None and identity[2] and identity == last_identity:
+            try:
+                verified = _verify_export(output, source_info, check_verification)
+                check_verification()
+            except TimeoutError:
+                break
+            if _export_identity(output) != identity:
+                last_problem = 'The export changed during verification.'
+            elif verified.ok:
+                return output
+            else:
+                # The encoder may pause while writing. Keep waiting for a
+                # complete file within the same bounded, cancellable export.
+                last_problem = verified.message
+        last_identity = _export_identity(output)
         time.sleep(0.5)
+    detail = f' Last check: {last_problem}' if last_problem else ''
     raise RuntimeError(f'CapCut was asked to export, but no playable MP4 was verified at {output}. '
-                       'Check CapCut before retrying.')
+                       'Check CapCut before retrying.' + detail)

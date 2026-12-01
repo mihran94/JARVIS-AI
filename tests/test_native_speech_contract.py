@@ -128,7 +128,7 @@ def test_native_wake_uses_real_grammar_object(fake_system_speech):
     assert engine.recognized_with == ("seconds", 2.0)
     grammar = engine.loaded[0]
     assert isinstance(grammar, fake_system_speech.grammar)
-    assert grammar.builder.choices.items == ["Hey Jarvis"]
+    assert grammar.builder.choices.items == ["Hey Jarvis", "Hi Jarvis"]
     assert grammar.builder.Culture.Name == "en-US"
     adapter.stop()
 
@@ -304,5 +304,5 @@ def test_explicit_wake_only_mode_accepts_bare_jarvis(fake_system_speech, monkeyp
     monkeypatch.setattr(adapter, '_recognize', lambda _: SimpleNamespace(Text='Jarvis', Confidence=.95))
     assert adapter.wait_for_wake_phrase() == ('Hey Jarvis', '')
     choices = fake_system_speech.engine.last.loaded[0].builder.choices.items
-    assert choices == ['Hey Jarvis', 'Jarvis']
+    assert choices == ['Hey Jarvis', 'Hi Jarvis', 'Jarvis']
     adapter.stop()

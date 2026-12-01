@@ -10,7 +10,8 @@ from voice.errors import VoiceError
 
 
 @pytest.mark.parametrize('text,confidence,accepted', [
-    ('hey jarvis', .95, True), ('jarvis', .9, True),
+    ('hey jarvis', .95, True), ('hi jarvis', .92, True), ('jarvis', .9, True),
+    ('hi jarvis', .5, False), ('say hi jarvis', .99, False),
     ('jarvis', .4, False), ('someone mentioned jarvis', 1, False),
     ('[unk]', 1, False), ('background music', 1, False),
 ])
