@@ -29,6 +29,7 @@ from core.language_policy import (AUTO as LANGUAGE_AUTO, ReplyLanguagePolicy,
                                   explicit_language_request, is_auto_request, override_scope)
 from desktop.conversation_plan import (ConversationPlan, Step, extract_suggested_plan,
                                        parse_plan as parse_conversation_plan)
+from automation import provider_approval
 from desktop.browser_control import BrowserControl
 from desktop.provider_browser import ProviderControl
 from developer_studio.inspection import inspect_project
@@ -3790,6 +3791,11 @@ class Window(QMainWindow):
 
     def run_browser_command(self, command: str):
         """Run a browser command that was typed in Automation."""
+        if command.strip().lower().startswith('provider '):
+            # A typed provider request is reviewed with the ordinary
+            # confirmation, because there is no voice turn to approve it.
+            self.browser_provider.prepare(command.strip()[len('provider '):], spoken=False)
+            return
         self.browser.command(command)
 
     def run_mission_goal(self, goal: str):
@@ -6224,6 +6230,9 @@ class Window(QMainWindow):
     def cancel_voice_desktop_approval(self, reason):
         review = self.voice_desktop_approval
         self.clear_voice_desktop_approval()
+        if review is not None and review.get('provider_request') is not None:
+            self.browser_provider.cancel_review(review, reason)
+            return
         if (review is not None and self.chat_launch is review['pending']
                 and self.session == review['session']):
             self.finish_chat_launch(False)
@@ -6265,28 +6274,95 @@ class Window(QMainWindow):
         self.voice_approval_timer.start(90000)
         return label
 
-    def handle_voice_review_navigation(self, text):
-        direction = parse_voice_review_navigation(text)
-        review = self.voice_desktop_approval
-        if direction is None or review is None:
+    def voice_review_allowed(self, review):
+        """Whether a spoken decision may be heard for this review at all.
+
+        This is the gate: the voice session, the microphone consent, the
+        conversation and the ticket. When it fails, the review is left
+        alone, because the owner may come back to it.
+        """
+        if review is None:
             return False
         panel = self.voice_panel
         source = self.spoken_approval_source()
         if (source is None or source != review['origin']
                 or not panel.consent.listening or panel.microphone_muted
                 or self.policy.stopped or self.close_when_done):
-            return True
-        pending = self.chat_launch
-        current = (pending is review['pending'] and self.session == review['session']
-                   and pending[2] is review['action'] and pending[2].digest == review['digest']
-                   and not self.chat_approval.isHidden()
-                   and self.chat_approval_label.text() == review['label']
-                   and panel.consent.revision == review['consent_revision'])
+            return False
+        if self.session != review['session']:
+            return False
+        if panel.consent.revision != review['consent_revision']:
+            return False
         try:
             self.policy.check(review['ticket'])
         except Stopped:
-            current = False
-        if not current or time.monotonic() >= review['expires']:
+            return False
+        return True
+
+    def voice_review_is_current(self, review):
+        """Whether the review on screen is still the one that was approved.
+
+        The same checks are used for the desktop task review and for the
+        provider review: the exact action, the conversation, the microphone
+        consent, the voice session, the ticket and the expiry.
+        """
+        if not self.voice_review_allowed(review):
+            return False
+        if review.get('provider_request') is not None:
+            if not self.browser_provider.review_is_current(review):
+                return False
+        else:
+            pending = self.chat_launch
+            if (pending is None or pending is not review['pending']
+                    or pending[2] is not review['action']
+                    or pending[2].digest != review['digest']):
+                return False
+        if self.chat_approval.isHidden() or self.chat_approval_label.text() != review['label']:
+            return False
+        return time.monotonic() < review['expires']
+
+    def arm_provider_voice_review(self, provider_review):
+        """Bind a spoken code to one provider request.
+
+        The binding is the one the desktop task review uses: the exact
+        action and its fingerprint, the conversation, the microphone
+        consent, the voice session, and a ninety-second expiry. Only the
+        action is different, so nothing else about the trust rules moves.
+        """
+        self.clear_voice_desktop_approval()
+        panel = self.voice_panel
+        if not panel.consent.listening or panel.microphone_muted:
+            return ''
+        live = self.live_voice
+        origin = (('live', live, live.socket) if live is not None and live.active
+                  and live.socket is not None and not live.readout else ('local', panel))
+        binding = provider_approval.make_binding(
+            request_id=provider_review['request_id'], digest=provider_review['digest'],
+            session=self.session, consent_revision=panel.consent.revision,
+            origin=origin, label=provider_review['label'],
+            used=self.voice_approval_codes)
+        self.voice_approval_codes.add(binding.code)
+        digits = provider_approval.spoken_digits(binding.code)
+        label = (provider_review['label'] + f'\nVoice review: say "approve action {digits}" or '
+                 f'"decline action {digits}". This review expires in 90 seconds.')
+        self.voice_desktop_approval = dict(
+            code=binding.code, pending=None, action=provider_review['action'],
+            digest=provider_review['action'].digest,
+            provider_request=provider_review, binding=binding,
+            session=self.session, ticket=provider_review['ticket'], origin=origin,
+            consent_revision=panel.consent.revision,
+            expires=binding.expires_at, label=label)
+        self.voice_approval_timer.start(90000)
+        return label
+
+    def handle_voice_review_navigation(self, text):
+        direction = parse_voice_review_navigation(text)
+        review = self.voice_desktop_approval
+        if direction is None or review is None:
+            return False
+        if not self.voice_review_allowed(review):
+            return True
+        if not self.voice_review_is_current(review):
             self.cancel_voice_desktop_approval('The voice review is no longer current.')
             return True
         self.chat_approval_label.scroll_details(direction)
@@ -6304,26 +6380,39 @@ class Window(QMainWindow):
                 or self.policy.stopped or self.close_when_done):
             self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current action review.', 15000)
             return True
+        if review.get('provider_request') is not None:
+            # The provider review uses the shared rules, so the reason a
+            # decision was refused is always the real one.
+            problem = provider_approval.decision_problem(
+                review.get('binding'), decision, now=time.monotonic(),
+                session=self.session, consent_revision=panel.consent.revision,
+                origin=source, plan_digest=self.browser_provider.current_digest(),
+                label=review['label'], stopped=self.policy.stopped,
+                request_id=review['provider_request']['request_id'])
+            if problem:
+                self.statusBar().showMessage(provider_approval.MESSAGES[problem], 15000)
+                if problem in (provider_approval.EXPIRED, provider_approval.STALE_PLAN,
+                               provider_approval.CHANGED_REVIEW,
+                               provider_approval.STALE_SESSION):
+                    self.cancel_voice_desktop_approval('The voice review is no longer current.')
+                return True
+            # Consume before the request runs: a duplicate final transcript
+            # cannot approve this request again.
+            self.clear_voice_desktop_approval()
+            self.browser_provider.approve_by_voice(decision.approved)
+            return True
         if decision.code != review['code']:
             self.statusBar().showMessage('That code does not match the current action review. No action ran.', 15000)
             return True
-        pending = self.chat_launch
-        current = (pending is review['pending'] and self.session == review['session']
-                   and pending[2] is review['action'] and pending[2].digest == review['digest']
-                   and not self.chat_approval.isHidden()
-                   and self.chat_approval_label.text() == review['label']
-                   and source == review['origin']
-                   and panel.consent.revision == review['consent_revision'])
-        try:
-            self.policy.check(review['ticket'])
-        except Stopped:
-            current = False
-        if not current or time.monotonic() >= review['expires']:
+        if not self.voice_review_is_current(review):
             self.cancel_voice_desktop_approval('The voice review is no longer current.')
             return True
         # Consume before the existing gateway: a duplicate final transcript
         # cannot approve this task again or approve a following plan step.
         self.clear_voice_desktop_approval()
+        if review.get('provider_request') is not None:
+            self.browser_provider.approve_by_voice(decision.approved)
+            return True
         self.finish_chat_launch(decision.approved)
         return True
 
@@ -6332,9 +6421,11 @@ class Window(QMainWindow):
 
         Nothing is sent here. The request is turned into a plan, the plan
         is shown with the exact website, prompt and file, and the owner
-        approves it before the browser is touched at all.
+        approves it by voice before the browser is touched at all.
         """
-        return self.browser_provider.prepare(text)
+        if self.spoken_approval_source() is None:
+            return False
+        return self.browser_provider.prepare(text, spoken=True)
 
     def prepare_spoken_calculation(self, text):
         """A bounded calculation may create a review, never execute itself."""
@@ -8719,8 +8810,9 @@ class Window(QMainWindow):
                 self.browser.stop()
                 self.prompt.clear()
                 return
-            if self.browser_provider.workflow is not None:
+            if self.browser_provider.workflow is not None or self.browser_provider.review is not None:
                 self.browser_provider.stop()
+                self.cancel_voice_desktop_approval('The provider request was cancelled.')
                 self.prompt.clear()
                 return
             cancelled = self.conversation_plan.cancel()
