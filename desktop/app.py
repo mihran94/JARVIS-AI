@@ -9427,6 +9427,7 @@ class Window(QMainWindow):
 
     def closeEvent(self, event):
         self.cancel_voice_desktop_approval('The JARVIS window was closed.')
+        self.browser_provider.shutdown()
         self.selected_app_window = None
         if getattr(self, 'wake_overlay', None) is not None:
             self.wake_overlay.hide()
