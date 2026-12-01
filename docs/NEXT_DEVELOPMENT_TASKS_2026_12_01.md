@@ -13,7 +13,7 @@ ought to work.
 
 | | |
 | --- | --- |
-| The source rows of the acceptance sheet | **PASS 17, FAIL 0, PARTIAL 0, BLOCKED 0** |
+| The source rows of the acceptance sheet | **PASS 10, PARTIAL 7, FAIL 0, BLOCKED 0** — a row with a skipped check is PARTIAL, not a pass, and the reason is written down |
 | The rows that need a person | **NOT RUN 11** — a microphone, a provider account, a CapCut project, an iPhone and an hour of runtime |
 | The whole source suite | **2,870 passed, 2 failed, 53 skipped** — the two failures were the source manifest, stale because this document was edited after the manifest was written; it is regenerated in the next commit |
 | The feature gap that was found | the sheet's own Tanglish phrase was English for the browser agent — **fixed** |
@@ -107,8 +107,14 @@ Every command below was run in this session on this machine.
 | The runtime is installed | `VERIFY_JARVIS.cmd` | **PASS** — 13 of 13 checks pass, exit 0 |
 | The source starts and the HUD renders | `START_JARVIS_M.cmd --dev-data --smoke-test` | **PASS** — exit 0; the window opened, the brand was right, the Stop button was visible and the floating HUD stayed hidden |
 | The runtime is diagnosable | `DIAGNOSE_JARVIS.cmd` | **PASS** — exit 0, the same 13 checks |
-| The source rows of the sheet | `VERIFY_JARVIS.cmd --acceptance` | **PASS 17, FAIL 0, BLOCKED 0, NOT RUN 11** — the results file has the row by row detail |
+| The source rows of the sheet | `VERIFY_JARVIS.cmd --acceptance` | **PASS 10, PARTIAL 7, FAIL 0, BLOCKED 0, NOT RUN 11** — the results file has the row by row detail, and the reason for every skip |
 | The whole source suite | `pytest tests -q` | **2,870 passed, 2 failed, 53 skipped, 24 m 48 s** — the two failures were `tests/test_source_manifest.py`, because this document was edited after the manifest was written. The manifest is regenerated in the same commit as this line, and the check passes there. |
+
+A row with a skipped check is reported **PARTIAL**, not PASS. The seven
+PARTIAL rows are skipped for reasons of the machine, not of the product:
+this machine may not create a symbolic link, has no FFmpeg or ffprobe, no
+OpenSSL, and no browser that a child process may launch. Each of those
+checks runs in full on the project's CI.
 
 The suite was run from the repository root, with Python 3.12.4, with the
 checkout's own `.venv` packages on the path so that the pinned versions
