@@ -325,7 +325,6 @@ def environment():
 
 # ── running the source checks ────────────────────────────────────────────────
 
-_SUMMARY = re.compile(r'^=+\s*(.*?)\s*=+\s*$', re.MULTILINE)
 _COUNT = re.compile(r'(\d+)\s+(passed|failed|error|errors|skipped)')
 _SKIP_LINE = re.compile(r'^SKIPPED \[\d+\] .*?:\d+: (.*)$', re.MULTILINE)
 
