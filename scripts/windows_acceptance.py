@@ -242,7 +242,8 @@ def windows_facts():
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
                             r'SOFTWARE\Microsoft\Windows NT\CurrentVersion') as key:
-            for name, field in (('Caption', 'product'), ('DisplayVersion', 'display_version'),
+            for name, field in (('ProductName', 'product'), ('Caption', 'caption'),
+                                ('DisplayVersion', 'display_version'),
                                 ('CurrentBuild', 'build'), ('UBR', 'update')):
                 try:
                     facts[field] = winreg.QueryValueEx(key, name)[0]
@@ -250,6 +251,8 @@ def windows_facts():
                     pass
     except OSError:
         pass
+    # The product name is the one the owner reads on the About page.
+    facts['product'] = facts.get('product') or facts.get('caption') or 'Windows'
     return facts
 
 
@@ -483,7 +486,7 @@ def build_report(results, env, elapsed):
               f"- Branch: `{env['branch'] or 'unknown'}`",
               f"- Working tree: {'modified' if env['dirty'] else 'clean'}",
               f"- Windows: {env['windows'].get('product', 'Windows')} "
-              f"{env['windows'].get('release', '')} "
+              f"{env['windows'].get('display_version', '')} "
               f"(build {env['windows'].get('build', '?')}.{env['windows'].get('update', '?')})",
               f"- Machine: {env['windows'].get('machine', platform.node())}",
               f"- Python: {env['python']}",
