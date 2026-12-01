@@ -55,6 +55,23 @@ commercially redistributing any previously ported MARK source; avoid copying
 MARK's licensed graphics, assets or source into proprietary JARVIS binaries
 without the necessary permission.
 
+**The native Mark plugin bridge.** `scripts/mark_bridge.py` and
+`integrations/mark/` add a local bridge that lets a Mark LVII installation
+the owner already owns run JARVIS actions: opening Notepad or Calculator,
+calculating a reviewed expression, and listing, opening, inspecting and
+testing saved coding projects. Every action is prepared first and shows its
+exact target and digest; the execution only happens when that digest is
+presented again, so the action cannot change between the review and the
+run. The plugin's own confirmation lives on the Mark HUD.
+
+The Mark LVII application itself is **not** copied into this repository.
+The upstream licence is kept at `licenses/Mark-LVII.CC-BY-NC-4.0.txt`, and
+`docs/MARK_LVII_LICENSING_REVIEW.md` records the review that was made
+before the bridge was ported: what is JARVIS code and what is Mark code,
+what CC BY-NC 4.0 requires, and what was deliberately left out. The owner
+has to confirm that the non-commercial constraint is acceptable before this
+is merged.
+
 No installer or physical-device test is implied by this source commit.
 
 ## Conversational requests (17 November 2026)
