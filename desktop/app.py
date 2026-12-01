@@ -6277,9 +6277,11 @@ class Window(QMainWindow):
     def voice_review_allowed(self, review):
         """Whether a spoken decision may be heard for this review at all.
 
-        This is the gate: the voice session, the microphone consent, the
-        conversation and the ticket. When it fails, the review is left
-        alone, because the owner may come back to it.
+        This is the gate, and it is only the gate: the voice source, the
+        microphone consent and the run itself. When it fails, the review is
+        left alone, because the owner may come back to it. The review is
+        only *cancelled* when it is no longer the review that was armed,
+        and that is decided by `voice_review_is_current`.
         """
         if review is None:
             return False
@@ -6289,14 +6291,6 @@ class Window(QMainWindow):
                 or not panel.consent.listening or panel.microphone_muted
                 or self.policy.stopped or self.close_when_done):
             return False
-        if self.session != review['session']:
-            return False
-        if panel.consent.revision != review['consent_revision']:
-            return False
-        try:
-            self.policy.check(review['ticket'])
-        except Stopped:
-            return False
         return True
 
     def voice_review_is_current(self, review):
@@ -6304,9 +6298,20 @@ class Window(QMainWindow):
 
         The same checks are used for the desktop task review and for the
         provider review: the exact action, the conversation, the microphone
-        consent, the voice session, the ticket and the expiry.
+        consent, the voice session, the ticket and the expiry. A review
+        that is not current is cancelled, because nobody may approve it any
+        more — including the owner.
         """
         if not self.voice_review_allowed(review):
+            return False
+        panel = self.voice_panel
+        if self.session != review['session']:
+            return False
+        if panel.consent.revision != review['consent_revision']:
+            return False
+        try:
+            self.policy.check(review['ticket'])
+        except Stopped:
             return False
         if review.get('provider_request') is not None:
             if not self.browser_provider.review_is_current(review):
