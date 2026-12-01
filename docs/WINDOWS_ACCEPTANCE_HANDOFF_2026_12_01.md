@@ -11,6 +11,16 @@ BLOCKED — never a guess.
 The commands are the repository's own CMD launchers. They run the source;
 no EXE, installer or APK is built, and nothing is installed.
 
+**The source half of this sheet can be run for you.** From the repository
+root, `VERIFY_JARVIS.cmd --acceptance` runs every check that the source
+decides, prints one line per row with PASS, FAIL, PARTIAL, NOT RUN or
+BLOCKED, and writes the table to `docs/WINDOWS_ACCEPTANCE_RESULTS.md`.
+It records the commit, the Windows version, the browsers and the audio
+devices it found, and it never gives a row a verdict that was not
+observed. The rows that need a person, a microphone or an hour of
+runtime stay **NOT RUN** and it says so. The results of that run are in
+`docs/WINDOWS_ACCEPTANCE_RESULTS_2026_12_01.md`.
+
 ---
 
 ## 0. Before anything else

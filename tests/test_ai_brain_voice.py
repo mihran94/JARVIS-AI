@@ -18,6 +18,7 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -31,6 +32,13 @@ from providers.chat import (
 from providers.errors import BACKUP_ELIGIBLE_KINDS, FailureKind, diagnose
 from providers.models import check_model, model_list_endpoint
 from providers.registry import provider_names
+
+#: The repository root. The source checks below read files out of the tree,
+#: so they are anchored here and not to the directory the test happens to
+#: be started from.
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / 'quantum_core' / 'launcher.py'
+HUD_PAGE = ROOT / 'quantum_core' / 'web' / 'index.html'
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -113,8 +121,7 @@ def test_the_fast_and_deep_models_are_current_ones():
 def test_the_hud_keeps_the_same_fast_and_deep_pair():
     """The HUD and the desktop must not drift into different models."""
     import re
-    from pathlib import Path
-    source = Path('quantum_core/launcher.py').read_text(encoding='utf-8')
+    source = LAUNCHER.read_text(encoding='utf-8')
     fast = re.search(r"^MODEL\s*=\s*'([^']+)'", source, re.M)
     deep = re.search(r"^DEEP_MODEL\s*=\s*'([^']+)'", source, re.M)
     assert fast and deep, 'the HUD must name its two models'
@@ -411,16 +418,14 @@ def test_the_backup_provider_is_remembered_and_only_used_when_enabled(tmp_path):
 def test_the_hud_status_never_carries_a_key():
     """The browser must never receive a credential."""
     import re
-    from pathlib import Path
-    source = Path('quantum_core/launcher.py').read_text(encoding='utf-8')
+    source = LAUNCHER.read_text(encoding='utf-8')
     body = re.search(r"def hud_info\(self\):\n(.*?)\n\n", source, re.S)
     assert body, 'the HUD must report its model status'
     assert 'key' not in body.group(1).casefold()
 
 
 def test_the_hud_names_the_provider_and_the_four_voice_states():
-    from pathlib import Path
-    source = Path('quantum_core/web/index.html').read_text(encoding='utf-8')
+    source = HUD_PAGE.read_text(encoding='utf-8')
     for word in ('Listening', 'Thinking', 'Speaking', 'Voice idle'):
         assert word in source, word
     assert 'info.provider' in source

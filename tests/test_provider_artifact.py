@@ -6,7 +6,6 @@ the download, the bytes are checked against the bytes that were reviewed,
 the file is created exclusively, and the file on disk is read back before
 the result is reported.
 """
-import os
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,21 @@ PDF_BYTES = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
 def digest_of(contents: bytes) -> str:
     from hashlib import sha256
     return sha256(contents).hexdigest()
+
+
+def symlink_or_skip(link, target):
+    """Create a symbolic link, or skip when the machine may not create one.
+
+    Windows only allows an unprivileged process to create a symbolic link
+    when Developer Mode is on or the process is elevated. Without that
+    privilege the scenario cannot be exercised at all, so the check is
+    skipped rather than reported as a product failure. The same rule is
+    used by tests/test_capcut_voice_commands.py.
+    """
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f'Symbolic links unavailable: {error}')
 
 
 def staged_file(tmp_path, contents=PDF_BYTES, name='staged.pdf') -> Path:
@@ -103,7 +117,7 @@ def test_a_symlinked_destination_is_refused(tmp_path):
     real = tmp_path / 'real.pdf'
     real.write_bytes(b'earlier')
     destination = tmp_path / 'answer.pdf'
-    os.symlink(real, destination)
+    symlink_or_skip(destination, real)
     result = artifact.finalise_exclusive(staged, destination, 'pdf')
     assert not result.ok
     assert real.read_bytes() == b'earlier'

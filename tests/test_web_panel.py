@@ -1,11 +1,17 @@
 """Exercise the actual renderer in an isolated process, without public websites."""
 import os
+from pathlib import Path
 import subprocess
 import sys
 
 import pytest
 
 from desktop.web_panel import web_address
+
+#: The repository root. The renderer is driven in a child process that
+#: imports `desktop`, so that child is started in this directory and not
+#: in whatever directory the test happens to be run from.
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize('value', ['javascript:alert(1)', 'file:///tmp/a', 'data:text/html,test',
@@ -119,6 +125,6 @@ app.processEvents()
 server.shutdown()
 '''
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
-    result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True,
-                            text=True, timeout=45)
+    result = subprocess.run([sys.executable, '-c', code], env=env, cwd=str(ROOT),
+                            capture_output=True, text=True, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
