@@ -175,7 +175,32 @@ powershell -Command "Get-Process python | Select-Object CPU,WS"
 
 ---
 
-## 3. The pull requests that were reviewed
+## 3. The skipped tests, and why
+
+The whole suite on this machine: **2,888 passed, 54 skipped, 12 subtests
+passed, 0 failed**, in 24 m 53 s. Every one of the 54 skips was read and
+is classified here. Not one of them is a failure that is being hidden:
+each is a check that this machine cannot run, and each says so.
+
+| Reason | How many | What it is |
+| --- | --- | --- |
+| This machine cannot create a symbolic link (`WinError 1314`) | 9 | Windows only allows an unprivileged process to create one when Developer Mode is on or the process is elevated. The checks themselves are in `tests/test_browser_artifact_download.py`, `tests/test_capcut_voice_commands.py`, `tests/test_provider_artifact.py`, `tests/test_core.py`, `tests/test_coding_workspace.py` and `tests/test_mission_tools.py`, and they run in full on CI. |
+| FFmpeg and ffprobe are required | 12 | The video and CapCut export checks. FFmpeg is not installed here. |
+| ffprobe is not installed here | 7 | The creative-adapter checks. |
+| Tesseract OCR is not installed here | 4 | The OCR checks. |
+| OpenSSL is not available on this machine | 6 | The bridge certificate and panel checks. Git's own OpenSSL is used for the browser control server, but the bridge asks for a system one. |
+| A real Windows output device and explicit live Azure opt-in | 3 | The Azure speech checks. They are opt-in by design. |
+| Docker acceptance is not enabled | 3 | The container checks. |
+| Windows is the supported system / this check is for a non-Windows system / this is the answer on Windows | 3 | The checks that are the other way round on this platform. |
+| The Linux source runner / a POSIX executable fixture | 2 | The coding mission's shell hooks and the Codex CLI fixture. |
+| Windows vault checked in acceptance tests | 1 | The keyring check. |
+| This machine is Windows, so the setting is real here | 1 | The review panel check. |
+| A real browser that a child process may launch | 1 | The browser control check. It now runs by itself wherever the browser can be launched. |
+| The live Windows PC Control run needs `JARVIS_WINDOWS_PC_LIVE=1` | 2 | The new live test, by design. |
+
+---
+
+## 4. The pull requests that were reviewed
 
 Every open pull request named in the mission was looked at again against
 the current tree. The classification in
@@ -193,7 +218,7 @@ closed and one item left for the owner.
 
 ---
 
-## 4. What is still the owner's
+## 5. What is still the owner's
 
 1. **Sign in to Gemini and to ChatGPT**, once each, in the browser window
    that JARVIS opens. The profiles are under
