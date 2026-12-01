@@ -45,11 +45,17 @@ def main():
     parser.add_argument('--full', action='store_true', help='run the whole source test suite')
     parser.add_argument('--acceptance', action='store_true',
                         help='run the source rows of the Windows acceptance sheet')
+    parser.add_argument('--runtime', action='store_true',
+                        help='measure the CPU, the RAM and the Emergency Stop time')
     args, extra = parser.parse_known_args()
     if args.acceptance:
         sys.path.insert(0, str(ROOT / 'scripts'))
         from windows_acceptance import main as acceptance_main
         return acceptance_main(extra)
+    if args.runtime:
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        from measure_runtime import main as runtime_main
+        return runtime_main(extra)
     try:
         result = run_checks(full=args.full)
     except OSError:

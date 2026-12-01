@@ -145,12 +145,12 @@ def test_pr106_the_pc_control_route_is_still_there():
     assert 'def test_open_file_and_folder_use_distinct_pickers_and_require_approval' in text
 
 
-def test_pr106_the_automation_menu_route_has_no_test_yet():
-    """The one thing PR #106 has that the merged tree does not.
+def test_pr106_the_automation_menu_route_is_covered_now():
+    """The one thing PR #106 had, ported into the current architecture.
 
-    This test fails when the missing coverage is added, which is the point:
-    the gap is recorded where it can be seen, and the integration plan
-    lists it as a milestone-2 candidate.
+    The gap was recorded here while it was open. The Automation entry of
+    the visible JARVIS menu is now covered, rewritten against the HUD v2
+    shell that replaced the one the pull request was written for.
     """
     text = source('tests', 'test_safe_computer_control.py')
-    assert 'def test_menu_automation_opens_the_existing_pc_control_page' not in text
+    assert 'def test_menu_automation_opens_the_existing_pc_control_page' in text
