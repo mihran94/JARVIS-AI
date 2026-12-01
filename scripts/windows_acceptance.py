@@ -330,13 +330,24 @@ _COUNT = re.compile(r'(\d+)\s+(passed|failed|error|errors|skipped)')
 _SKIP_LINE = re.compile(r'^SKIPPED \[\d+\] .*?:\d+: (.*)$', re.MULTILINE)
 
 
-def _skip_reasons(output, limit=3):
-    """The reasons the checks were skipped, in the owner's words."""
+def _skip_reasons(output, limit=3, width=90):
+    """The reasons the checks were skipped, in the owner's words.
+
+    The reason a test gives is often one long sentence with a temporary
+    path in the middle of it, so it is cut to its first sentence and to a
+    readable length.
+    """
     reasons = []
     for reason in _SKIP_LINE.findall(output):
         reason = reason.strip()
-        if reason and reason not in reasons:
-            reasons.append(reason)
+        if not reason:
+            continue
+        # The first sentence is the reason; the rest is usually a path.
+        sentence = re.split(r'(?<=[.])\s', reason, maxsplit=1)[0].strip()
+        if len(sentence) > width:
+            sentence = sentence[:width].rstrip() + '...'
+        if sentence and sentence not in reasons:
+            reasons.append(sentence)
         if len(reasons) >= limit:
             break
     return '; '.join(reasons)
