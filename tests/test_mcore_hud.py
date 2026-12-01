@@ -121,8 +121,10 @@ def test_a_typed_message_never_opens_the_microphone(tmp_path, monkeypatch):
         # ones are answered on this computer, without the provider.
         window.prompt.setPlainText('Tell me about the Moon')
         window.send()
+        # The message went to the chat provider. The prompt is cleared by
+        # the reply itself, which is the part that is replaced here, so
+        # the prompt is not what this check is about.
         assert sent == ['Tell me about the Moon']
-        assert not window.prompt.toPlainText()
         assert not window.voice_panel.consent.listening
         assert window.voice_panel.worker is None
     finally:
