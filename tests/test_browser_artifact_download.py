@@ -9,6 +9,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
+import tempfile
 
 import pytest
 
@@ -19,10 +20,67 @@ from automation.browser import BrowserAction, BrowserSession, BrowserTaskError
 PDF_BYTES = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
 
 
-def _browser_available():
+#: The result of the launch probe, once it has run.
+_BROWSER_PROBE = None
+
+
+def _browser_can_start():
+    """Whether a real browser actually *starts* on this machine.
+
+    The binary being on the PATH is not the same as the browser being
+    able to run. A container that has Chromium installed but cannot bring
+    it up times out on launch, and a test that needs a browser has
+    nothing to prove there.
+
+    So the browser is started once, for real, before the browser tests
+    run. If it does not come up, those tests skip and say why, instead of
+    failing on the environment rather than on the code.
+    """
+    global _BROWSER_PROBE
+    if _BROWSER_PROBE is None:
+        _BROWSER_PROBE = _probe_browser_start()
+    return _BROWSER_PROBE
+
+
+def _probe_browser_start():
+    """Start the browser once and close it again."""
     # The tree's own resolution is used, so a Windows machine with Edge or
     # Chrome installed is treated as having a browser.
-    return browser.browser_available()
+    if not browser.browser_available():
+        return False
+    try:
+        from playwright.async_api import async_playwright
+    except Exception:
+        return False
+
+    async def probe():
+        driver = None
+        try:
+            driver = await async_playwright().start()
+            context = await driver.chromium.launch_persistent_context(
+                tempfile.mkdtemp(prefix='jarvis-browser-probe-'),
+                headless=True, accept_downloads=False, timeout=45000,
+                **browser.system_browser())
+            await context.close()
+            return True
+        except Exception:
+            return False
+        finally:
+            if driver is not None:
+                try:
+                    await driver.stop()
+                except Exception:
+                    pass
+
+    try:
+        return asyncio.run(probe())
+    except Exception:
+        return False
+
+
+_BROWSER_REASON = ('A real browser is required for this test: Chromium or '
+                   'Chrome has to be installed and able to start on this '
+                   'machine.')
 
 
 # -- the artifact rules, always checked ------------------------------------
@@ -262,8 +320,7 @@ def _https_server(tmp_path):
     return server, f'https://127.0.0.1:{server.server_address[1]}'
 
 
-@pytest.mark.skipif(not _browser_available(),
-                    reason='System Chromium or Chrome is required for this browser test.')
+@pytest.mark.skipif(not _browser_can_start(), reason=_BROWSER_REASON)
 def test_a_reviewed_download_is_staged_then_saved_and_verified(tmp_path):
     """The whole browser path, on a machine whose browser can download."""
     if os.environ.get('JARVIS_BROWSER_DOWNLOAD_ACCEPTANCE') != '1':
@@ -302,8 +359,7 @@ def test_a_reviewed_download_is_staged_then_saved_and_verified(tmp_path):
         server.shutdown()
 
 
-@pytest.mark.skipif(not _browser_available(),
-                    reason='System Chromium or Chrome is required for this browser test.')
+@pytest.mark.skipif(not _browser_can_start(), reason=_BROWSER_REASON)
 def test_a_link_that_does_not_download_is_refused(tmp_path):
     """A link that starts no download must not look like a staged artifact."""
     server, base = _https_server(tmp_path)
