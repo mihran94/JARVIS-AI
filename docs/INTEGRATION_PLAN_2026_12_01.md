@@ -45,8 +45,8 @@ is against the true merged `main`, `ffbff552`, which was re-verified with
 | 121 | Require same-window readback after M-CORE mission input | 0 | 0 | **Already integrated** | Head is an ancestor of `main`. |
 | 120 | Keep M-CORE mission limits and evidence labels accurate | 0 | 0 | **Already integrated** | Head is an ancestor of `main`. |
 | 108 | Build a native M-CORE cockpit from the desktop reference | 13 | 26 | **Partially integrated** | The implementation is superseded: `main` carries the newer HUD v2 architecture (`desktop/mcore_contract.py`, `mcore_design.py`, `mcore_hud_state.py`, `mcore_binding.py`) and `main` is newer on 21 of the differing files. The branch's `desktop/mcore_cockpit.py` duplicates that architecture. Its `tests/test_mcore_controls.py` covers keyboard shortcuts (F4, Escape, F11) that `main`'s contract tests do not cover — a **candidate port for milestone 2**. |
-| 106 | Exercise PC Control through the visible Automation menu | 2 | 2 | **Superseded** | `main` is newer on the implementation; only the manifest hash differs in the branch. |
-| 105 | Restore generated iPhone icon entries in the source manifest | 1 | 1 | **Already integrated** | The only difference is `docs/SOURCE_INTEGRITY.sha256`, and `main` carries the regenerated manifest (801 files, `python scripts/source_manifest.py --check` matches). |
+| 106 | Exercise PC Control through the visible Automation menu | 2 | 2 | **Superseded** | The branch adds one test file and the manifest hash. `main` carries the same test file with the same nineteen tests, and covers the same behaviour through the Settings route (`test_automation_route_closes_settings_and_opens_the_existing_chat_panel`). The one route the branch exercised on its own — the visible Automation menu — has no test in `main`; that gap is named in the equivalence section below and listed as a milestone-2 candidate. |
+| 105 | Restore generated iPhone icon entries in the source manifest | 1 | 1 | **Already integrated** | The only difference is `docs/SOURCE_INTEGRITY.sha256`, and `main` carries the regenerated manifest (793 files, `python scripts/source_manifest.py --check` matches on `main`). |
 | 103 | Add Phase 1 Windows CMD source verification | 5 | 13 | **Partially integrated** | The HUD work is superseded by HUD v2. The Phase 1 verifier (`scripts/verify_windows.py --phase1`) and its test set are not in `main`, but they reference test files (`tests/test_mcore_hud.py`, `tests/test_settings_views.py`) that are themselves superseded, so the `--phase1` mode cannot be ported as it stands. **Candidate for a rewritten milestone 2 port.** |
 | 101 | Simplify M-CORE Settings with Essentials and Advanced views | 3 | 10 | **Partially integrated** | `main` already has the Settings disclosure (`desktop/app.py`, "Advanced settings (optional)"). The branch's `tests/test_mcore_hud.py` and `tests/test_settings_views.py` are missing from `main` but test a `prime_ui.py` HUD that `main` replaced. **Candidate for a rewritten milestone 2 port.** |
 | 100 | Integrate the native M-CORE HUD (Windows CMD source) | 1 | 6 | **Partially integrated** | Superseded by HUD v2; same two test files are the only missing part. |
@@ -72,8 +72,38 @@ is against the true merged `main`, `ffbff552`, which was re-verified with
 | 46 | Give JARVIS the conversation memory it was missing | 0 | 0 | **Already integrated** | Head is an ancestor of `main`. |
 
 **Totals** — Already integrated **25** (23 with an ancestor head, plus #88
-patch-equivalent and #105 manifest-only); Superseded **6**; Partially
-integrated **4**; Missing **1**.
+patch-equivalent and #105 manifest-only); Superseded **5** (#106, #136, #137,
+#139, #140); Partially integrated **4** (#100, #101, #103, #108); Missing **1**
+(#91). 25 + 5 + 4 + 1 = **35**.
+
+## Functional equivalence of the superseded pull requests
+
+A commit date is not evidence. For each superseded pull request, every
+symbol it introduced was extracted from its own commits and looked for in
+the merged tree, symbol by symbol:
+
+| PR | Symbols the PR introduced | Absent from `main` | Verdict |
+| --- | --- | --- | --- |
+| #136 | 48 | 0 | the merged tree has every one of them |
+| #137 | 99 | 0 | the merged tree has every one of them |
+| #139 | 270 | 0 | the merged tree has every one of them |
+| #140 | 308 | 0 | the merged tree has every one of them |
+| #106 | 6 | 4 | the merged tree has the implementation; one route has no test |
+
+The check is kept in the repository as
+`tests/test_superseded_pr_equivalence.py`, so the claim is re-checked on
+every run: the CapCut export guards, the exact six-digit spoken approval,
+the spoken CapCut review, the offline language detection, the reply-language
+switch, the isolated coding worktrees and the PC Control route are all
+checked against the merged tree, and the missing Automation-menu route is
+recorded as a gap rather than left out.
+
+**What #106 is missing, exactly.** The branch adds
+`test_menu_automation_opens_the_existing_pc_control_page`, which opens PC
+Control through the visible Automation menu and asserts the panel is the
+PC Control widget. The merged tree covers the same behaviour through the
+Settings route instead, and has no test for the Automation-menu route.
+That single test is a milestone-2 candidate.
 
 ## What this means for the old branches
 
@@ -93,9 +123,12 @@ candidate:
    interrupt, F11 full screen) for the cockpit. `main`'s contract tests do
    not cover these. The cockpit *implementation* is not ported; only the
    expectations are, rewritten against HUD v2.
-3. **#103 — the Phase 1 Windows CMD verifier.** Its `--phase1` mode needs
+3. **#106 — the Automation-menu route test.** The one thing that pull
+   request has that the merged tree does not. It is a single test, and it
+   belongs with the #108 keyboard coverage.
+4. **#103 — the Phase 1 Windows CMD verifier.** Its `--phase1` mode needs
    the superseded test files, so it has to be rewritten, not copied.
-4. **#100, #101 — `tests/test_mcore_hud.py` and
+5. **#100, #101 — `tests/test_mcore_hud.py` and
    `tests/test_settings_views.py`.** Same: rewritten against HUD v2.
 
 ## Issue #138
@@ -120,7 +153,7 @@ on.
 1. Audit everything, against the true merged `main`. — **done**
 2. Write the plan before editing. — **this document**
 3. Create a fresh development branch on current `main`. —
-   `feat/browser-agent-provider-workflow`, from `ffbff552`
+   `feat/browser-agent-provider-workflow-m1`, from `ffbff552`
 4. Build the first functional milestone: the browser agent. — **done, in
    this branch**
 5. Port the missing pieces from the old branches, one small draft pull
@@ -132,8 +165,9 @@ on.
 This branch adds files and makes four small edits to `desktop/app.py`.
 
 * **The whole milestone** — `git revert` the branch's merge commit, or
-  delete the branch and close the draft pull request. Nothing is merged to
-  `main`, so `main` is untouched until the owner approves it.
+  delete `feat/browser-agent-provider-workflow-m1` and close pull request
+  #142. Nothing is merged to `main`, so `main` is untouched until the owner
+  approves it.
 * **Only the voice hook** — remove `or self.prepare_spoken_provider(text)`
   from `on_voice_transcript` in `desktop/app.py`. Every other spoken
   command then behaves exactly as before.

@@ -1,7 +1,8 @@
 # JARVIS M-CORE — development blueprint, test matrix and blockers
 
-Author: M. Mihran (owner) · 2 December 2026
+Author: M. Mihran (owner) · 1 December 2026
 Branch: `feat/browser-agent-provider-workflow-m1` · Base `main` `ffbff552`
+Pull request: **#142** (draft, not merged)
 
 This document is the working plan. It says what is done, what is proved,
 what is only planned, and what is blocked. Nothing here is claimed as
@@ -14,7 +15,7 @@ working unless a test ran and passed.
 | # | Milestone | State | Acceptance evidence |
 | --- | --- | --- | --- |
 | 1 | **Repository audit and integration comparison** | **DONE** | 35 open pull requests classified against merged `main`, with per-file evidence (`docs/INTEGRATION_PLAN_2026_12_01.md`) |
-| 2 | **Browser agent, first provider workflow** | **BUILT — physical acceptance NOT RUN** | 40 automated checks pass; 2 of them drive a real Chromium. The real Gemini/ChatGPT run is BLOCKED on an authorized Windows machine |
+| 2 | **Browser agent, first provider workflow** | **BUILT AND HARDENED — physical acceptance NOT RUN** | 106 automated checks pass, 5 of them driving a real Chromium. The spoken approval uses the existing trusted six-digit review. The real Gemini/ChatGPT run is BLOCKED on an authorized Windows machine |
 | 3 | **Voice Agent** | **PARTIALLY INTEGRATED — physical acceptance NOT RUN** | The stack and Gemini Live are on `main`; wake words, three-language replies, continuous and background listening, Interrupt and Emergency Stop, spoken approval codes, disconnect recovery and session recovery are implemented but **not physically verified** since the merge |
 | 4 | **Windows PC Agent** | **IMPLEMENTED ON MAIN — physical acceptance NOT RUN** | `desktop/app.py::prepare_spoken_calculation` builds a review instead of executing; the step is `calculate <task>, type விடை and the displayed result in blank Notepad, save to <destination>`. BLOCKED on an authorized Windows connection |
 | 5 | **CapCut Agent** | **IMPLEMENTED ON MAIN — physical acceptance NOT RUN** | `automation/capcut_export.py` carries the window-binding guards and the export verification; `desktop/capcut_voice.py` and the spoken approval path are on `main`. The issue #138 checklist is the acceptance list. BLOCKED on Windows with CapCut and disposable test media |
@@ -23,7 +24,7 @@ working unless a test ran and passed.
 | 8 | **Remaining capabilities** (research, PDF/DOCX, file and folder tools, conversation memory, saved projects, task queue, retry, communication, news) | **ON MAIN** | `core/knowledge.py`, `core/conversation.py`, `providers/router.py`, `core/store.py`, the task queue and the document readers are all present in the merged tree |
 | 9 | **Robotics** | **ARCHITECTURE AND SIMULATION ONLY** | `robotics/contracts.py`, `safety.py`, `gateway.py`, `simulation.py`. No hardware, no movement, no owner approval for hardware |
 | 10 | **M-CORE interface and performance** | **PRESERVED, NOT REDESIGNED** | The Sci-Fi HUD v2 (`desktop/mcore_design.py`, `mcore_contract.py`, `mcore_hud_state.py`, `mcore_binding.py`) is the current interface. CPU/RAM figures are in section 3 |
-| 11 | **Porting the remaining pull requests** | **NEXT** | #91 (Mark LVII bridge) is the only genuine gap; #108/#103/#100/#101 need their tests rewritten against HUD v2 |
+| 11 | **Porting the remaining pull requests** | **NEXT** | #91 (Mark LVII bridge) is the only genuine gap; #108/#103/#100/#101 need their tests rewritten against HUD v2; the one route of #106 has no test in the merged tree |
 | 12 | **One-hour stability and restart test** | **NOT RUN** | Needs the approved Windows environment and an hour of runtime |
 
 ---
@@ -36,22 +37,47 @@ strictly.
 
 ### 2.1 Automated (source level, this environment)
 
-| Check | Kind | Result |
-| --- | --- | --- |
-| `tests/test_provider_browser.py` — 32 checks | Automated, Qt-free | **PASS** |
-| `tests/test_provider_workflow.py` — 6 checks | Automated, Qt-free | **PASS** |
-| `tests/test_provider_session_live.py` — 2 checks | Automated, **real Chromium** | **PASS** |
-| Existing Qt-free suite, 93 of 194 test files | Automated | **PASS** — 1188 passed |
-| The same suite on pristine `main`, for comparison | Automated | 1150 passed, **the same 22 failures** |
-| `tests/test_source_manifest.py`, in the repository | Automated | **PASS** — 3 passed |
-| `python scripts/source_manifest.py --check` | Automated | **PASS** — "matches the tree" (801 files) |
-| The 101 remaining test files (the Qt suite) | Automated | **BLOCKED** — `ModuleNotFoundError: No module named 'PySide6'`; PyPI is unreachable from this box. The project's CI installs PySide6 and runs them |
-| The project's CI on this branch | Automated | Run on GitHub; see the pull request |
+Every row below was run **from the repository itself**, with the command
+that is shown, and the exit code is the command's own.
 
-The 22 failures are identical on the branch and on pristine `main`. All 22
-are environmental: the tests were run from a copy outside the repository,
-so they look for repository files relative to their own directory. They are
-not caused by this change. 1188 − 1150 = 38, exactly the new tests.
+| Check | Command | Result |
+| --- | --- | --- |
+| `tests/test_provider_browser.py` | `pytest tests/test_provider_browser.py -q` | **PASS** — 38 passed |
+| `tests/test_provider_workflow.py` | `pytest tests/test_provider_workflow.py -q` | **PASS** — 14 passed |
+| `tests/test_provider_session_live.py` | `pytest tests/test_provider_session_live.py -q` | **PASS** — 5 passed, **real Chromium** |
+| `tests/test_provider_approval.py` | `pytest tests/test_provider_approval.py -q` | **PASS** — 23 passed |
+| `tests/test_provider_artifact.py` | `pytest tests/test_provider_artifact.py -q` | **PASS** — 11 passed |
+| `tests/test_superseded_pr_equivalence.py` | `pytest tests/test_superseded_pr_equivalence.py -q` | **PASS** — 15 passed |
+| The six new files together | `pytest <the six files> -q` | **PASS** — **106 passed**, exit code 0 |
+| The whole repository, on this branch | `pytest tests -q --noconftest --continue-on-collection-errors` | **PARTIAL** — see below |
+| The whole repository, on pristine `main` | the same command, in a clean worktree at `ffbff552` | **PARTIAL** — see below |
+
+The whole-repository run, measured in the repository and not in a copy:
+
+| | Pristine `main` | This branch |
+| --- | --- | --- |
+| Passed | 1669 | **1775** |
+| Failed | 38 | **38** |
+| Skipped | 10 | 10 |
+| Collection errors | 78 | 78 |
+| Exit code | 1 | 1 |
+
+**PARTIAL, not PASS.** The 38 failures and the 78 collection errors are the
+same on both sides, and every one of them is environmental: those modules
+need PySide6, which cannot be installed on this box because PyPI is
+unreachable. The failure lists were compared file by file and the sets are
+identical — the only entries that ever differed were the three
+`tests/test_source_manifest.py` checks, and those failed only while the
+manifest was being regenerated during a run. 1775 − 1669 = 106, exactly
+the new checks.
+
+The Qt suite is verified by the project's own CI, which installs PySide6.
+
+| The project's CI on the reviewed head | Result |
+| --- | --- |
+| Desktop and core tests (ubuntu + windows) — run `46661871257` | **PASS** |
+| Windows monorepo integration installer — run `46661871180` | **PASS** |
+| JARVIS Unified Protocol CI — run `46661871069` | **PASS** |
 
 ### 2.2 Synthetic (a transcript, not a voice)
 
@@ -66,6 +92,19 @@ not caused by this change. 1188 − 1150 = 38, exactly the new tests.
 | The single-submission ledger refuses a second sending | Synthetic | **PASS** |
 | Cancellation, timeout and recovery rules | Synthetic | **PASS** |
 | The artifact is staged, verified, and never overwrites | Synthetic | **PASS** |
+| The spoken approval accepts English, Tamil and spoken number words | Synthetic | **PASS** |
+| A revoked microphone permission refuses the spoken approval | Synthetic | **PASS** |
+| A changed conversation refuses the spoken approval | Synthetic | **PASS** |
+| A different voice session refuses the spoken approval | Synthetic | **PASS** |
+| An expired review refuses the spoken approval | Synthetic | **PASS** |
+| A changed plan or a changed review refuses the spoken approval | Synthetic | **PASS** |
+| An Emergency Stop refuses the spoken approval | Synthetic | **PASS** |
+| A result for a retired request is dropped | Synthetic | **PASS** |
+| A sending of unknown outcome is never retried on its own | Synthetic | **PASS** |
+| The dispatch evidence survives a restart | Synthetic | **PASS** |
+| A file that appears between the review and the save is never replaced | Synthetic | **PASS** |
+| A staged file that changed after the review is refused | Synthetic | **PASS** |
+| The four superseded pull requests still have their behaviour | Synthetic | **PASS** |
 
 ### 2.3 Manually assisted (a person helped)
 
@@ -150,7 +189,8 @@ never pushed. It has **no pull request** and is not referenced by anything.
 The connector has no branch-delete tool and no raw API tool, so it could not
 be removed from here. **The owner should delete it**; it is safe to delete,
 because everything it contains is already on
-`feat/browser-agent-provider-workflow-m1` in a better form.
+`feat/browser-agent-provider-workflow-m1` in a better form. No branch is
+deleted without the owner's approval.
 
 ---
 
@@ -176,12 +216,15 @@ Nothing is merged, so `main` is untouched until the owner approves it.
 ## 7. The next task
 
 1. The owner runs the live checklist in
-   `docs/BROWSER_AGENT_PROVIDER_WORKFLOW.md` on the approved Windows
-   machine, with a microphone and a speaker, and reports the result of each
-   line as PASS, FAIL, PARTIAL, NOT RUN or BLOCKED.
-2. In parallel, milestone 2 starts with **#91**, the Mark LVII bridge — the
-   only genuine gap among the 35 open pull requests — as its own small
-   draft pull request.
+   `docs/BROWSER_AGENT_PROVIDER_WORKFLOW.md` and the Windows handoff in
+   `docs/WINDOWS_ACCEPTANCE_HANDOFF_2026_12_01.md` on the approved
+   Windows machine, with a microphone and a speaker, and reports the result
+   of each line as PASS, FAIL, PARTIAL, NOT RUN or BLOCKED.
+2. Milestone 2 continues on its own branch: **#91** (the Mark LVII bridge,
+   with its licensing review), **#108** (the F4, Escape and F11 keyboard
+   coverage against HUD v2), and **#103, #100, #101** (the Phase 1 verifier,
+   the HUD tests and the Settings tests, rewritten against HUD v2). Each is
+   its own small draft pull request.
 3. The owner deletes the stray branch and decides whether pull request #142
    may be merged.
 
