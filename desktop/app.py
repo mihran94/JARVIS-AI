@@ -6341,15 +6341,18 @@ class Window(QMainWindow):
         live = self.live_voice
         origin = (('live', live, live.socket) if live is not None and live.active
                   and live.socket is not None and not live.readout else ('local', panel))
+        # The code is chosen first, because the code is part of the text the
+        # owner sees, and the binding has to carry that same text: the
+        # decision is checked against the label that is on screen.
+        code = provider_approval.new_code(self.voice_approval_codes)
+        digits = provider_approval.spoken_digits(code)
+        label = (provider_review['label'] + f'\nVoice review: say "approve action {digits}" or '
+                 f'"decline action {digits}". This review expires in 90 seconds.')
         binding = provider_approval.make_binding(
             request_id=provider_review['request_id'], digest=provider_review['digest'],
             session=self.session, consent_revision=panel.consent.revision,
-            origin=origin, label=provider_review['label'],
-            used=self.voice_approval_codes)
-        self.voice_approval_codes.add(binding.code)
-        digits = provider_approval.spoken_digits(binding.code)
-        label = (provider_review['label'] + f'\nVoice review: say "approve action {digits}" or '
-                 f'"decline action {digits}". This review expires in 90 seconds.')
+            origin=origin, label=label, code=code)
+        self.voice_approval_codes.add(code)
         self.voice_desktop_approval = dict(
             code=binding.code, pending=None, action=provider_review['action'],
             digest=provider_review['action'].digest,
@@ -6386,6 +6389,10 @@ class Window(QMainWindow):
             self.statusBar().showMessage('No voice approval recorded. Use the exact code on the current action review.', 15000)
             return True
         if review.get('provider_request') is not None:
+            # The review on screen has to be this review, or nothing is sent.
+            if not self.voice_review_is_current(review):
+                self.cancel_voice_desktop_approval('The voice review is no longer current.')
+                return True
             # The provider review uses the shared rules, so the reason a
             # decision was refused is always the real one.
             problem = provider_approval.decision_problem(

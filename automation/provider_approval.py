@@ -63,10 +63,18 @@ def new_code(used=()) -> str:
 
 
 def make_binding(*, request_id: str, digest: str, session: str, consent_revision: int,
-                 origin: str, label: str, used=(), now: float = None) -> ApprovalBinding:
-    """Bind a new code to one request."""
+                 origin: str, label: str, used=(), now: float = None,
+                 code: str = None) -> ApprovalBinding:
+    """Bind a new code to one request.
+
+    ``label`` is the text the owner sees for this review, so the code and
+    the label are the same review and a decision can be checked against
+    both. A caller that has already chosen the code — because the code is
+    part of the text on screen — passes it in; the code is then the
+    caller's to keep out of circulation.
+    """
     moment = time.monotonic() if now is None else now
-    return ApprovalBinding(code=new_code(used), request_id=request_id, digest=digest,
+    return ApprovalBinding(code=code or new_code(used), request_id=request_id, digest=digest,
                             session=session, consent_revision=consent_revision,
                             origin=origin, label=label,
                             expires_at=moment + REVIEW_SECONDS)
