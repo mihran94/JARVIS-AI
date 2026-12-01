@@ -30,11 +30,24 @@ _DISPLAY_INTEGER = re.compile(
 _NUMBER = re.compile(r'^-?[\d,]*\.?\d+(?:[eE][-+]?\d+)?$')
 
 
+#: The words a display may carry in front of the number.
+#:
+#: Some builds of the Windows Calculator publish the display as
+#: "Display is 391" rather than as the number alone, and the number is
+#: what has to be read.
+_DISPLAY_PREFIX = re.compile(r'^\s*(?:display|results?)(?:\s+is)?\s*[:=]?\s*', re.IGNORECASE)
+
+
+def _display_number(text: str) -> str:
+    """The number a display shows, without the words in front of it."""
+    return _DISPLAY_PREFIX.sub('', (text or '').strip())
+
+
 def is_a_display_value(text: str) -> bool:
     """Whether a string is a number a calculator would show."""
     if not isinstance(text, str):
         return False
-    value = text.strip().replace(' ', ' ')
+    value = _display_number(text).replace(' ', ' ')
     if not value:
         return False
     if value in ('0', '-0'):
@@ -44,7 +57,7 @@ def is_a_display_value(text: str) -> bool:
 
 def normalise_value(text: str) -> str:
     """The number the display shows, without the separators."""
-    value = (text or '').strip().replace(' ', '')
+    value = _display_number(text).replace(' ', '')
     return value.replace(',', '')
 
 

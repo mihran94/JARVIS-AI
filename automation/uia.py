@@ -195,14 +195,37 @@ def load_client():
 
 
 def _property(element, name, default=''):
-    """One property of a .NET automation element."""
+    """One property of a .NET automation element.
+
+    The .NET client does not take a property as a string. Asking for it
+    with a string raises, and the value was lost with the exception, so
+    every element of every real tree came back with no name, no id and no
+    type. The properties are read from the element's own ``Current``
+    snapshot instead, which is what the client publishes.
+    """
     try:
-        current = element.GetCurrentPropertyValue(name)
+        current = element.Current
     except Exception:
         return default
-    if current is None:
+    try:
+        if name == 'Name':
+            return str(current.Name or default)
+        if name == 'AutomationId':
+            return str(current.AutomationId or default)
+        if name == 'ClassName':
+            return str(current.ClassName or default)
+        if name == 'ProcessId':
+            return int(current.ProcessId or 0)
+        if name == 'ControlType':
+            # 'ControlType, Text' — the last word is the type the owner reads.
+            return str(getattr(current.ControlType, 'ProgrammaticName', '') or default)
+    except Exception:
         return default
-    return str(current)
+    try:
+        value = current.GetCurrentPropertyValue(name)
+    except Exception:
+        return default
+    return str(value) if value is not None else default
 
 
 def _read(element, depth, remaining) -> UiaElement:
@@ -225,24 +248,26 @@ def _read(element, depth, remaining) -> UiaElement:
         node.offscreen = False
     if depth <= 0 or remaining[0] <= 0:
         return node
+    # The .NET client takes a Condition, not a Python predicate, and the
+    # collection is indexed rather than having an Item() method. Both were
+    # wrong once, and both raised, and the exception was swallowed: every
+    # read came back as a single element with no children at all.
+    from System.Windows.Automation import Condition, TreeScope
+
     try:
-        walker = element.FindAll
+        children = element.FindAll(TreeScope.Children, Condition.TrueCondition)
     except Exception:
         return node
     try:
-        children = walker(lambda child: True)
+        count = int(children.Count)
     except Exception:
         return node
-    try:
-        count = children.Length
-    except Exception:
-        return node
-    for index in range(min(int(count), MAX_ELEMENTS)):
+    for index in range(min(count, MAX_ELEMENTS)):
         remaining[0] -= 1
         if remaining[0] <= 0:
             break
         try:
-            child = children.Item(index)
+            child = children[index]
         except Exception:
             break
         node.children.append(_read(child, depth - 1, remaining))
@@ -260,23 +285,48 @@ def read_tree(*, process_id: int = 0, title: str = '', depth: int = DEFAULT_DEPT
         raise ValueError('The tree depth must be between 1 and 12.')
     automation = load_client()
     from System import Array  # noqa: F401  (the type is needed by the .NET call)
-    from System.Windows.Automation import TreeScope
+    from System.Windows.Automation import PropertyCondition, TreeScope
 
     root = None
     if process_id:
         try:
             condition = automation.ProcessIdCondition(process_id)
             windows = automation.RootElement.FindAll(TreeScope.Children, condition)
-            if windows.Length:
-                root = windows.Item(0)
+            if windows.Count:
+                root = windows[0]
         except Exception:
             root = None
     if root is None and title:
         try:
-            condition = automation.NameProperty(title)
+            # The client does not take an AutomationProperty as a Condition
+            # here, and `NameProperty` is a property of the client rather
+            # than a method that takes the name. Calling it raised, and the
+            # window was never found, so every read fell back to whatever
+            # happened to have the focus.
+            condition = PropertyCondition(automation.NameProperty, title)
             windows = automation.RootElement.FindAll(TreeScope.Children, condition)
-            if windows.Length:
-                root = windows.Item(0)
+            if windows.Count:
+                root = windows[0]
+        except Exception:
+            root = None
+    if root is None and (process_id or title):
+        # The caller named the window it wanted. Reading a different
+        # window's controls would answer a question that was not asked, so
+        # the read stops here instead.
+        raise UiaUnavailable('No window was found for that process or title.')
+    if root is None:
+        try:
+            # The window the owner sees, not the element that happens to
+            # have the keyboard focus. On the Windows 10 Calculator the
+            # display lives in the window that is in front, and the focused
+            # element is one button inside it, so the focused element alone
+            # never carries the answer.
+            from System import IntPtr
+            from automation.win_controls import foreground_window
+
+            handle = foreground_window()
+            if handle:
+                root = automation.FromHandle(IntPtr(handle))
         except Exception:
             root = None
     if root is None:
