@@ -599,6 +599,9 @@ class Window(QMainWindow):
         self.voice_panel = VoicePanel()
         self.live_voice = None
         self.live_voice_starting = False
+        #: Set when the background paused a voice session, so the session can
+        #: be reopened when the window comes back to the front.
+        self._resume_voice_in_foreground = False
         self.voice_panel.allow.toggled.connect(self.on_live_mic_consent)
         self.voice_panel.allow.clicked.connect(lambda: self.store.set(
             'voice:remember_permission', self.voice_panel.allow.isChecked()))
@@ -2696,6 +2699,50 @@ class Window(QMainWindow):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             self.fullscreen_button.setText('Exit full screen' if self.isFullScreen() else 'Full screen')
+        elif event.type() == QEvent.Type.ActivationChange:
+            self.refresh_background_economy()
+
+    def background_listening_allowed(self):
+        """Whether the microphone may stay open while the window is in the background.
+
+        The owner decides. The default keeps the microphone open, so the
+        conversation stays hands free.
+        """
+        return bool(self.store.get('voice:background_listening', True))
+
+    def save_background_listening(self, enabled):
+        """The owner's choice about listening in the background."""
+        self.store.set('voice:background_listening', bool(enabled))
+        self.refresh_background_economy()
+
+    def refresh_background_economy(self):
+        """Match the running work to whether the window is in the foreground.
+
+        The HUD decoration always drops to the economy cadence while the
+        window is in the background: the same decoration, drawn more slowly.
+        When the owner has turned background listening off, the continuous
+        voice session is closed as well and reopened when the window comes
+        back.
+        """
+        background = not self.isActiveWindow()
+        chat = getattr(self, 'prime_chat', None)
+        assistant = getattr(chat, 'assistant', None)
+        orb = getattr(assistant, 'orb', None)
+        if orb is not None:
+            orb.set_background(background)
+        if background and not self.background_listening_allowed():
+            if self.live_voice is not None and self.live_voice.active:
+                # Only a session that opened by itself is reopened later.
+                # A session the owner started by hand stays the owner's
+                # decision, and reopening it must never ask a question.
+                self._resume_voice_in_foreground = bool(
+                    self.store.get('voice:auto_gemini', False))
+                self.live_voice.stop(
+                    'Paused while the JARVIS window is in the background.')
+            self.voice_panel.stop_continuous()
+        elif not background and getattr(self, '_resume_voice_in_foreground', False):
+            self._resume_voice_in_foreground = False
+            self.start_automatic_voice()
 
     def refresh_system_metrics(self):
         """Refresh the HUD and cache the same snapshot for local chat commands."""
@@ -5702,6 +5749,18 @@ class Window(QMainWindow):
         self.startup_microphone.setChecked(bool(self.store.get('voice:local_on_startup', False)))
         self.startup_microphone.toggled.connect(self.save_startup_microphone)
         voice_controls.addWidget(self.startup_microphone)
+        self.background_listening = QCheckBox('Keep listening in the background')
+        self.background_listening.setChecked(
+            bool(self.store.get('voice:background_listening', True)))
+        self.background_listening.setToolTip(
+            'On: the microphone stays open while the window is in the background, so '
+            'the conversation is always hands free. Off: continuous listening pauses '
+            'while the window is in the background and resumes when you bring it back. '
+            'Either way the HUD decoration slows down in the background.')
+        # A long label must not push the sheet sideways on a narrow screen,
+        # so the wording stays short and the explanation lives in the tip.
+        self.background_listening.toggled.connect(self.save_background_listening)
+        voice_controls.addWidget(self.background_listening)
         wake_group = QGroupBox('Wake and startup')
         wake_layout = QVBoxLayout(wake_group)
         wake_layout.addWidget(self.startup_microphone)
@@ -9415,7 +9474,10 @@ class Window(QMainWindow):
             self.prime_shell.clock_timer.stop()
             self.prime_chat.weather_timer.stop()
             self.prime_chat.weather_visual.timer.stop()
-            for timer in (self.timer, self.system_timer, self.maintenance_timer, self.voice_hud_timer):
+            for timer in (self.timer, self.system_timer, self.maintenance_timer,
+                          self.voice_hud_timer, self.reminder_timer,
+                          self.launch_timer, self.desktop_task_timer,
+                          self.hidden_wake_timer, self.voice_approval_timer):
                 timer.stop()
             if self.news_panel is not None:
                 self.news_panel.disable_schedule()

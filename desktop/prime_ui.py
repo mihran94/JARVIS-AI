@@ -48,7 +48,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QBrush, QColor, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QRadialGradient, QShortcut,
+    QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -257,10 +257,117 @@ class PrimeOrb(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
+        # The decorative layers are painted into cached pixmaps. They are
+        # the same shapes every frame, and repainting them from scratch was
+        # the largest cost in the HUD while the voice was listening.
+        self._glow_cache = None
+        self._pool_cache = None
+        self._tick_cache = None
+        self._mark_path = None
+        self._background = False
+
+    def _mark(self):
+        """The angular M, as one path, built once."""
+        if self._mark_path is None:
+            # Four bevelled strokes follow the angular silhouette of the
+            # native M icon.
+            vertices = [(-0.60, 0.48), (-0.60, -0.50), (0, 0.10),
+                        (0.60, -0.50), (0.60, 0.48)]
+            path = QPainterPath(QPointF(*vertices[0]))
+            for vertex in vertices[1:]:
+                path.lineTo(QPointF(*vertex))
+            self._mark_path = path
+        return self._mark_path
+
+    def _glow_pixmap(self, radius, bright, deep, alpha):
+        """The radial glow behind the mark, painted once and reused.
+
+        Filling a large ellipse with a radial gradient was the most
+        expensive single operation in the HUD. The shape never changes,
+        so it is painted once per colour, size and brightness step and
+        then blitted.
+        """
+        key = (radius, bright.name(), deep.name(), alpha)
+        if self._glow_cache is not None and self._glow_cache[0] == key:
+            return self._glow_cache[1]
+        size = max(8, int(math.ceil(radius * 2)))
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(size / 2, size / 2)
+        glow = QRadialGradient(QPointF(0, 0), radius)
+        glow.setColorAt(0.0, _alpha(bright.name(), alpha))
+        glow.setColorAt(0.45, _alpha(deep.name(), 34))
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.setBrush(QBrush(glow))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(0, 0), radius * 0.98, radius * 0.98)
+        painter.end()
+        self._glow_cache = (key, pixmap)
+        return pixmap
+
+    def _pool_pixmap(self, radius, bright, deep, alpha):
+        """The shallow pool of projected light, painted once and reused."""
+        key = (radius, bright.name(), deep.name(), alpha)
+        if self._pool_cache is not None and self._pool_cache[0] == key:
+            return self._pool_cache[1]
+        width = max(4, int(math.ceil(radius * 1.42)))
+        height = max(2, int(math.ceil(radius * 0.16)))
+        pixmap = QPixmap(width, height)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(width / 2, height / 2)
+        painter.scale(width / 2, height / 2)
+        pool = QRadialGradient(QPointF(0, 0), 1)
+        pool.setColorAt(0, _alpha(bright.name(), alpha))
+        pool.setColorAt(0.6, _alpha(deep.name(), 40))
+        pool.setColorAt(1, _alpha(deep.name(), 0))
+        painter.setBrush(pool)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(0, 0), 1, 1)
+        painter.end()
+        self._pool_cache = (key, pixmap)
+        return pixmap
+
+    def _tick_pixmap(self, count, colour, radius):
+        """The graduated tick ring, painted once and reused.
+
+        The ring does not travel: only the sweep moves across it. Drawing
+        48 separate lines on every frame was pure repetition, so the ring
+        is painted once into a pixmap.
+        """
+        key = (count, colour, radius)
+        if self._tick_cache is not None and self._tick_cache[0] == key:
+            return self._tick_cache[1]
+        size = max(8, int(math.ceil(radius * 2)))
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(size / 2, size / 2)
+        painter.scale(radius, radius)
+        for index in range(count):
+            theta = index * math.tau / count
+            major = index % 4 == 0
+            start = 0.82 if major else 0.865
+            painter.setPen(QPen(_alpha(colour, 105 if major else 48),
+                                0.012 if major else 0.008))
+            painter.drawLine(QPointF(start * math.cos(theta), start * math.sin(theta)),
+                             QPointF(0.89 * math.cos(theta), 0.89 * math.sin(theta)))
+        painter.end()
+        self._tick_cache = (key, pixmap)
+        return pixmap
 
     def _profile(self):
         """The decoration this state and mode allow."""
         mode = self._motion_mode if self._motion else REDUCED
+        if self._background and mode == NORMAL:
+            # The window is in the background: the same decoration, drawn at
+            # the economy cadence, so a continuous voice session stays hands
+            # free without the decoration competing with it for the machine.
+            mode = ECONOMY
         return motion_profile(self.state, mode, self.isVisible())
 
     def _sync_motion_timer(self):
@@ -350,6 +457,25 @@ class PrimeOrb(QWidget):
         self._level = (max(self._level, self._target_level) if self._motion
                        else self._target_level)
         self._audio_timer.start()
+        # The level is picked up by the next animation tick. Repainting for
+        # every microphone packet made the HUD repaint far faster than its
+        # own cadence, which was the largest cost while the voice was open.
+        if not self._timer.isActive():
+            self.update()
+
+    def set_background(self, background: bool):
+        """Whether the window is in the background.
+
+        A HUD that nobody is looking at does not need to decorate at the
+        full rate. The economy profile keeps the same decoration, drawn
+        more slowly, so a continuous voice session stays hands free without
+        the decoration competing with it for the machine.
+        """
+        background = bool(background)
+        if background == self._background:
+            return
+        self._background = background
+        self._sync_motion_timer()
         self.update()
 
     def _tick(self):
@@ -391,16 +517,14 @@ class PrimeOrb(QWidget):
         radius = side / 2 - 2
         bright, deep = self._colours()
 
-        glow = QRadialGradient(centre, radius)
         signal = self._level / 100 if self.state in ('listening', 'speaking') else 0
         animate = self._motion and self.state not in STATIC_STATES
         pulse = signal if not animate else max(signal, 0.12 * math.sin(self._phase))
-        glow.setColorAt(0.0, _alpha(bright.name(), round(90 + 100 * pulse)))
-        glow.setColorAt(0.45, _alpha(deep.name(), 34))
-        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
-        painter.setBrush(QBrush(glow))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(centre, radius * 0.98, radius * 0.98)
+        # The brightness steps are rounded so that a cached glow is reused
+        # instead of being repainted on every frame.
+        glow_alpha = int(round(90 + 100 * pulse) / 16) * 16
+        glow = self._glow_pixmap(radius, bright, deep, glow_alpha)
+        painter.drawPixmap(QPointF(centre.x() - radius, centre.y() - radius), glow)
 
         painter.translate(centre)
         painter.scale(radius, radius)
@@ -408,15 +532,13 @@ class PrimeOrb(QWidget):
 
         # A shallow pool of projected light anchors the suspended glass mark.
         base = QRectF(-0.71, 0.68, 1.42, 0.16)
+        pool_alpha = int(round(125 + 50 * signal) / 8) * 8
+        pool = self._pool_pixmap(radius, bright, deep, pool_alpha)
         painter.save()
-        painter.translate(0, base.center().y())
-        painter.scale(base.width() / 2, base.height() / 2)
-        pool = QRadialGradient(QPointF(0, 0), 1)
-        pool.setColorAt(0, _alpha(bright.name(), 125 + round(50 * signal)))
-        pool.setColorAt(0.6, _alpha(deep.name(), 40))
-        pool.setColorAt(1, _alpha(deep.name(), 0))
-        painter.setBrush(pool)
-        painter.drawEllipse(QPointF(0, 0), 1, 1)
+        painter.resetTransform()
+        painter.translate(centre)
+        painter.drawPixmap(QPointF(centre.x() - radius * 0.71, centre.y() + radius * 0.68),
+                           pool)
         painter.restore()
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -447,14 +569,12 @@ class PrimeOrb(QWidget):
             if profile.layers >= 3:
                 # Layer three — the graduated tick ring and its slow sweep.
                 count = 48 if side >= 130 else 24
-                for index in range(count):
-                    theta = index * math.tau / count
-                    major = index % 4 == 0
-                    start = 0.82 if major else 0.865
-                    painter.setPen(QPen(_alpha(bright.name(), 105 if major else 48),
-                                        0.012 if major else 0.008))
-                    painter.drawLine(QPointF(start * math.cos(theta), start * math.sin(theta)),
-                                     QPointF(0.89 * math.cos(theta), 0.89 * math.sin(theta)))
+                ring = self._tick_pixmap(count, bright.name(), radius)
+                painter.save()
+                painter.resetTransform()
+                painter.translate(centre)
+                painter.drawPixmap(QPointF(centre.x() - radius, centre.y() - radius), ring)
+                painter.restore()
                 sweep = math.radians((angle / 16) % 360)
                 sweep_pen = QPen(_alpha(bright.lighter(150).name(), 150), 0.022)
                 painter.setPen(sweep_pen)
@@ -463,12 +583,7 @@ class PrimeOrb(QWidget):
 
         painter.save()
         painter.translate(0.012 * math.sin(phase), -0.06 - 0.022 * math.cos(phase))
-        # Four bevelled strokes follow the angular silhouette of the native M icon.
-        vertices = [(-0.60, 0.48), (-0.60, -0.50), (0, 0.10),
-                    (0.60, -0.50), (0.60, 0.48)]
-        mark = QPainterPath(QPointF(*vertices[0]))
-        for vertex in vertices[1:]:
-            mark.lineTo(QPointF(*vertex))
+        mark = self._mark()
 
         def stroke(brush, width):
             painter.setPen(QPen(QBrush(brush), width, Qt.PenStyle.SolidLine,
