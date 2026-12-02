@@ -20,6 +20,8 @@ test_invalid_operation_cannot_be_queued_as_an_arbitrary_api_call (tests.test_goo
 test_matching_uncertain_create_is_not_silently_prepared_again (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_matching_uncertain_create_is_not_silently_prepared_again) ... ok
 test_one_approved_task_write_and_readback_cannot_replay (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_one_approved_task_write_and_readback_cannot_replay) ... ok
 test_preparing_and_queuing_a_task_never_writes_to_google (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_preparing_and_queuing_a_task_never_writes_to_google) ... ok
+test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed) ... ok
+test_restart_retains_ambiguous_plan_and_refuses_duplicate_external_create (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_restart_retains_ambiguous_plan_and_refuses_duplicate_external_create) ... ok
 test_stopped_policy_prevents_a_prepared_write (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_stopped_policy_prevents_a_prepared_write) ... ok
 test_tampered_plan_is_refused_before_any_external_write (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_tampered_plan_is_refused_before_any_external_write) ... ok
 test_ambiguous_titles_and_task_identity_get_clarification (tests.test_personal_task_commands.PersonalTaskCommandsTests.test_ambiguous_titles_and_task_identity_get_clarification) ... ok
@@ -52,6 +54,6 @@ test_missing_pytest_cannot_pass_a_requested_suite (tests.test_blueprint_verifier
 test_selected_phase1_files_are_present (tests.test_blueprint_verifier.BlueprintVerifierTests.test_selected_phase1_files_are_present) ... ok
 
 ----------------------------------------------------------------------
-Ran 52 tests in 0.109s
+Ran 54 tests in 0.111s
 
 OK (skipped=7)

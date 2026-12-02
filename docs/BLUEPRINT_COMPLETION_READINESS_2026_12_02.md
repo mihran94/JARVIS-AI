@@ -22,6 +22,8 @@ software installation was performed by this mission.
   for Calendar create/move/cancel, task create/update/complete/priority,
   Unicode email draft/reply, document/sheet operations and one paid route.
   No sensitive action is executed just because an utterance matched.
+- Restart preserves reviewed ambiguous Google identities, cancels unapproved
+  reviews, and blocks writes if a legacy interrupted identity is unrecoverable.
 - Conditional Calendar/Tasks writes, Docs required revision, exact readback,
   durable unknown-outcome refusal and no automatic external retry.
 - Existing Personal Assistant panel now shows scheduling, merged task history,
@@ -42,12 +44,12 @@ Protocol before editing. The new tests are separate from that baseline:
 
 ```text
 python -m unittest tests.test_personal_scheduler tests.test_google_reviewed_operations tests.test_personal_task_commands tests.test_google_reviewed_readback tests.test_personal_runtime_window tests.test_blueprint_verifier -v
-Ran 52 tests
+Ran 54 tests
 OK (skipped=7)
 ```
 
-**45 passed; 7 GUI tests skipped locally because PySide6 is unavailable.**
-This is not 52 passed. pytest/keyring are also absent here; nothing was installed.
+**47 passed; 7 GUI tests skipped locally because PySide6 is unavailable.**
+This is not 54 passed. pytest/keyring are also absent here; nothing was installed.
 All changed Python files compiled successfully. The new GUI cases exercise a
 real Qt timer and existing voice-review/queue flow with synthetic boundaries
 when run in the full Windows/Ubuntu CI. They are not microphone acceptance.

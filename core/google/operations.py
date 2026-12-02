@@ -96,7 +96,11 @@ class GoogleOperations:
         with self.store.connect() as db:
             uncertain=db.execute("SELECT detail FROM jobs WHERE app='Personal Assistant' AND status IN ('outcome unknown','interrupted')").fetchall()
         for row in uncertain:
-            previous=json.loads(row['detail'])
+            try:previous=json.loads(row['detail'])
+            except (TypeError,ValueError):
+                raise GoogleServiceError('An interrupted Google action has no recoverable review. Inspect Google and its task history before requesting further changes.')
+            if not isinstance(previous,dict):
+                raise GoogleServiceError('An interrupted Google action has an invalid review. Inspect Google and its task history before requesting further changes.')
             previous_kind=previous.get('kind',previous.get('action'))
             previous_args=previous.get('arguments',previous.get('details',{}).get('approved'))
             if previous_kind==kind and isinstance(previous_args,dict) and {k:v for k,v in previous_args.items() if k!='conflicts'}=={k:v for k,v in args.items() if k!='conflicts'}:

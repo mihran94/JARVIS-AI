@@ -98,6 +98,32 @@ class ReviewedOperationsTests(unittest.TestCase):
         self.assertEqual(self.services.events[plan['id']]['summary'],'Clinic')
         self.assertEqual([x[0] for x in self.services.calls],['POST','GET'])
 
+    def test_restart_retains_ambiguous_plan_and_refuses_duplicate_external_create(self):
+        arguments={'values':{'title':'Clinic'}}
+        plan=self.operations.prepare('create_task',arguments);self.operations.enqueue(plan)
+        with self.store.connect() as db:
+            db.execute("UPDATE jobs SET status='running' WHERE id=?",(plan['id'],))
+            db.execute("UPDATE tasks SET status='running' WHERE id=?",(plan['id'],))
+        reopened=Store(self.store.path)
+        recovered=GoogleOperations(self.services,reopened)
+        with self.assertRaisesRegex(GoogleServiceError,'uncertain outcome'):
+            recovered.prepare('create_task',arguments)
+        with self.assertRaises(GoogleServiceError):recovered.execute(plan,lambda:None)
+        self.assertEqual(self.services.calls,[])
+
+    def test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed(self):
+        plan=self.operations.prepare('create_task',{'values':{'title':'Unapproved'}})
+        self.operations.enqueue(plan)
+        reopened=Store(self.store.path)
+        recovered=GoogleOperations(self.services,reopened)
+        with self.assertRaises(GoogleServiceError):recovered.execute(plan,lambda:None)
+        with reopened.connect() as db:
+            self.assertEqual(db.execute('SELECT status FROM jobs WHERE id=?',(plan['id'],)).fetchone()[0],'cancelled')
+            db.execute("UPDATE jobs SET status='interrupted',detail='Interrupted; not replayed automatically' WHERE id=?",(plan['id'],))
+        with self.assertRaisesRegex(GoogleServiceError,'no recoverable review'):
+            recovered.prepare('create_task',{'values':{'title':'Different task'}})
+        self.assertEqual(self.services.calls,[])
+
     def test_calendar_cancel_has_etag_and_observable_cancelled_state(self):
         self.services.events['e1']={'id':'e1','etag':'version-1','summary':'Clinic'}
         plan=self.operations.prepare('delete_event',{'id':'e1'});self.operations.enqueue(plan)

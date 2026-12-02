@@ -51,8 +51,14 @@ class Store:
                 PRAGMA user_version=3;
             ''')
             db.execute("UPDATE tasks SET status='interrupted' WHERE status IN ('running','pending')")
-            db.execute("UPDATE jobs SET status='interrupted', detail='Interrupted; not replayed automatically' "
+            # Retain exact reviewed cloud identities for ambiguous-outcome
+            # reconciliation. Replacing the plan would lose duplicate guards.
+            db.execute("UPDATE jobs SET status='interrupted', "
+                       "detail=CASE WHEN app='Personal Assistant' THEN detail "
+                       "ELSE 'Interrupted; not replayed automatically' END "
                        "WHERE status IN ('reviewing','running')")
+            db.execute("UPDATE jobs SET status='cancelled' "
+                       "WHERE app='Personal Assistant' AND status='queued'")
             db.execute("UPDATE workflows SET status='interrupted', "
                        "detail='Interrupted; workflow will not be replayed' "
                        "WHERE status IN ('reviewing','running')")
