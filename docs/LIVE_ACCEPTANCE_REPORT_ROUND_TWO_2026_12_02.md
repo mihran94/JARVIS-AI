@@ -255,7 +255,51 @@ word. PR #148 and PR #149 stay exactly as they are.
 
 ## 11. The suite and the CI
 
-<!--CI_TABLE-->
+| Run | Head commit | ubuntu-latest | windows-latest |
+| --- | --- | --- | --- |
+| [46864179766](https://github.com/mihran94/JARVIS-AI/actions/runs/46864179766) | `0a8cca35` | **3058 passed, 34 skipped** (9 m 32 s) | **3053 passed, 39 skipped** (23 m 49 s), and the **CMD smoke test passed** |
+| [46839553250](https://github.com/mihran94/JARVIS-AI/actions/runs/46839553250) | `732a32f8` | 3045 passed, 34 skipped | 3040 passed, 39 skipped, CMD smoke test passed |
+
+**Both legs are green.** The thirteen new tests are the difference between
+3045 and 3058.
+
+### The suite on this box
+
+| | Round one | This round |
+| --- | --- | --- |
+| passed | 1913 | **1925** |
+| failed | 40 | 40 |
+| errors (collection) | 81 | 81 |
+| skipped | 13 | 13 |
+| time | 150 s | 162 s |
+
+Every one of the 121 failures and errors is
+`ModuleNotFoundError: No module named 'PySide6'` - not one is a defect in
+the code. A file-by-file comparison of the two failure lists shows **no
+new failure**.
+
+### The acceptance sheet on this box
+
+```
+PASS 0   FAIL 0   PARTIAL 0   NOT RUN 11   BLOCKED 17
+```
+
+All seventeen source rows are BLOCKED by the missing PySide6, and all
+eleven physical rows need a person, a microphone, a provider account, a
+CapCut project, an iPhone or an hour of runtime. That is the same shape
+as the owner's own run on Windows on 1 December - **PASS 10, PARTIAL 7,
+NOT RUN 11** - with the source rows blocked instead of passed.
+
+### The real browser
+
+```
+JARVIS_BROWSER_ACCEPTANCE=1 python -m pytest tests/test_browser_control.py
+4 passed
+```
+
+A real Chromium, a real page, a real file upload bound to its bytes, a
+Tamil word typed into a real field, and a refusal when the file changed
+under it.
 
 ---
 
