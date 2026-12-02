@@ -24,3 +24,10 @@ Focused Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/4693225756
 2026-12-02T17:11:53.3249074Z 5 failed, 12 passed in 12.70s
 
 The strict teardown exposed unowned QTimer.singleShot startup callbacks. Maintenance/model/first-run callbacks now use the window QObject context, so QObject destruction cancels them. Existing tests remain enabled.
+
+Fourth observed candidate: 342a7e7738db38cf8f7455f8332eb2a6d2ad9884
+Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46932809896/job/143646148496
+2026-12-02T17:29:06.1370492Z AssertionError: github-actions-green.patch is neither cleanly applicable nor fully applied.
+2026-12-02T17:29:06.1432079Z 3 failed, 3150 passed, 34 skipped, 8 errors in 532.43s (0:08:52)
+
+All remaining failures/setup errors were repair-patch applicability: the matrix flag is already integrated, so its archival patch context became stale. The patch now documents the existing flag without adding a duplicate key. All five patches pass individual forward checks and ordered-set application on a disposable copy; see patch-checks.txt. Actual Android/installer workflows are not changed or applied by this check.

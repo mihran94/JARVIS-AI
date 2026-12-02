@@ -95,6 +95,15 @@ after native QLabel deletion (candidate `6b74488`: focused Ubuntu 5 failed,
 window QObject context; no runtime callback is suppressed by the test. Corrected
 focused and full exact-head CI must pass before source readiness.
 
+Candidate `342a7e7` subsequently had 3150 passed, 3 failed, 34 skipped and
+8 setup errors: the archived fail-fast repair patch could not apply after the
+setting was integrated into the workflow. That patch now documents the existing
+setting without duplicating it. All five repair patches pass individual forward
+checks and ordered application on a disposable copy. The actual APK/installer
+workflows were not modified/applied or built during this verification. See
+`evidence/blueprint-completion/patch-checks.txt`; final exact-head CI still gates
+readiness.
+
 Safe logs and source inventory: `evidence/blueprint-completion/`.
 Dependency versions here are Linux observations; they do not prove the owner's
 Windows requirements. No new GUI screenshot could be taken here without Qt.
