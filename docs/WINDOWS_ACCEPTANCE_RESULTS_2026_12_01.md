@@ -8,18 +8,18 @@ Every row is one line of the acceptance sheet. The verdict is **PASS**, **FAIL**
 
 ## The environment
 
-- Commit: `d78c187ea27d1c4cc023a3d66f417b1e46f129db`
-- Branch: `dev/windows-acceptance-m1-20261201`
-- Working tree: modified
+- Commit: `40ded368238fc20d1c77104edb2aea2123311b2b`
+- Branch: `dev/personal-assistant-google-20261202`
+- Working tree: clean
 - Windows: Windows 10 Pro 22H2 (build 19045.7846)
 - Machine: DESKTOP-FBUUEC1
 - Python: 3.12.4
 - Checks run with: `C:\Users\Mihran\AppData\Local\Programs\Python\Python312\python.exe`
 - Checkout packages on the path: `C:\Users\Mihran\.minimax\sessions\mvs_8299d8e58dff4cee83157f9dcc856768\workspace\repo\.venv\Lib\site-packages`
-- Browsers: Chrome 158.0.8127.37, Edge 158.0.4370.45
+- Browsers: Chrome 158.0.8127.107, Edge 158.0.4370.45
 - Microphone inputs: Microphone (Brio 100), Microphone Array (Realtek HD Audio Mic Array input), Microsoft Sound Mapper - Input, Primary Sound Capture Driver, Prise microphone (Realtek HD Audio Front Mic input), Réseau de microphones (Realtek , Réseau de microphones (Realtek Audio), Stereo Mix (Realtek HD Audio Stereo input)
 - Speaker outputs: Haut-parleurs / écouteurs (Real, Haut-parleurs / écouteurs (Realtek Audio), Microsoft Sound Mapper - Output, Primary Sound Driver, Speakers (Realtek HD Audio output)
-- Elapsed: 513 s
+- Elapsed: 462 s
 
 ## The source rows
 
@@ -34,14 +34,14 @@ Every row is one line of the acceptance sheet. The verdict is **PASS**, **FAIL**
 | 2b | The voice agent | The reply language follows the owner: Tamil, Tanglish and English are answered in the language that was asked in. | **PARTIAL** | 52 passed, 1 skipped (This is the answer on Windows.) |
 | 2c | The voice agent | Interrupt stops the playback without cancelling the task, and Emergency Stop ends everything at once. | **PASS** | 41 passed |
 | 2d | The voice agent | The session recovers from a lost or replaced microphone and from a network drop, and the microphone consent is still asked for. | **PASS** | 35 passed |
-| 3 | The Windows PC agent | The calculation becomes a review, the permission check refuses when PC control is off, and cancelling leaves nothing behind. | **PASS** | 74 passed |
+| 3 | The Windows PC agent | The calculation becomes a review, the permission check refuses when PC control is off, and cancelling leaves nothing behind. | **PASS** | 75 passed |
 | 4a | The CapCut agent | The visual trim, the review and the spoken approval of the CapCut action are bounded and bound to the window that was reviewed. | **PASS** | 83 passed |
 | 4b | The CapCut agent | The export resolves the exact path, refuses to overwrite, and the voice commands are spoken, paged and declined correctly. | **PARTIAL** | 239 passed, 11 skipped (FFmpeg and ffprobe are required; Symbolic links unavailable: [WinError 1314] A required privilege is not held by the client...) |
 | 5 | The coding agent | The project is inspected, the plan is shown first, the change is made in an isolated worktree, and the test command is approved separately. | **PARTIAL** | 97 passed, 2 skipped (shell hooks are exercised on the Linux source runner; This system does not allow links.) |
-| 6 | The phone and remote control | The pairing, the authenticated command, the review, the revocation and the pinned certificate are enforced by the bridge. | **PARTIAL** | 145 passed, 4 skipped (OpenSSL is not available on this machine) |
+| 6 | The phone and remote control | The pairing, the authenticated command, the review, the revocation and the pinned certificate are enforced by the bridge. | **PARTIAL** | 148 passed, 1 skipped (Windows has no permission bits to check; the access list protects the key.) |
 | 7a | Stability and performance | The M-CORE HUD contract, the motion modes and the reliability baseline hold, and the HUD is the interface that is preserved. | **PASS** | 125 passed |
 | 7b | Stability and performance | The review can be paged with the voice, and the code and the buttons stay on screen while it is paged. | **PASS** | 33 passed |
-| 7c | Stability and performance | The Emergency Stop invalidates the waiting approval and answers inside its budget, with work in flight. This is the source-level number; the physical one is measured by the owner. | **PASS** | 4 passed, Emergency Stop 71.0 ms of a 1000.0 ms budget |
+| 7c | Stability and performance | The Emergency Stop invalidates the waiting approval and answers inside its budget, with work in flight. This is the source-level number; the physical one is measured by the owner. | **PASS** | 4 passed, Emergency Stop 60.8 ms of a 1000.0 ms budget |
 
 ## The rows that need a person
 
