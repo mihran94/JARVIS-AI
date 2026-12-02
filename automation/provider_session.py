@@ -314,7 +314,13 @@ class ProviderSession:
             parts = []
             for index in range(snapshot.count, count):
                 try:
-                    text = await locator.nth(index).inner_text(timeout=ACTION_TIMEOUT_MS)
+                    # The DOM's own text, not the rendered text. The page
+                    # writes the answer into the DOM the moment it is
+                    # written, but the browser may not have painted it yet,
+                    # and the rendered text can therefore still be the
+                    # previous, half-written answer.
+                    text = await locator.nth(index).evaluate(
+                        'element => element.textContent', timeout=ACTION_TIMEOUT_MS)
                 except Exception:
                     continue
                 if text and text.strip():
@@ -536,43 +542,38 @@ async def run_provider_workflow(session, plan, workflow, *, check=lambda: None,
 
 
 async def _wait_for_answer(driver, workflow, snapshot, check, timeout, settle, poll):
-    """Read the answer until it stops changing, or the time runs out.
+    """Read the answer until the provider has finished writing it.
 
-    The answer is accepted only when the provider's own stop control says
-    it has finished writing **and** two reads taken after that moment
-    agree. A provider that is still writing is never taken for finished,
-    and a part of the answer that was written before the provider stopped
-    is never reported as the whole answer: the answer is read again once
-    the provider says it is done.
+    The order of the two reads is the whole point. The answer is read, and
+    then the provider's own stop control is looked for; the page may move
+    on between those two steps, so a read taken *before* the provider
+    stopped can be a part of the answer that was still being written.
+
+    So once the provider says it has finished, the answer is read again —
+    after that — and the answer that is reported is one that was read
+    after the provider stopped. Two such reads have to agree, and they
+    have to agree for the settle time, before the answer is accepted.
     """
     deadline = time.monotonic() + max(timeout, 0.0)
     last = ''
-    stable_since = None
-    confirmed = None
+    confirmed = ''
+    completed_at = None
     while True:
         check()
         text = (await driver.read_new_answer(snapshot)).strip()
         complete = await driver.generation_complete()
         if complete:
-            # The provider has stopped. The answer is read again now, so
-            # that a part written a moment before it stopped is not taken
-            # for the whole answer.
             after = (await driver.read_new_answer(snapshot)).strip()
-            if after and after != text:
+            if after:
                 text = after
-            if confirmed is not None and confirmed == text:
-                # Two reads after the provider finished agree with each
-                # other, and the answer has not changed for a while.
-                if stable_since is not None and (
-                        time.monotonic() - stable_since) >= settle:
-                    return workflow.accept_answer(text)
+            if completed_at is None:
+                completed_at = time.monotonic()
+            if (text and text == confirmed
+                    and (time.monotonic() - completed_at) >= settle):
+                return workflow.accept_answer(text)
             confirmed = text
         if text and text != last:
             last = text
-            stable_since = time.monotonic()
-        elif text and complete and confirmed == text and stable_since is not None and (
-                time.monotonic() - stable_since) >= settle:
-            return workflow.accept_answer(text)
         if time.monotonic() >= deadline:
             workflow.timeout()
             raise BrowserTaskError(workflow.reason)

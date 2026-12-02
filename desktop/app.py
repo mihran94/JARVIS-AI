@@ -6567,8 +6567,13 @@ class Window(QMainWindow):
             return '; '.join(f'{event.title} at {event.when()}' for event in events[:8])
         if action == CONNECT:
             request = self.google_accounts.begin(detail)
-            return (f'Open the page that has just opened to sign in to {detail.label()}. '
-                    'Nothing is sent to Google until you allow it there.')
+            url = self.google_accounts.authorization_url(request)
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl(url))
+            return (f'I have opened {detail.label()} in your browser. Sign in there and allow '
+                    'the one permission it asks for. Nothing is sent to Google until you do.')
         if action == DISCONNECT:
             self.google_accounts.revoke(detail)
             return f'{detail.label()} is disconnected.'
