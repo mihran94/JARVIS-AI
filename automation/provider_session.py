@@ -329,6 +329,44 @@ class ProviderSession:
                 return '\n'.join(parts)
         return ''
 
+    async def read_answer_and_state(self, snapshot):
+        """The answer and the provider's own state, from the same instant.
+
+        This is one evaluation, so the answer and the "still writing"
+        state cannot disagree. Two separate reads cannot be safe here: the
+        page may write the last of an answer between them, and a read that
+        says "the provider has finished" paired with an answer that was
+        read before it stopped reports a part of the answer as if it were
+        the whole answer.
+
+        It returns ``(answer, still_writing)``.
+        """
+        page = self.session.page
+        answer_selectors = list(self.selectors.answer or _ANSWER_BOXES)
+        streaming_selectors = list(self.selectors.streaming or _STREAMING_CONTROLS)
+        try:
+            payload = await page.evaluate(
+                """([answers, streaming, after]) => {
+                    const shown = (node) => node && node.getClientRects().length > 0;
+                    const writing = streaming.some(
+                        (selector) => Array.from(document.querySelectorAll(selector)).some(shown));
+                    for (const selector of answers) {
+                        const nodes = Array.from(document.querySelectorAll(selector));
+                        const parts = nodes.slice(after)
+                            .map((node) => (node.textContent || '').trim())
+                            .filter(Boolean);
+                        if (parts.length) {
+                            return { text: parts.join('\\n'), writing: writing };
+                        }
+                    }
+                    return { text: '', writing: writing };
+                }""", [answer_selectors, streaming_selectors, int(snapshot.count)])
+        except Exception:
+            return '', True
+        if not isinstance(payload, dict):
+            return '', True
+        return str(payload.get('text') or ''), bool(payload.get('writing'))
+
     async def generation_complete(self) -> bool:
         """Whether the provider has finished writing.
 
@@ -544,15 +582,14 @@ async def run_provider_workflow(session, plan, workflow, *, check=lambda: None,
 async def _wait_for_answer(driver, workflow, snapshot, check, timeout, settle, poll):
     """Read the answer until the provider has finished writing it.
 
-    The order of the two reads is the whole point. The answer is read, and
-    then the provider's own stop control is looked for; the page may move
-    on between those two steps, so a read taken *before* the provider
-    stopped can be a part of the answer that was still being written.
+    The answer and the provider's own "still writing" state are read in
+    **one** evaluation, so they are always from the same instant. That is
+    what makes this safe: the page may write the last of an answer
+    between two reads, and two reads cannot tell which of them belongs
+    to the finished answer.
 
-    So once the provider says it has finished, the answer is read again —
-    after that — and the answer that is reported is one that was read
-    after the provider stopped. Two such reads have to agree, and they
-    have to agree for the settle time, before the answer is accepted.
+    The answer that is reported is one that was read after the provider
+    had stopped, and two such reads have to agree for the settle time.
     """
     deadline = time.monotonic() + max(timeout, 0.0)
     last = ''
@@ -560,12 +597,9 @@ async def _wait_for_answer(driver, workflow, snapshot, check, timeout, settle, p
     completed_at = None
     while True:
         check()
-        text = (await driver.read_new_answer(snapshot)).strip()
-        complete = await driver.generation_complete()
-        if complete:
-            after = (await driver.read_new_answer(snapshot)).strip()
-            if after:
-                text = after
+        text, writing = await driver.read_answer_and_state(snapshot)
+        text = text.strip()
+        if not writing:
             if completed_at is None:
                 completed_at = time.monotonic()
             if (text and text == confirmed
