@@ -178,6 +178,11 @@ class PersonalAssistantPanel(QWidget):
             return
         connected = accounts.connected_services()
         for service, label in self.service_labels.items():
+            if service is GoogleService.MAPS:
+                # Maps is paid for with the owner's own key, which is
+                # restricted at Google. The key is the permission.
+                label.setText('Google Maps — the API key is the permission')
+                continue
             label.setText(f'{service.label()} — '
                           + ('connected' if service in connected else 'not connected'))
         self.service_note.setText(

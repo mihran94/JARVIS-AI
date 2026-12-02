@@ -14,6 +14,33 @@ code comes back to this machine.
 
 ---
 
+## The whole thing, one step at a time
+
+Do these nine steps in order. Each one says what to do, what you should
+see, and how you know it is finished. The detail is in the numbered
+sections below; this is the short path.
+
+| # | Do this | You should see | It is done when |
+| --- | --- | --- | --- |
+| 1 | Open <https://console.cloud.google.com> and make a project called **JARVIS** | a project with no name yet | the project picker shows **JARVIS** |
+| 2 | Menu → **Google Auth platform** → **Overview** → user type **External** | the audience form | the app is created and saved |
+| 3 | **Test users** → **Add users** → your own Gmail address | your address in the list | you are the only test user |
+| 4 | Menu → **APIs & Services** → **Library**, and enable the eight APIs of section 3 | each API page says **Manage** | Calendar, Tasks, Gmail, People, Drive, Docs, Sheets and Meet are on |
+| 5 | Menu → **Google Auth platform** → **Clients** → **Create client** → **Desktop app** → name it → **Create** | a dialog with a **client id** and a **client secret** | both are copied somewhere safe |
+| 6 | Start JARVIS → **Personal Assistant** → **Set up Google account…** → paste the client id and the secret → **Save and continue** | *The client is saved.* | the wizard moves to **which service** |
+| 7 | Pick **Google Calendar**, leave *Allow changes* unticked → **Continue to Google** | your browser opens Google's own page | you are on Google's sign-in page |
+| 8 | Sign in at Google and allow the one permission | a small page saying the service is connected | the wizard says **Google Calendar is connected** |
+| 9 | Say **"brief me"** | the next appointment, or that there is none | the panel shows **Google Calendar — connected** |
+
+Then, one service at a time, repeat steps 7 and 8 for Tasks, Gmail,
+Contacts, Drive, Docs, Sheets and Meet.
+
+**One thing to know before you start:** while the app is in *Testing*,
+Google ends the grant after seven days. Section 8 says what to do about
+that, and publishing the app makes it stop mattering.
+
+---
+
 ## 1. Choose or make a project
 
 1. Open <https://console.cloud.google.com>.
@@ -133,7 +160,7 @@ the service in front of you.
 | --- | --- | --- |
 | Calendar | `calendar.readonly` | `calendar` |
 | Tasks | `tasks.readonly` | `tasks` |
-| Gmail | `gmail.readonly` | `gmail.send` |
+| Gmail | `gmail.readonly` | `gmail.compose` |
 | Contacts | `contacts.readonly` | `contacts` |
 | Drive | `drive.readonly` | `drive` |
 | Docs | `documents.readonly` | `documents` |
@@ -142,12 +169,43 @@ the service in front of you.
 | Maps | `maps-geolocation.readonly` | — |
 
 Gmail is a special case on purpose: **JARVIS prepares drafts and never
-sends**. The write scope for Gmail is `gmail.send`, and it is only
-used when the owner approves the exact message.
+sends**. The write scope for Gmail is `gmail.compose`, which may create
+and change a draft and nothing else. The permission to *send* a message
+(`gmail.send`) is never asked for, so the code cannot send one even by
+accident.
 
 ---
 
-## 8. When it does not work
+## 8. Testing mode, the seven days, and revocation
+
+Three things end a connection, and the tree handles each of them without
+pretending.
+
+| What happened | What the owner sees | What to do |
+| --- | --- | --- |
+| The **access token** reached its hour | nothing — it is refreshed quietly, before the call | nothing |
+| The **grant** ran out (testing mode lasts seven days) | *Google ended the grant for Google Calendar. A grant made while the app is in testing mode lasts seven days. Publish the app, or connect it again.* | publish the app, or connect the service again |
+| The owner **revoked** the app at their Google account | the same message | connect the service again |
+| The service was **disconnected** in the panel | *Google Calendar is not connected. The owner has to connect it first.* | connect it again |
+
+When a grant ends, the token is **thrown away**. The tree does not keep
+a token that Google will not take, and it never says a service is
+connected when it is not.
+
+**Publishing the app** (so that the seven days stop mattering):
+
+1. Menu → **Google Auth platform** → **Audience**.
+2. **Publish app**. Confirm the warning about a personal-use app.
+3. The app is then *In production*, and a grant no longer expires.
+
+**Revoking by hand** (to be sure nothing is left behind):
+
+1. <https://myaccount.google.com/permissions> — the third-party access list.
+2. Remove **JARVIS**.
+3. In the Personal Assistant panel, disconnect the service too. The token
+   on this machine is thrown away at once.
+
+## 9. When it does not work
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
@@ -160,7 +218,7 @@ used when the owner approves the exact message.
 
 ---
 
-## 9. Never
+## 10. Never
 
 * Do not paste the client secret into a chat, an issue, or a log.
 * Do not put the secret in the ordinary store. The wizard does not, and
@@ -170,7 +228,7 @@ used when the owner approves the exact message.
 
 ---
 
-## 10. Prove it
+## 11. Prove it
 
 With the services connected, run this on the machine:
 

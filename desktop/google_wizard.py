@@ -151,6 +151,10 @@ class GoogleConnectionWizard(QDialog):
         form = QFormLayout()
         self.service_box = QComboBox()
         for service in GoogleService:
+            if service is GoogleService.MAPS:
+                # Maps is paid for with the owner's own key, which is
+                # restricted at Google. There is no grant to connect.
+                continue
             self.service_box.addItem(service.label(), service)
         self.service_box.currentIndexChanged.connect(self.update_scopes)
         form.addRow('Service', self.service_box)

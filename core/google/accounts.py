@@ -48,6 +48,21 @@ REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 #: How long an authorization request may sit unfinished.
 STATE_SECONDS = 600
 
+#: How long before a token really expires it is refreshed, in seconds.
+#:
+#: A token is refreshed a little early, so that a call never starts with a
+#: token that dies halfway through it.
+REFRESH_MARGIN = 120
+
+#: What is said when the grant is gone and the owner has to connect again.
+RECONNECT = ('Connect it again: the Google connection for {service} has ended.')
+
+#: What is said when a grant made while the app was in testing mode has
+#: run out. Google ends those grants after seven days.
+GRANT_ENDED = ('Google ended the grant for {service}. A grant made while the '
+               'app is in testing mode lasts seven days. Publish the app, or '
+               'connect it again.')
+
 
 class GoogleService(str, Enum):
     """The services the owner may connect, one by one."""
@@ -93,7 +108,9 @@ READ_SCOPES = {
 WRITE_SCOPES = {
     GoogleService.CALENDAR: 'https://www.googleapis.com/auth/calendar',
     GoogleService.TASKS: 'https://www.googleapis.com/auth/tasks',
-    GoogleService.GMAIL: 'https://www.googleapis.com/auth/gmail.send',
+    # Gmail: `compose` may create and change a draft. `send` is **not**
+    # asked for, so the code cannot send a message even by accident.
+    GoogleService.GMAIL: 'https://www.googleapis.com/auth/gmail.compose',
     GoogleService.CONTACTS: 'https://www.googleapis.com/auth/contacts',
     GoogleService.DRIVE: 'https://www.googleapis.com/auth/drive',
     GoogleService.DOCS: 'https://www.googleapis.com/auth/documents',
@@ -103,6 +120,32 @@ WRITE_SCOPES = {
 
 class GoogleAccountError(RuntimeError):
     """The account connection could not do what was asked."""
+
+
+class GoogleGrantEnded(GoogleAccountError):
+    """The grant is gone: the owner has to connect the service again.
+
+    This happens when the owner revokes the app's access at Google, or when
+    a grant made while the app was in testing mode reaches the end of its
+    seven days. The token is thrown away, so the tree does not keep using
+    a token that no longer works.
+    """
+
+
+def as_transport(transport):
+    """The transport to hand to httpx.
+
+    A plain function is accepted as well as a transport object, because
+    a test answers for Google with a function and the real code uses the
+    real transport.
+    """
+    if transport is None:
+        return None
+    if hasattr(transport, 'handle_request'):
+        return transport
+    import httpx
+
+    return httpx.MockTransport(transport)
 
 
 def requested_scopes(service: GoogleService, *, write: bool = False) -> tuple:
@@ -169,9 +212,13 @@ class GoogleAccounts:
     ACCOUNT_KEY = 'google:account'
 
     def __init__(self, store, vault=None, *, client_id: str = '',
-                 client_secret: str = '', now=None):
+                 client_secret: str = '', now=None, transport=None):
         self.store = store
         self._credential_store = vault
+        # The transport is a parameter so that the rule can be tested
+        # without Google, and so that the real one is the only path that
+        # reaches the network.
+        self.transport = transport
         # The client id is not a secret, so it lives in the ordinary store
         # and is read from there when it is not given. The secret lives in
         # the operating system's credential store, and is read from there
@@ -269,15 +316,147 @@ class GoogleAccounts:
         return [service for service in GoogleService
                 if account.services.get(service.value)]
 
-    def token(self, service: GoogleService) -> dict:
-        """The stored token for a service, or nothing."""
+    def stored_token(self, service: GoogleService) -> dict:
+        """The token as it is kept, without going to Google for anything."""
         if not self.connected(service):
             return {}
         return self._read_token(service.value)
 
+    def expiring(self, service: GoogleService) -> bool:
+        """Whether the token is about to run out.
+
+        A token is refreshed a little before it really expires, so that a
+        call never starts with a token that dies halfway through it.
+        """
+        stored = self.stored_token(service)
+        if not stored:
+            return False
+        try:
+            expires_at = float(stored.get('expires_at', 0) or 0)
+        except (TypeError, ValueError):
+            expires_at = 0.0
+        return expires_at - self._now() <= REFRESH_MARGIN
+
+    def token(self, service: GoogleService) -> dict:
+        """The token for a service, refreshed when it is about to expire.
+
+        The refresh happens here, once, so that every caller gets a token
+        that is good for the call it is about to make.
+        """
+        stored = self.stored_token(service)
+        if not stored:
+            return {}
+        if self.expiring(service):
+            stored = self.refresh(service)
+        return stored
+
+    def refresh(self, service: GoogleService) -> dict:
+        """Get a new access token, when the old one has expired.
+
+        Google ends a refresh token after a while, and immediately when the
+        owner revokes the app's access. When that happens the grant is
+        forgotten, and the owner is told to connect the service again.
+        """
+        stored = self.stored_token(service)
+        refresh_token = stored.get('refresh_token', '')
+        if not refresh_token:
+            self.forget(service)
+            raise GoogleGrantEnded(RECONNECT.format(service=service.label()))
+        try:
+            payload = self._refresh_at_google(refresh_token)
+        except GoogleGrantEnded:
+            # The grant is over: the token is thrown away, so that the tree
+            # does not keep using a token that Google will not take.
+            self.forget(service)
+            raise
+        token = payload.get('access_token', '')
+        if not token:
+            self.forget(service)
+            raise GoogleGrantEnded(GRANT_ENDED.format(service=service.label()))
+        try:
+            expires_in = float(payload.get('expires_in', 3600) or 3600)
+        except (TypeError, ValueError):
+            expires_in = 3600.0
+        stored['access_token'] = token
+        stored['expires_at'] = self._now() + expires_in
+        if payload.get('scope'):
+            stored['scope'] = payload['scope']
+        self._write_token(service.value, stored)
+        return stored
+
+    def _refresh_at_google(self, refresh_token: str) -> dict:
+        """Trade a refresh token for a new access token, at Google."""
+        import httpx
+
+        secret = self.stored_secret()
+        data = {
+            'client_id': self.client_id,
+            'refresh_token': refresh_token,
+            'grant_type': 'refresh_token',
+        }
+        if secret:
+            data['client_secret'] = secret
+        try:
+            with httpx.Client(timeout=30, trust_env=False,
+                              transport=as_transport(self.transport)) as client:
+                response = client.post(
+                    TOKEN_URL, data=data,
+                    headers={'Content-Type': 'application/x-www-form-urlencoded'})
+        except Exception:
+            raise GoogleGrantEnded(
+                GRANT_ENDED.format(service='this service')) from None
+        if response.status_code != 200:
+            raise GoogleGrantEnded(GRANT_ENDED.format(service='this service'))
+        try:
+            payload = response.json()
+        except ValueError:
+            raise GoogleGrantEnded(
+                GRANT_ENDED.format(service='this service')) from None
+        return payload if isinstance(payload, dict) else {}
+
+    def forget(self, service: GoogleService) -> bool:
+        """Throw the token away and forget that the service was connected.
+
+        This is what happens when Google ends a grant: the app does not
+        keep a token that no longer works, and the owner is asked to
+        connect the service again.
+        """
+        self._delete_token(service.value)
+        account = self.account()
+        if service.value in account.services:
+            account.services.pop(service.value, None)
+            self.store.set(self.ACCOUNT_KEY, account.as_dict())
+        return True
+
+    def handle_unauthorized(self, service: GoogleService) -> tuple:
+        """What to do when Google rejects a token.
+
+        One refresh is tried. If that does not work, the grant is over:
+        the token is forgotten, and the owner is told to connect again.
+
+        Returns the new token and the reason, if there was one.
+        """
+        try:
+            stored = self.refresh(service)
+        except GoogleAccountError as error:
+            return '', str(error)
+        return stored.get('access_token', ''), ''
+
     def access_token(self, service: GoogleService) -> str:
-        """The access token for a service, or an empty string."""
-        return self.token(service).get('access_token', '')
+        """The access token for a service, or an empty string.
+
+        A token that is about to expire is refreshed. When the grant has
+        ended, the token is gone and the empty string is returned, so that
+        a caller that only wants to look may do so.
+        """
+        try:
+            return self.token(service).get('access_token', '')
+        except GoogleGrantEnded:
+            # The reason the grant ended is the one the owner needs, so it
+            # is not swallowed here.
+            raise
+        except GoogleAccountError:
+            return ''
 
     # -- the authorization ---------------------------------------------------
 
@@ -434,7 +613,8 @@ class GoogleAccounts:
         }
         if secret:
             data['client_secret'] = secret
-        with httpx.Client(timeout=30, trust_env=False) as client:
+        with httpx.Client(timeout=30, trust_env=False,
+                          transport=as_transport(self.transport)) as client:
             response = client.post(TOKEN_URL, data=data,
                                    headers={'Content-Type': 'application/x-www-form-urlencoded'})
         if response.status_code != 200:
@@ -468,8 +648,14 @@ class GoogleAccounts:
         return token
 
     def revoke(self, service: GoogleService, *, token_request=None) -> bool:
-        """Disconnect one service and throw its token away."""
-        token = self.access_token(service)
+        """Disconnect one service and throw its token away.
+
+        This is what the owner does at Google's own account page, and it
+        is what the tree does when it is told to disconnect: the token is
+        thrown away here as well, so that a revoked app cannot be used
+        from this machine.
+        """
+        token = self.stored_token(service).get('access_token', '')
         if token:
             request = token_request or self._revoke_at_google
             try:

@@ -10,15 +10,17 @@ WHAT THIS IS
 WHAT IT IS NOT
     * It never prints a token, a key or a secret. The tokens stay in the
       credential store and are only ever used as a bearer header.
-    * It never writes anything, except the one Gmail draft the owner
-      asks for. The draft is a draft: it is not sent.
+    * It never sends anything. The one draft it may make is a draft: it
+      is not sent, and the permission to send is never asked for.
 
 HOW TO RUN IT
     python scripts/google_live_check.py
     python scripts/google_live_check.py --draft           # also make a draft
-    python scripts/google_live_check.py --location        # show the last place
+    python scripts/google_live_check.py --location        # the last place
+    python scripts/google_live_check.py --briefing        # the day ahead
+    python scripts/google_live_check.py --maps            # one Maps call
 
-Every line is one of:
+EVERY LINE IS ONE OF
     PASS      the fact was observed
     FAIL      the call was made and refused
     NOT RUN   the service is not connected, so nothing was asked
@@ -36,6 +38,10 @@ if str(ROOT) not in sys.path:
 from core.google.accounts import GoogleAccounts, GoogleService  # noqa: E402
 from core.google.maps import MapsController  # noqa: E402
 from core.google.services import GoogleServices  # noqa: E402
+
+#: The kinds of file that are a Google Doc and a Google Sheet.
+DOC_MIME = 'application/vnd.google-apps.document'
+SHEET_MIME = 'application/vnd.google-apps.spreadsheet'
 
 
 def _store():
@@ -74,7 +80,8 @@ def check_calendar(services):
     if not events:
         return 'the calendar has no appointment today'
     first = events[0]
-    return f'{len(events)} appointment(s) today; the next is "{first.title}" at {first.when()}'
+    return (f'{len(events)} appointment(s) today; the next is "{first.title}" at '
+            f'{first.when()}')
 
 
 def check_tasks(services):
@@ -116,13 +123,68 @@ def check_meet(services):
     return f'{len(spaces)} space(s) on the account'
 
 
+def check_docs(services):
+    """The first Google Doc of the owner, read back."""
+    files = [item for item in services.drive_files(limit=50)
+             if item.get('mime') == DOC_MIME]
+    if not files:
+        return 'there is no Google Doc on the Drive'
+    document = services.read_document(files[0]['id'])
+    words = (document.get('text') or '').split()
+    opening = ' '.join(words[:8])
+    return f'"{document.get("title") or files[0]["name"]}" opens with: {opening}'
+
+
+def check_sheets(services):
+    """The first Google Sheet of the owner, read back."""
+    files = [item for item in services.drive_files(limit=50)
+             if item.get('mime') == SHEET_MIME]
+    if not files:
+        return 'there is no Google Sheet on the Drive'
+    sheet = services.read_spreadsheet(files[0]['id'], range='A1:B2')
+    values = sheet.get('values') or []
+    return f'"{files[0]["name"]}" A1:B2 holds {len(values)} row(s)'
+
+
 def check_location(location_service):
     location = location_service.last()
     if location is None:
         return 'the phone has not sent a place yet'
+    from datetime import datetime, timezone
+
+    taken = datetime.fromtimestamp(location.captured_at, tz=timezone.utc).isoformat()
     return (f'{location.label or "unknown"} from {location.source.label()}, '
-            f'accurate to about {int(location.accuracy or 0)} m, '
-            f'taken at {location.captured_at}, link {location.maps_url(location)}')
+            f'accurate to about {int(location.accuracy or 0)} m, taken at {taken}, '
+            f'link {location_service.maps_url(location)}')
+
+
+def check_briefing(assistant):
+    """The day ahead: what is next, what is late, what to leave for."""
+    from datetime import datetime
+
+    moment = datetime.now()
+    briefing = assistant.daily_briefing(now=moment)
+    lines = [briefing['text']]
+    for reminder in assistant.appointment_reminders(minutes_before=15, now=moment):
+        lines.append(f'appointment reminder: {reminder["text"]}')
+    for reminder in assistant.departure_reminders(now=moment):
+        lines.append(f'departure alert: {reminder["text"]}')
+    late, due = assistant.track_task_deadlines(now=moment)
+    if late:
+        lines.append('late task(s): ' + ', '.join(task.title for task in late[:3]))
+    if due:
+        lines.append('task(s) due today: ' + ', '.join(task.title for task in due[:3]))
+    return ' | '.join(lines)
+
+
+def check_maps(maps):
+    """One real Maps call, so that the key and the limit are both used."""
+    if not maps.has_key():
+        raise RuntimeError('no Maps key is set')
+    result = maps.geocode('Anna Salai, Chennai')
+    return (f'{result.get("address")} at {result.get("latitude")}, '
+            f'{result.get("longitude")}; {maps.used_today()} of '
+            f'{maps.daily_cap()} calls used today')
 
 
 def main(argv=None) -> int:
@@ -131,6 +193,10 @@ def main(argv=None) -> int:
                         help='also create one Gmail draft (it is not sent)')
     parser.add_argument('--location', action='store_true',
                         help='also show the last place the phone sent')
+    parser.add_argument('--briefing', action='store_true',
+                        help='also show the day ahead')
+    parser.add_argument('--maps', action='store_true',
+                        help='also make one Google Maps call')
     arguments = parser.parse_args(argv)
 
     store = _store()
@@ -154,6 +220,8 @@ def main(argv=None) -> int:
         ('Gmail', GoogleService.GMAIL, check_gmail),
         ('Google Contacts', GoogleService.CONTACTS, check_contacts),
         ('Google Drive', GoogleService.DRIVE, check_drive),
+        ('Google Docs', GoogleService.DOCS, check_docs),
+        ('Google Sheets', GoogleService.SHEETS, check_sheets),
         ('Google Meet', GoogleService.MEET, check_meet),
     )
     for name, service, action in checks:
@@ -163,7 +231,7 @@ def main(argv=None) -> int:
         _guard(name, lambda action=action: action(services))
 
     if arguments.draft:
-        if not accounts.connected(GoogleService.GMAIL, write=True):
+        if not accounts.account().has(GoogleService.GMAIL, write=True):
             _report('Gmail draft', 'NOT RUN',
                     'Gmail is not connected with permission to make changes')
         else:
@@ -181,10 +249,20 @@ def main(argv=None) -> int:
         service = LocationService(store)
         _guard('The phone\'s place', lambda: check_location(service))
 
+    if arguments.briefing:
+        from core.personal_assistant import PersonalAssistant
+
+        assistant = PersonalAssistant(store, services)
+        _guard('The day ahead', lambda: check_briefing(assistant))
+
     maps = MapsController(services, accounts, store, vault=vault)
-    _report('Google Maps', 'PASS' if maps.has_key() else 'NOT RUN',
-            (f'a key is set; {maps.used_today()} of {maps.daily_cap()} calls used today'
-             if maps.has_key() else 'no key is set, so no travel time is estimated'))
+    if arguments.maps:
+        _guard('Google Maps', lambda: check_maps(maps))
+    else:
+        _report('Google Maps', 'PASS' if maps.has_key() else 'NOT RUN',
+                (f'a key is set; {maps.used_today()} of {maps.daily_cap()} '
+                 'calls used today'
+                 if maps.has_key() else 'no key is set, so no travel time is estimated'))
     print('-' * 72)
     print('No token, key or secret was printed by this program.')
     return 0

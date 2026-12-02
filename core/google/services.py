@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 import re
 import time
 
-from core.google.accounts import GoogleAccountError, GoogleAccounts, GoogleService
+from core.google.accounts import (GoogleAccountError, GoogleAccounts, GoogleService,
+                                   as_transport)
 
 #: The Google REST endpoints.
 CALENDAR_URL = 'https://www.googleapis.com/calendar/v3'
@@ -160,28 +161,44 @@ class GoogleServices:
     # -- the transport -------------------------------------------------------
 
     def _request(self, method: str, url: str, *, token: str, params=None,
-                 json_body=None, headers=None):
-        """One call to Google, with the owner's token."""
+                 json_body=None, headers=None, service=None):
+        """One call to Google, with the owner's token.
+
+        A token that has died is refreshed once, and the call is made one
+        more time. When Google will not take it at all — the owner
+        revoked the app's access, or the grant made in testing mode has
+        run out — the grant is forgotten and the owner is told to connect
+        the service again.
+        """
         import httpx
 
-        # A call that is paid for with a key, and not with a token,
-        # carries no Authorization header at all: Google rejects an
-        # empty bearer rather than ignoring it.
-        request_headers = {'Accept': 'application/json'}
-        if token:
-            request_headers['Authorization'] = f'Bearer {token}'
-        request_headers.update(headers or {})
-        try:
-            with httpx.Client(timeout=CALL_TIMEOUT, trust_env=False,
-                              transport=self.transport) as client:
-                response = client.request(method, url, params=params,
-                                         json=json_body, headers=request_headers)
-        except Exception as error:
-            # The message is redacted: an error from the network can
-            # carry the URL, and the URL carries the Maps key.
-            raise GoogleServiceError(f'Google could not be reached: {redact(str(error))}') from None
+        response = None
+        for attempt in (0, 1):
+            # A call that is paid for with a key, and not with a token,
+            # carries no Authorization header at all: Google rejects an
+            # empty bearer rather than ignoring it.
+            request_headers = {'Accept': 'application/json'}
+            if token:
+                request_headers['Authorization'] = f'Bearer {token}'
+            request_headers.update(headers or {})
+            try:
+                with httpx.Client(timeout=CALL_TIMEOUT, trust_env=False,
+                                  transport=as_transport(self.transport)) as client:
+                    response = client.request(method, url, params=params,
+                                             json=json_body, headers=request_headers)
+            except Exception as error:
+                # The message is redacted: an error from the network can
+                # carry the URL, and the URL carries the Maps key.
+                raise GoogleServiceError(
+                    f'Google could not be reached: {redact(str(error))}') from None
+            if response.status_code != 401 or attempt == 1:
+                break
+            renewed, _reason = self._renew(service)
+            if not renewed:
+                break
+            token = renewed
         if response.status_code == 401:
-            raise GoogleServiceError('Google rejected the connection. Connect it again.')
+            raise GoogleServiceError(self._unauthorized_message(token))
         if response.status_code >= 400:
             raise GoogleServiceError(
                 f'Google refused the request ({response.status_code}).')
@@ -192,6 +209,24 @@ class GoogleServices:
         except ValueError:
             raise GoogleServiceError('Google did not return a readable answer.') from None
         return payload if isinstance(payload, dict) else {}
+
+    def _renew(self, service):
+        """One refresh, when the call was made with the owner's token."""
+        if service is None or self.accounts is None:
+            return '', ''
+        try:
+            return self.accounts.handle_unauthorized(service)
+        except Exception:
+            return '', ''
+
+    @staticmethod
+    def _unauthorized_message(token: str) -> str:
+        """Why Google would not take the credential."""
+        if not token:
+            return ('Google rejected the Maps key. Check that the key is '
+                    'correct, that the API is enabled for the project, and '
+                    'that the key is allowed to use it.')
+        return 'Google rejected the connection. Connect it again.'
 
     # -- Calendar ------------------------------------------------------------
 
@@ -204,7 +239,7 @@ class GoogleServices:
         end = (moment.fromtimestamp(moment.timestamp() + days * 86400,
                                     tz=timezone.utc)).isoformat()
         payload = self._request('GET', f'{CALENDAR_URL}/calendars/{calendar_id}/events',
-                                token=token, params={
+                                token=token, service=GoogleService.CALENDAR, params={
                                     'timeMin': start, 'timeMax': end,
                                     'singleEvents': 'true', 'orderBy': 'startTime',
                                     'maxResults': 50})
@@ -231,7 +266,7 @@ class GoogleServices:
         """Create an appointment, after the owner has approved it."""
         token = self.accounts.require(GoogleService.CALENDAR, write=True)
         payload = self._request('POST', f'{CALENDAR_URL}/calendars/{calendar_id}/events',
-                                token=token, json_body={
+                                token=token, service=GoogleService.CALENDAR, json_body={
                                     'summary': title,
                                     'start': {'dateTime': start},
                                     'end': {'dateTime': end},
@@ -249,7 +284,7 @@ class GoogleServices:
         token = self.accounts.require(GoogleService.CALENDAR, write=True)
         self._request('DELETE',
                       f'{CALENDAR_URL}/calendars/{calendar_id}/events/{identifier}',
-                      token=token)
+                      token=token, service=GoogleService.CALENDAR)
         return Receipt(action=f'Removed the appointment {identifier}',
                        outcome='the appointment is gone from the calendar',
                        source='Google Calendar', source_link=identifier,
@@ -261,7 +296,7 @@ class GoogleServices:
         """The tasks of one list, read only."""
         token = self.accounts.require(GoogleService.TASKS)
         payload = self._request('GET', f'{TASKS_URL}/lists/{task_list}/tasks',
-                                token=token, params={'maxResults': 100,
+                                token=token, service=GoogleService.TASKS, params={'maxResults': 100,
                                                      'showCompleted': 'false'})
         tasks = []
         for item in payload.get('items', []) or []:
@@ -281,7 +316,7 @@ class GoogleServices:
         """Mark a task done, after the owner has approved it."""
         token = self.accounts.require(GoogleService.TASKS, write=True)
         self._request('PATCH', f'{TASKS_URL}/lists/{task_list}/tasks/{identifier}',
-                      token=token, json_body={'status': 'completed'})
+                      token=token, service=GoogleService.TASKS, json_body={'status': 'completed'})
         return Receipt(action=f'Completed the task {identifier}',
                        outcome='the task is marked done',
                        source='Google Tasks', source_link=identifier,
@@ -295,7 +330,7 @@ class GoogleServices:
         params = {'maxResults': max(1, min(int(limit), 50))}
         if query:
             params['q'] = query
-        payload = self._request('GET', f'{GMAIL_URL}/users/me/messages', token=token,
+        payload = self._request('GET', f'{GMAIL_URL}/users/me/messages', token=token, service=GoogleService.GMAIL,
                                 params=params)
         messages = []
         for item in payload.get('messages', []) or []:
@@ -310,7 +345,7 @@ class GoogleServices:
         """One message, read only."""
         token = self.accounts.require(GoogleService.GMAIL)
         payload = self._request('GET', f'{GMAIL_URL}/users/me/messages/{identifier}',
-                                token=token, params={'format': 'metadata'})
+                                token=token, service=GoogleService.GMAIL, params={'format': 'metadata'})
         headers = {item.get('name', ''): item.get('value', '')
                    for item in (payload.get('payload', {}) or {}).get('headers', []) or []
                    if isinstance(item, dict)}
@@ -326,7 +361,7 @@ class GoogleServices:
         """
         token = self.accounts.require(GoogleService.GMAIL, write=True)
         message = {'raw': _rfc_message(to=to, body=body)}
-        payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token,
+        payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
                                 json_body={'message': message, 'threadId': thread_id})
         identifier = payload.get('id', '')
         return Receipt(action=f'Prepared a reply in the thread {thread_id}',
@@ -341,7 +376,7 @@ class GoogleServices:
         A draft is a draft: listing them never sends anything.
         """
         token = self.accounts.require(GoogleService.GMAIL)
-        payload = self._request('GET', f'{GMAIL_URL}/users/me/drafts', token=token,
+        payload = self._request('GET', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
                                 params={'maxResults': max(1, min(int(limit), 50))})
         drafts = []
         for item in payload.get('drafts', []) or []:
@@ -365,7 +400,7 @@ class GoogleServices:
         """
         token = self.accounts.require(GoogleService.GMAIL, write=True)
         raw = _rfc_message(to=to, subject=subject, body=body)
-        payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token,
+        payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
                                 json_body={'message': {'raw': raw}})
         identifier = payload.get('id', '')
         return Receipt(action=f'Prepared a draft to {to or "(no address)"}',
@@ -380,7 +415,7 @@ class GoogleServices:
         """The owner's contacts, read only."""
         token = self.accounts.require(GoogleService.CONTACTS)
         payload = self._request('GET', f'{PEOPLE_URL}/people/me/connections',
-                                token=token, params={
+                                token=token, service=GoogleService.CONTACTS, params={
                                     'personFields': 'names,emailAddresses,phoneNumbers',
                                     'pageSize': max(1, min(int(limit), 100))})
         people = []
@@ -404,7 +439,7 @@ class GoogleServices:
     def meet_spaces(self, *, limit: int = 25) -> list:
         """The Meet spaces on the account, read only."""
         token = self.accounts.require(GoogleService.MEET)
-        payload = self._request('GET', MEET_URL, token=token,
+        payload = self._request('GET', MEET_URL, token=token, service=GoogleService.MEET,
                                 params={'pageSize': max(1, min(int(limit), 50))})
         spaces = []
         for item in payload.get('spaces', []) or []:
@@ -420,7 +455,7 @@ class GoogleServices:
     def drive_files(self, *, query: str = '', limit: int = 25) -> list:
         """The files the owner has, read only."""
         token = self.accounts.require(GoogleService.DRIVE)
-        payload = self._request('GET', f'{DRIVE_URL}/files', token=token, params={
+        payload = self._request('GET', f'{DRIVE_URL}/files', token=token, service=GoogleService.DRIVE, params={
             'q': query or None, 'pageSize': max(1, min(int(limit), 100)),
             'fields': 'files(id,name,mimeType,modifiedTime,webViewLink)'})
         files = []
@@ -437,12 +472,12 @@ class GoogleServices:
     def create_document(self, *, title: str, body: str = '') -> Receipt:
         """Create a document, after the owner has approved it."""
         token = self.accounts.require(GoogleService.DOCS, write=True)
-        payload = self._request('POST', f'{DOCS_URL}/documents', token=token,
+        payload = self._request('POST', f'{DOCS_URL}/documents', token=token, service=GoogleService.DOCS,
                                 json_body={'title': title})
         identifier = payload.get('documentId', '')
         if body:
             self._request('POST', f'{DOCS_URL}/documents/{identifier}:batchUpdate',
-                          token=token, json_body={'requests': [{
+                          token=token, service=GoogleService.DOCS, json_body={'requests': [{
                               'insertText': {'location': {'index': 1}, 'text': body}}]})
         return Receipt(action=f'Created the document "{title}"',
                        outcome='the document was created',
@@ -452,7 +487,7 @@ class GoogleServices:
     def read_document(self, identifier: str) -> dict:
         """Read a document back, read only."""
         token = self.accounts.require(GoogleService.DOCS)
-        payload = self._request('GET', f'{DOCS_URL}/documents/{identifier}', token=token)
+        payload = self._request('GET', f'{DOCS_URL}/documents/{identifier}', token=token, service=GoogleService.DOCS)
         text = ''
         for item in payload.get('body', {}).get('content', []) or []:
             for run in item.get('paragraph', {}).get('elements', []) or []:
@@ -460,16 +495,26 @@ class GoogleServices:
         return {'identifier': identifier, 'title': payload.get('title', ''),
                 'text': redact(text), 'source': 'Google Docs', 'source_link': identifier}
 
+    def read_spreadsheet(self, identifier: str, *, range: str = 'A1:B2') -> dict:
+        """Read a few cells of a sheet, read only."""
+        token = self.accounts.require(GoogleService.SHEETS)
+        payload = self._request(
+            'GET', f'{SHEETS_URL}/spreadsheets/{identifier}/values/{range}',
+            token=token, service=GoogleService.SHEETS)
+        values = payload.get('values', []) or []
+        return {'identifier': identifier, 'range': range, 'values': values,
+                'source': 'Google Sheets', 'source_link': identifier}
+
     def create_spreadsheet(self, *, title: str, values: list = None) -> Receipt:
         """Create a sheet, after the owner has approved it."""
         token = self.accounts.require(GoogleService.SHEETS, write=True)
-        payload = self._request('POST', f'{SHEETS_URL}/spreadsheets', token=token,
+        payload = self._request('POST', f'{SHEETS_URL}/spreadsheets', token=token, service=GoogleService.SHEETS,
                                 json_body={'properties': {'title': title}})
         identifier = payload.get('spreadsheetId', '')
         if values:
             self._request('PUT',
                           f'{SHEETS_URL}/spreadsheets/{identifier}/values/A1',
-                          token=token, json_body={'values': values})
+                          token=token, service=GoogleService.SHEETS, json_body={'values': values})
         return Receipt(action=f'Created the sheet "{title}"',
                        outcome='the sheet was created',
                        source='Google Sheets', source_link=identifier, at=self._now(),
@@ -518,8 +563,11 @@ class GoogleServices:
                 'No Google Maps key is configured, so the travel time cannot be '
                 'estimated. The owner has to add one, or approve the route '
                 'without an estimate.')
-        token = self.accounts.require(GoogleService.MAPS)
-        payload = self._request('GET', MAPS_ROUTES_URL, token=token, params={
+        # A route is paid for with the owner's own key. The key is
+        # restricted to the Maps APIs in the Google Cloud console, and
+        # that restriction is the permission: no OAuth grant is asked for
+        # and none is needed.
+        payload = self._request('GET', MAPS_ROUTES_URL, token='', params={
             'origin': origin, 'destination': destination, 'mode': mode, 'key': api_key})
         routes = payload.get('routes', []) or []
         if not routes:

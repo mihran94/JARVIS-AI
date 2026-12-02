@@ -95,13 +95,11 @@ class MapsController:
             raise GoogleServiceError(
                 f'The daily limit of {self.daily_cap()} Google Maps calls has been '
                 'reached for today, so no route was asked for.')
-        try:
-            result = self.services.travel_time(origin=origin, destination=destination,
-                                               mode=mode, api_key=key)
-        except GoogleAccountError:
-            raise
+        # The call is counted before it is made: Google charges for the
+        # request whether or not it answered with a route.
         self.limit.record()
-        return result
+        return self.services.travel_time(origin=origin, destination=destination,
+                                         mode=mode, api_key=key)
 
     def geocode(self, address: str) -> dict:
         """What a place is, in the owner's own limit."""
@@ -114,9 +112,10 @@ class MapsController:
             raise GoogleServiceError(
                 f'The daily limit of {self.daily_cap()} Google Maps calls has been '
                 'reached for today, so no place was looked up.')
-        result = self.services.geocode(address, api_key=key)
+        # The call is counted before it is made: Google charges for the
+        # request whether or not it answered with a place.
         self.limit.record()
-        return result
+        return self.services.geocode(address, api_key=key)
 
 
 __all__ = ['MapsController']

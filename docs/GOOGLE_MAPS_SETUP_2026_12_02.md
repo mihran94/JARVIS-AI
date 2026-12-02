@@ -69,7 +69,24 @@ Prices change; the sheet to read is
 
 ---
 
-## 3. The key
+## 3. The key, and why no sign-in is needed
+
+Maps is **not** one of the services you connect in the wizard. A
+route or a place is paid for with your own **API key**, and the key
+is restricted at Google to the Maps APIs. That restriction is the
+permission, so:
+
+* there is **no OAuth grant** for Maps, and none is asked for;
+* the Personal Assistant panel shows *Google Maps - the API key is
+  the permission*;
+* the key is the only credential, and it never leaves the
+  credential store.
+
+The OAuth grant for Maps is only needed for the *Geolocation API*,
+which JARVIS does not use: the phone's position comes from the
+phone.
+
+## 4. The key
 
 1. Menu → **APIs & Services** → **Credentials**.
 2. **Create credentials** → **API key**.
@@ -87,7 +104,7 @@ Prices change; the sheet to read is
 
 ---
 
-## 4. The limit that is JARVIS's own
+## 5. The limit that is JARVIS's own
 
 The key is in the Windows Credential Manager, never in the ordinary
 store, never in a log, and never in a receipt. It goes in here:
@@ -114,7 +131,7 @@ asking twice for every appointment, and nothing more.
 
 ---
 
-## 5. What the key is used for, and what it is not
+## 6. What the key is used for, and what it is not
 
 | Used for | Never used for |
 | --- | --- |
@@ -128,13 +145,34 @@ it works without any key.
 
 ---
 
-## 6. Prove it
+## 7. Prove it
 
-1. Put the key in the panel and save.
-2. Connect the **Google Maps** service in the wizard (the
-   `maps-geolocation.readonly` scope).
+1. Put the key in the panel and save. The panel shows
+   *Google Maps key: set* and *N of 100 calls used today*.
+2. Run the live check with one real Maps call:
+
+   ```
+   python scripts/google_live_check.py --maps
+   ```
+
+   It prints the place it looked up, the position it found, and how much
+   of the daily limit has been used.
 3. Say **"how long until my next appointment"**.
 
 Without a key, the answer says the journey time is not known. Without a
 route estimate, the departure alert says the leaving time is not known.
 Neither is ever guessed.
+
+## 8. The three checks that matter
+
+| Check | Where | What to look for |
+| --- | --- | --- |
+| The key is **restricted** | Google Cloud console -> Credentials -> your key -> *API restrictions* | only **Routes API** and **Geocoding API** are ticked |
+| The **quota** is yours | Google Cloud console -> *APIs & Services* -> *Quotas* -> Routes API | the daily quota is the Google default; the app's own limit is the smaller of the two |
+| The **budget** alerts | Google Cloud console -> **Billing** -> **Budgets and alerts** | a budget of $10 a month with alerts at 50 %, 90 % and 100 % |
+
+The three work together: the console keeps the key from being used for
+anything else, the quota keeps a runaway loop from spending much, and
+the budget tells you before the month is over. The app's own limit is
+the fourth one, and it is the one that holds even if the others are
+mis-set.
