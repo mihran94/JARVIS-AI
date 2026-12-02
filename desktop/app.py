@@ -44,7 +44,7 @@ from desktop.attachments import (AttachmentError, as_untrusted_context,
 from desktop.studio_inbox import StudioInboxDialog
 from memory.memory_service import MemoryService
 from core.knowledge_runtime import KnowledgeRuntime
-from core.voice_shutdown import CLOSE_JOIN_MS, SHUTDOWN_WAIT_MS
+from core.voice_shutdown import SHUTDOWN_WAIT_MS
 from core.creator_task import (
     COMPLETED as CREATOR_COMPLETED,
     FAILED as CREATOR_FAILED,
@@ -9832,20 +9832,11 @@ class Window(QMainWindow):
                     self.voice_panel.stop_voice()
             self.statusBar().showMessage('Waiting for the current task to exit safely…')
             if voice_running:
-                # A QThread that is destroyed while it is still running
-                # aborts the whole process. The window may be destroyed
-                # right after this close, so the voice thread is given a
-                # short, bounded chance to finish and be joined first.
-                self.voice_panel.wait_for_workers(CLOSE_JOIN_MS)
-                if self.voice_workers_running():
-                    # Native audio adapters can outlive a bounded wait. Keep the
-                    # window and its threads alive, without blocking the UI loop.
-                    self.voice_exit_timer.start()
-                    event.ignore()
-                    return
-                if not work_running:
-                    self.finish_close(event)
-                    return
+                # Native audio adapters can outlive a bounded wait. Keep the
+                # window and its threads alive, without blocking the UI loop.
+                # The window closes, and the voice thread is joined, when the
+                # worker is really gone.
+                self.voice_exit_timer.start()
             event.ignore()
         else:
             self.finish_close(event)
