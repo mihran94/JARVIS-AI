@@ -1875,6 +1875,7 @@ class Window(QMainWindow):
                 self.live_voice.stop('Microphone muted. Live Voice ended.')
             self.voice_panel.audio_level.emit(0)
         self.voice_panel.refresh()
+        self.sync_microphone_button(muted)
         if not muted and self.voice_panel.consent.listening:
             if self.wake_standby and not self.overlay_voice_session:
                 self.hidden_wake_timer.start()
@@ -1884,6 +1885,25 @@ class Window(QMainWindow):
                 self.restore_startup_microphone()
         elif muted and self.wake_overlay is not None:
             self.wake_overlay.hide()
+
+    def sync_microphone_button(self, muted):
+        """Keep the on-screen microphone button on the microphone's real state.
+
+        The button is the way the owner sees whether the microphone is open.
+        It is changed by three things — the button itself, the F4 key and a
+        spoken "mute" — and only the first of them used to move it, so after
+        F4 the window said the microphone was muted in the footer while the
+        button still showed it as open. The button is set without its own
+        signal, because the state it is showing is the state that has just
+        been applied.
+        """
+        shell = getattr(self, 'prime_shell', None)
+        button = getattr(shell, 'mic_mute_button', None)
+        if button is None or button.isChecked() == bool(muted):
+            return
+        button.blockSignals(True)
+        button.setChecked(bool(muted))
+        button.blockSignals(False)
 
     def start_automatic_voice(self):
         # An existing startup preference does not grant new microphone consent.
