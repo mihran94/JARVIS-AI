@@ -134,6 +134,11 @@ class ReviewedOperationsTests(unittest.TestCase):
     def test_invalid_operation_cannot_be_queued_as_an_arbitrary_api_call(self):
         with self.assertRaises(ValueError):self.operations.prepare('send_email',{'body':'Never send'})
 
+    def test_partial_appointment_timing_cannot_skip_conflict_review(self):
+        with self.assertRaisesRegex(ValueError,'both start and end'):
+            self.operations.prepare('update_event',{'id':'e1','values':{'end':{'dateTime':'2026-12-03T11:00:00Z'}}})
+        self.assertEqual(self.services.calls,[])
+
     def test_stopped_policy_prevents_a_prepared_write(self):
         plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
         policy=Policy();ticket=policy.ticket();policy.stop()

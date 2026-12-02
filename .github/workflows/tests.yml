@@ -21,6 +21,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
+      - name: Verify personal runtime and preserved HUD integration
+        timeout-minutes: 5
+        run: python -m pytest -v --capture=tee-sys tests/test_personal_runtime_window.py tests/test_mcore_hud.py tests/test_settings_views.py
       # Keep Qt native diagnostics visible on full-suite failures.
       - run: python -m pytest -q --capture=tee-sys
       - name: Smoke-test the Windows CMD source launcher

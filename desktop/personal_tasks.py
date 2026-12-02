@@ -59,6 +59,14 @@ def parse_management(text,now=None,zone='system'):
     match=re.fullmatch(r'(?:remind me|நினைவூட்டு|nyabagam pannu)\s+(.+?)\s+(?:to|பற்றி)\s+(.+)',raw,re.I)
     if match:
         return {'mode':'local','kind':'reminder','text':match[2],'due':when(match[1],now,zone)}
+    # Keep the existing 24-hour reminder/alarm syntax and its custom label.
+    # Modern "... to SUBJECT" above takes precedence over this older form.
+    from core.reminders import COMMAND
+    legacy=COMMAND.fullmatch(raw)
+    if legacy and (legacy['reminder'] or legacy['alarm']) and (legacy['text'] or legacy['alarm']):
+        moment=' '.join(x for x in (legacy['day'],legacy['time']) if x)
+        return {'mode':'local','kind':'alarm' if legacy['alarm'] else 'reminder',
+                'text':legacy['text'] or 'Wake up','due':when(moment,now,zone)}
     match=re.fullmatch(r'(?:remind me|நினைவூட்டு|nyabagam pannu)\s+(.+)',raw,re.I)
     if match:return {'mode':'clarify','message':'What should I remind you about? Say: remind me tomorrow at 9 AM to call the clinic.'}
     match=re.fullmatch(r'(?:wake me|wake me up|alarm|அலாரம்|என்னை எழுப்பு)\s+(?:at\s+)?(.+)',raw,re.I)

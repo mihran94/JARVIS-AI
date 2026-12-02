@@ -27,6 +27,9 @@ software installation was performed by this mission.
 - Stop checkpoints apply to every reviewed HTTP subrequest, including
   multi-step creates and rejected-token refresh; other worker syncs stay separate.
 - Sheets creates explicitly use RAW values before numeric readback.
+- Legacy 24-hour reminder/alarm syntax and custom labels remain usable.
+  Appointment timing requires both endpoints for conflict/duration review.
+  Reply drafts include original-message RFC headers and verify their thread.
 - Conditional Calendar/Tasks writes, Docs required revision, exact readback,
   durable unknown-outcome refusal and no automatic external retry.
 - Existing Personal Assistant panel now shows scheduling, merged task history,
@@ -50,15 +53,16 @@ Protocol before editing. The new tests are separate from that baseline:
 
 ```text
 python -m unittest tests.test_personal_scheduler tests.test_google_reviewed_operations tests.test_personal_task_commands tests.test_google_reviewed_readback tests.test_personal_runtime_window tests.test_blueprint_verifier -v
-Ran 58 tests
+Ran 61 tests
 OK (skipped=7)
 ```
 
-**50 passed; 8 GUI tests skipped locally because PySide6 is unavailable.**
-This is not 58 passed. pytest/keyring are also absent here; nothing was installed.
+**53 passed; 8 GUI tests skipped locally because PySide6 is unavailable.**
+This is not 61 passed. pytest/keyring are also absent here; nothing was installed.
 All changed Python files compiled successfully. The new GUI cases exercise a
 real Qt timer and existing voice-review/queue flow with synthetic boundaries
-when run in the full Windows/Ubuntu CI. They are not microphone acceptance.
+when run in Windows/Ubuntu CI. A focused GUI integration step has a
+five-minute timeout before the full suite, so stalled native tests fail visibly. They are not microphone acceptance.
 
 The manifest is regenerated and checked before publishing. The exact final
 head's full Windows/Ubuntu/Protocol checks are at PR #150; the final response

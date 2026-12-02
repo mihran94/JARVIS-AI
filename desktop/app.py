@@ -6746,6 +6746,7 @@ class Window(QMainWindow):
                 raise ValueError('The message has no verifiable sender/thread for a reply draft.')
             subject = message.get('subject','')
             args = dict(to=recipient, thread_id=message['thread_id'], body=command['body'],
+                        message_id=message.get('message_id',''), references=message.get('references',''),
                         subject=subject if subject.casefold().startswith('re:') else 'Re: '+subject)
         settings = self.personal_runtime.settings()
         if kind.endswith('_event'):

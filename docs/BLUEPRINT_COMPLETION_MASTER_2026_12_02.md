@@ -68,7 +68,7 @@ including the second stage of creates and rejected-token refresh attempts.
 | Local task priority | IMPLEMENTED | Source local priority keyed by task ID, sorted Tasks and pending-task replies; no unsupported Google priority field | BLOCKED | Priority display/sorting across all existing task surfaces remains PARTIAL |
 | Gmail authorized full text | IMPLEMENTED | Source optional full MIME text/plain extraction; metadata-only automatic notifications | BLOCKED | HTML-only email body extraction remains PARTIAL; use original Gmail source for HTML-only content |
 | Appointment confirmations / task suggestions | PARTIAL | Existing source-linked untrusted-data suggestions now exposed in panel | BLOCKED | Bounded phrase/date extraction; full multilingual email intent extraction is not implemented |
-| Create verified drafts / replies | IMPLEMENTED | SOURCE PASS: Unicode MIME, exact recipient/body, thread, DRAFT label and readback | BLOCKED | Original sender is untrusted data and shown for exact review; no automatic reply |
+| Create verified drafts / replies | IMPLEMENTED | SOURCE PASS: Unicode MIME, original-message In-Reply-To/References headers, exact recipient/body/thread, DRAFT label and readback | BLOCKED | Original sender is untrusted data and shown for exact review; no automatic reply |
 | No-send restriction | IMPLEMENTED | Existing Gmail transport allowlist, no send operation allowed by plan builder | NOT RUN | Remains an application restriction because gmail.compose includes send authority at Google |
 | Contacts search / retrieve | IMPLEMENTED | Existing authorized People API; actual command route added | BLOCKED | Owner Contacts consent and a real lookup |
 | Drive search / file links | IMPLEMENTED | Existing Drive API plus escaped literal search route | BLOCKED | Owner Drive consent; no personal file overwritten |
@@ -93,7 +93,7 @@ including the second stage of creates and rejected-token refresh attempts.
 | --- | --- | --- | --- | --- |
 | Tamil / Tanglish / English operation | PARTIAL | SOURCE PASS: bounded commands, dates, aliases; reminder/briefing/location feedback localized; existing multilingual conversation retained | BLOCKED | Unrestricted free-form slot filling and all notification translations are not complete; never guess an ambiguous sensitive action |
 | Where am I / today's work / next appointment | IMPLEMENTED | Actual intake and on_voice_transcript routes, not only parser functions | BLOCKED | Real recognition, speaker and phone permissions |
-| Reminder tomorrow at 9 AM | IMPLEMENTED | SOURCE PASS natural future time, explicit subject clarification, same runtime storage | BLOCKED | Include what to remember; app/device must be available |
+| Reminder tomorrow at 9 AM | IMPLEMENTED | SOURCE PASS natural future time, explicit subject clarification, legacy 24-hour reminder/alarm compatibility, same runtime storage | BLOCKED | Include what to remember; app/device must be available |
 | Add task tomorrow / pending / complete | IMPLEMENTED | SOURCE PASS inert plan plus actual review/worker wiring; GUI test added | BLOCKED | Missing title/ID requests clarification; selected calendar/list honored in scheduled and on-demand reads; never completes an arbitrary task |
 | Move appointment Friday | IMPLEMENTED | Source resolves next/specified appointment, preserves duration, displays exact date/conflicts | BLOCKED | Owner approves concrete event/time; does not mutate merely on initial utterance |
 | What time should I leave | IMPLEMENTED | Actual reviewed Maps route path; no legacy paid shortcut | BLOCKED | Fresh permitted phone fix and event destination |
@@ -205,3 +205,5 @@ See `BLUEPRINT_COMPLETION_OWNER_ACCEPTANCE_2026_12_02.md` for safe CMD steps.
 These are not marked complete. The committed runtime closes the principal
 missing automatic-delivery and reviewed task-management paths; final readiness
 requires the outstanding source gates and physical observations above.
+
+API contract references used in source review: [Sheets RAW input option](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/update) and [Gmail draft thread criteria](https://developers.google.com/workspace/gmail/api/guides/threads). These are documentation, not owner-account live evidence.

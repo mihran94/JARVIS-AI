@@ -60,9 +60,25 @@ class GoogleReadbackTests(unittest.TestCase):
         self.assertEqual(receipt.source,'Gmail');self.assertEqual(len(self.calls),2)
         self.assertFalse(any('send' in url for _,url in self.calls))
     def test_reply_draft_preserves_thread_and_exact_recipient(self):
-        self.execute('draft_reply',{'thread_id':'thread-one','to':'owner@example.com','subject':'Re: Clinic','body':'Thank you.'})
+        self.execute('draft_reply',{'thread_id':'thread-one','message_id':'<clinic@example.com>','references':'<first@example.com>','to':'owner@example.com','subject':'Re: Clinic','body':'Thank you.'})
         self.assertEqual(self.draft['message']['threadId'],'thread-one')
+        from email import policy
+        from email.parser import BytesParser
+        message=BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(self.draft['message']['raw']))
+        self.assertEqual(str(message['In-Reply-To']),'<clinic@example.com>')
+        self.assertEqual(str(message['References']),'<first@example.com> <clinic@example.com>')
         self.assertEqual(len(self.calls),2)
+
+    def test_reply_draft_in_another_thread_is_never_claimed_verified(self):
+        original=self.transport
+        def transport(request):
+            if request.method=='GET' and request.url.path.endswith('/drafts/draft-one'):
+                self.draft['message']['threadId']='a-different-thread'
+            return original(request)
+        self.services.transport=httpx.MockTransport(transport)
+        with self.assertRaisesRegex(GoogleServiceError,'approved thread'):
+            self.execute('draft_reply',{'thread_id':'thread-one','message_id':'<clinic@example.com>','references':'<first@example.com>','to':'owner@example.com','subject':'Re: Clinic','body':'Thank you.'})
+        self.assertEqual(self.store.tasks()[0]['status'],'outcome unknown')
     def test_document_create_is_read_back(self):
         receipt=self.execute('create_document',{'title':'Clinic note','body':'Bring referral'})
         self.assertEqual(self.document,'Bring referral')

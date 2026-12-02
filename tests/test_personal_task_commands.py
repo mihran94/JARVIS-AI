@@ -48,4 +48,13 @@ class PersonalTaskCommandsTests(unittest.TestCase):
     def test_invalid_or_past_times_are_not_guessed(self):
         with self.assertRaises(ValueError):self.parse('remind me today at 9 AM to Clinic')
         with self.assertRaises(ValueError):self.parse('remind me tomorrow at 25:00 to Clinic')
+    def test_existing_24_hour_reminder_and_custom_alarm_labels_are_preserved(self):
+        now=datetime(2026,12,2,8,tzinfo=timezone.utc)
+        reminder=parse_management('remind me at 18:00 call the clinic',now=now,zone='UTC')
+        self.assertEqual(reminder['text'],'call the clinic')
+        self.assertEqual(reminder['due'].hour,18)
+        alarm=parse_management('alarm tomorrow 07:00 Take medication',now=now,zone='UTC')
+        self.assertEqual(alarm['kind'],'alarm');self.assertEqual(alarm['text'],'Take medication')
+        self.assertEqual(alarm['due'].day,3)
+
 if __name__=='__main__':unittest.main()

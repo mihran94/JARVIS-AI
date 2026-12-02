@@ -4,7 +4,7 @@
   "modules": [
     {
       "path": "desktop/app.py",
-      "sha256": "c6a8a0d959886ab02d67633ad8e3417d4b35141152118eb4d4ab7ce9934fb110",
+      "sha256": "d571993172b6d085e0e00183b46ef183180bbb0d517b4454255807324069c8ad",
       "classes": [
         "ChatWorker",
         "ModelCheckWorker",
@@ -1415,7 +1415,7 @@
     },
     {
       "path": "core/google/services.py",
-      "sha256": "e42eb0c0bfb0dba4b9aea83da5a723702c71a797941ce3768b83bdcf3b3fa28b",
+      "sha256": "d2e1828248a5d147b97868a04def13fddc7f0f2a3418becb7ad43a0ec718203b",
       "classes": [
         "GoogleServiceError",
         "GoogleEvent",
@@ -1464,7 +1464,7 @@
     },
     {
       "path": "core/google/operations.py",
-      "sha256": "38528ba766830fce9ed37b774d60908f24db3c498150cf8da620112fc03cfa26",
+      "sha256": "7c07f4e3417462e9f41c25ca3a394f0552e70a9af53cfa697392132240039559",
       "classes": [
         "GoogleOperations"
       ],

@@ -404,7 +404,7 @@ class GoogleServices:
         token = self.accounts.require(GoogleService.GMAIL)
         payload = self._request('GET', f'{GMAIL_URL}/users/me/messages/{identifier}',
                                 token=token, service=GoogleService.GMAIL, params={'format': 'full' if body else 'metadata'})
-        headers = {item.get('name', ''): item.get('value', '')
+        headers = {item.get('name', '').casefold(): item.get('value', '')
                    for item in (payload.get('payload', {}) or {}).get('headers', []) or []
                    if isinstance(item, dict)}
         import base64
@@ -415,18 +415,21 @@ class GoogleServices:
                 except (ValueError,TypeError):return ''
             return '\n'.join(plain_text(x) for x in part.get('parts',[]) if isinstance(x,dict))
         content=redact(plain_text(payload.get('payload',{})))[:12000] if body else ''
-        return {'body':content, 'thread_id':payload.get('threadId',''), 'id': identifier, 'from': headers.get('From', ''),
-                'subject': headers.get('Subject', ''), 'date': headers.get('Date', ''),
+        return {'body':content, 'thread_id':payload.get('threadId',''), 'id': identifier, 'from': headers.get('from', ''),
+                'subject': headers.get('subject', ''), 'date': headers.get('date', ''),
+                'message_id':headers.get('message-id',''), 'references':headers.get('references',''),
                 'snippet': redact(payload.get('snippet', '')),
                 'source': 'Gmail', 'source_link': identifier}
 
-    def draft_reply(self, *, thread_id: str, body: str, to: str = '', subject: str = '') -> Receipt:
+    def draft_reply(self, *, thread_id: str, body: str, to: str = '', subject: str = '',
+                    message_id: str = '', references: str = '') -> Receipt:
         """Prepare a reply, but do not send it.
 
         The owner reads it and says yes before anything leaves.
         """
         token = self.accounts.require(GoogleService.GMAIL, write=True)
-        message = {'raw': _rfc_message(to=to, body=body, subject=subject)}
+        message = {'raw': _rfc_message(to=to, body=body, subject=subject,
+                    in_reply_to=message_id, references=' '.join(x for x in (references,message_id) if x))}
         payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
                                 json_body={'message': {**message, 'threadId': thread_id}})
         identifier = payload.get('id', '')
@@ -682,7 +685,7 @@ class GoogleServices:
 
 
 
-def _rfc_message(*, to: str, body: str, subject: str = '') -> str:
+def _rfc_message(*, to: str, body: str, subject: str = '', in_reply_to: str = '', references: str = '') -> str:
     """A message in the form Google accepts."""
     import base64
     from email.message import EmailMessage
@@ -693,6 +696,10 @@ def _rfc_message(*, to: str, body: str, subject: str = '') -> str:
         message['To'] = to
     if subject:
         message['Subject'] = subject
+    if in_reply_to:
+        message['In-Reply-To'] = in_reply_to
+    if references:
+        message['References'] = references
     message.set_content(body or '', charset='utf-8')
     return base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
 

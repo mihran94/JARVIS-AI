@@ -65,8 +65,14 @@ class GoogleOperations:
             raise ValueError('Choose a local task priority from 0 to 9; larger numbers are more important.')
         if kind in ('create_event','update_event') and not args.get('values'):
             raise ValueError('Provide the exact appointment fields to review.')
+        if kind in ('create_event','update_event'):
+            timing = {'start','end'} & args['values'].keys()
+            if timing and timing != {'start','end'}:
+                raise ValueError('Review both start and end times together so conflicts and duration can be checked.')
         if kind in ('create_draft','draft_reply') and (not args.get('to') or not args.get('body')):
             raise ValueError('Provide the exact recipient and message for the draft.')
+        if kind=='draft_reply' and not args.get('message_id'):
+            raise ValueError('Read the original email Message-ID before reviewing a threaded reply draft.')
         if kind in ('update_event','delete_event'):
             before=self.event(args['id'],args.get('calendar','primary'))
             if not before.get('etag'):raise GoogleServiceError('Calendar supplied no version for a safe review.')
@@ -218,6 +224,11 @@ class GoogleOperations:
                     or msg.get_content().replace('\r\n','\n').rstrip('\n')!=a.get('body','').replace('\r\n','\n').rstrip('\n')
                     or 'DRAFT' not in draft.get('message',{}).get('labelIds',[])):
                 raise GoogleServiceError('Draft readback did not match; inspect Gmail without sending.')
+            if kind=='draft_reply' and draft.get('message',{}).get('threadId')!=a['thread_id']:
+                raise GoogleServiceError('The reply draft is not in the approved thread; inspect Gmail without sending.')
+            if kind=='draft_reply' and (str(msg['In-Reply-To'] or '')!=a['message_id'] or
+                    str(msg['References'] or '')!=' '.join(x for x in (a.get('references',''),a['message_id']) if x)):
+                raise GoogleServiceError('Reply draft headers differ from the approved original message.')
         elif kind in ('create_document','create_sheet'):
             if kind=='create_document':
                 source='Google Docs';receipt=s.create_document(**a);identifier=receipt.source_link
