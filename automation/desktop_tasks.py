@@ -42,13 +42,22 @@ class DesktopTask:
 _NOTE_COMMANDS = (
     r'(?:calculator-la\s+)?{expr}\s+calculate\s+panni,?\s+'
     r"(?:[‘']?விடை[’']?ன்னு\s+போட்டு\s+)?result-a\s+{name}-la\s+save\s+pannu",
-    r'calculate\s+{expr}\s+and\s+save\s+(?:the\s+)?result\s+as\s+{name}',
+    r'calculate\s+{expr}\s+and\s+save\s+(?:the\s+)?(?:result|answer)\s+(?:as|to)\s+{name}',
     r'{expr}\s+கணக்கிட்டு\s+விடையை\s+{name}\s+என்று\s+சேமி',
 )
-_NOTE_EXPRESSION = r'([0-9]{1,6})\s*(times|plus|minus|பெருக்கல்|கூட்டல்|கழித்தல்|[+*×−-])\s*([0-9]{1,6})'
-_NOTE_FILENAME = r'([\w\u0b80-\u0bff-]{1,80}\.txt)'
+#: The ways an owner says the operation. "multiplied by" is what a
+#: recogniser writes down when the owner says it, and it has to be
+#: understood as well as "times".
+_NOTE_EXPRESSION = (r'([0-9]{1,6})\s*'
+                    r'(multiplied\s+by|multiply\s+by|times|plus|minus|'
+                    r'பெருக்கல்|கூட்டல்|கழித்தல்|[+*×−\-])\s*([0-9]{1,6})')
+#: The filename the owner names. A space between words is allowed, because
+#: that is how a file is named out loud; a path separator is not, so a
+#: name can never reach outside the folder it is saved in.
+_NOTE_FILENAME = r'([\w\u0b80-\u0bff]+(?: [\w\u0b80-\u0bff-]+)*\.txt)'
 _NOTE_OPERATORS = {'times': '*', 'plus': '+', 'minus': '-', '×': '*', '−': '-',
-                   'பெருக்கல்': '*', 'கூட்டல்': '+', 'கழித்தல்': '-'}
+                   'பெருக்கல்': '*', 'கூட்டல்': '+', 'கழித்தல்': '-',
+                   'multiplied by': '*', 'multiply by': '*'}
 
 
 def parse_calculation_note(text):

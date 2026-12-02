@@ -215,17 +215,39 @@ something, so it is left to the owner.
 | Pull request | What it holds | State |
 | --- | --- | --- |
 | #142 | The browser agent's first provider workflow, with the spoken approval | Draft, CI green, **not merged** |
+| #146 | The Windows acceptance sheet, run from CMD, and the fixes this branch carries | Draft, CI green, stacked on #142 |
 | #138 | The Windows acceptance for CapCut and the spoken Calculator approval | Open; its checklist is the sheet above |
 | #103 | The Phase 1 Windows CMD source verifier | Draft, mergeable, but it names test files that are not in this tree |
 | #101 | The M-CORE Settings, Essentials and Advanced views | Draft, mergeable, the same problem |
 | #100 | The native M-CORE HUD | Draft |
 | #108 | The native M-CORE cockpit | Draft, conflicting |
-| #91 | The Windows CMD source startup | Open, conflicting |
+| #91 | The Windows CMD source startup | Open, conflicting — **and the Mark LVII work in it is not to be ported** |
 
 #103, #101 and #100 are the same work seen three times, and the reason
 they conflict is that they were written against the HUD before the
 Sci-Fi HUD v2 replaced it. Porting them means rewriting their tests
 against the HUD that is there now, not merging them as they are.
+
+### 4.3a The Mark LVII plugin is excluded from this project
+
+**The owner has decided that the Mark LVII plugin, its bridge and the
+third-party code behind it are not part of JARVIS M-CORE.**
+
+* Pull request **#143** — "Add the Mark LVII bridge, its plugin and the
+  CC BY-NC licence review" — is **closed** and stays closed.
+* Pull request **#91** carries the same work and is **not to be ported**.
+* No `integrations/mark/` folder, no `scripts/mark_bridge.py`, no
+  `desktop/mark_reactor.py` adapted from Mark LVII and no
+  `licenses/Mark-LVII.CC-BY-NC-4.0.txt` go into this tree — not now and
+  not later.
+
+This is not only a licence question: the plugin is simply not part of the
+product. `tests/test_no_third_party_mark.py` makes the decision a rule
+the suite keeps, so it cannot come back by accident.
+
+**Nothing else is affected.** The Sci-Fi HUD v2 and the English M-CORE
+interface are untouched, and every independent capability stays
+independent of the excluded work.
 
 ### 4.4 The measurement gaps that are not about a person
 

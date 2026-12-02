@@ -2011,6 +2011,7 @@ class PrimeShell(QWidget):
             ('Browser', lambda: self.window_ref.prime_chat.open_browser()),
             ('Desktop Control', lambda: self.window_ref.open_setting_category('Desktop Control')),
             ('Files & Folders', lambda: self.open_section('Files & Folders')),
+            ('Personal Assistant', lambda: self.window_ref.open_personal_assistant()),
             ('Remote Control', lambda: self.window_ref.open_setting_category('Remote Control')),
             ('Saved Projects', self.window_ref.open_saved_projects),
             ('Task History', self.open_task_history),
@@ -2053,9 +2054,12 @@ class PrimeShell(QWidget):
         self.drawer_content.addWidget(self.menu_scroller)
         self.drawer_content.addWidget(self.window_ref.news_panel)
         layout.addWidget(self.drawer_content, 1)
-        close = QShortcut(QKeySequence('Escape'), self.drawer)
-        close.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        close.activated.connect(self.close_drawer)
+        # Escape is not bound here. The drawer had its own Escape shortcut,
+        # and a shortcut on the same key in the same window shadows the other
+        # one: while the JARVIS menu was open, Escape did nothing at all —
+        # not close the menu, and not reach the window's Emergency stop. The
+        # window's one Escape (interrupt_or_close) closes this drawer first
+        # and only then stops everything, so one key has one meaning.
         self.drawer.hide()
         self.style_drawer()
 
