@@ -1,3 +1,8 @@
+> Current mission status and source comparison are in
+> [BLUEPRINT_COMPLETION_MASTER_2026_12_02.md](BLUEPRINT_COMPLETION_MASTER_2026_12_02.md).
+> Historical counts below retain their original scope. Do not merge old branches
+> or port the prohibited Mark LVII plugin. The new runtime is in PR #150.
+
 # JARVIS M-CORE — the Personal Assistant milestone, blueprint
 
 Author: M. Mihran (owner) · 2 December 2026

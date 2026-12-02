@@ -1,0 +1,246 @@
+"""Reviewed Google mutations, durable single-use queue entries and readback.
+
+A plan is inert data. The desktop's existing exact review grants execution.
+An admitted write with an unknown outcome is never automatically replayed.
+"""
+from datetime import datetime
+from hashlib import sha256
+import base64
+import json
+from urllib.parse import quote
+from uuid import uuid4
+
+from core.google.accounts import GoogleService
+from core.google.services import (GoogleServiceError, Receipt, CALENDAR_URL, TASKS_URL,
+                                 DOCS_URL, SHEETS_URL, redact)
+
+
+def canonical(value):
+    return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'))
+
+
+def segment(value):
+    return quote(str(value),safe='')
+
+
+def column_name(width):
+    if not 1<=width<=18278:raise ValueError('Choose a spreadsheet width from 1 to 18278 columns.')
+    result=''
+    while width:
+        width,remainder=divmod(width-1,26);result=chr(65+remainder)+result
+    return result
+
+
+class GoogleOperations:
+    def __init__(self,services,store,maps_controller=None):
+        self.services,self.store=services,store
+        self.maps_controller=maps_controller
+
+    def request(self,service,method,url,*,write=False,body=None,headers=None,params=None):
+        token=self.services.accounts.require(service,write=write)
+        return self.services._request(method,url,token=token,service=service,
+                                     json_body=body,headers=headers,params=params)
+
+    def event(self,identifier,calendar='primary'):
+        return self.request(GoogleService.CALENDAR,'GET',
+            f'{CALENDAR_URL}/calendars/{segment(calendar)}/events/{segment(identifier)}')
+
+    def task(self,identifier,task_list='@default'):
+        return self.request(GoogleService.TASKS,'GET',
+            f'{TASKS_URL}/lists/{segment(task_list)}/tasks/{segment(identifier)}')
+
+    def prepare(self,kind,arguments):
+        """Resolve identity/version and conflicts before the exact review."""
+        allowed = {'create_event','update_event','delete_event','create_task','update_task',
+                   'complete_task','prioritize_task','create_draft','draft_reply','create_document',
+                   'create_sheet','update_document','update_sheet','route'}
+        if kind not in allowed:raise ValueError('That Google operation is not supported.')
+        args=json.loads(canonical(arguments));before=None
+        if kind in ('create_task','update_task') and not args.get('values'):
+            raise ValueError('Provide the exact task fields to review.')
+        if kind=='create_task' and not args['values'].get('title','').strip():
+            raise ValueError('Provide the task title.')
+        if kind in ('create_event','update_event') and not args.get('values'):
+            raise ValueError('Provide the exact appointment fields to review.')
+        if kind in ('create_draft','draft_reply') and (not args.get('to') or not args.get('body')):
+            raise ValueError('Provide the exact recipient and message for the draft.')
+        if kind in ('update_event','delete_event'):
+            before=self.event(args['id'],args.get('calendar','primary'))
+            if not before.get('etag'):raise GoogleServiceError('Calendar supplied no version for a safe review.')
+        elif kind in ('update_task','complete_task','prioritize_task'):
+            before=self.task(args['id'],args.get('task_list','@default'))
+            if not before.get('etag'):raise GoogleServiceError('Tasks supplied no version for a safe review.')
+        elif kind=='update_document':
+            before=self.services.read_document(args['id'])
+            version=self.request(GoogleService.DOCS,'GET',f'{DOCS_URL}/documents/{segment(args["id"])}')
+            before['revision_id']=version.get('revisionId','')
+            if not before['revision_id']:raise GoogleServiceError('Docs supplied no revision for a safe update.')
+        elif kind=='update_sheet':
+            before=self.services.read_spreadsheet(args['id'],range=args.get('range','A1:B2'),unformatted=True)
+        if kind in ('create_event','update_event'):
+            values=args.get('values',{})
+            def event_time(value):
+                value=datetime.fromisoformat(value.replace('Z','+00:00'))
+                return value if value.tzinfo else value.replace(tzinfo=start.tzinfo)
+            if 'start' in values or kind=='create_event':
+                start=datetime.fromisoformat(values['start']['dateTime'].replace('Z','+00:00'))
+                end=datetime.fromisoformat(values['end']['dateTime'].replace('Z','+00:00'))
+                if start.tzinfo is None or end.tzinfo is None or end<=start:
+                    raise ValueError('Provide an explicit timezone and a later end time.')
+                overlaps=[event.title for event in self.services.calendar_events(
+                    calendar_id=args.get('calendar','primary'),now=start,days=max(1,(end-start).days+1))
+                    if event.identifier!=args.get('id') and event.start and event.end
+                    and event_time(event.start)<end
+                    and event_time(event.end)>start]
+                args['conflicts']=overlaps  # visible in exact review, never silently resolve
+        with self.store.connect() as db:
+            uncertain=db.execute("SELECT detail FROM jobs WHERE app='Personal Assistant' AND status IN ('outcome unknown','interrupted')").fetchall()
+        for row in uncertain:
+            previous=json.loads(row['detail'])
+            previous_kind=previous.get('kind',previous.get('action'))
+            previous_args=previous.get('arguments',previous.get('details',{}).get('approved'))
+            if previous_kind==kind and isinstance(previous_args,dict) and {k:v for k,v in previous_args.items() if k!='conflicts'}=={k:v for k,v in args.items() if k!='conflicts'}:
+                raise GoogleServiceError('An earlier matching action has an uncertain outcome. Inspect Google before requesting a fresh action; it will not be replayed.')
+        plan=dict(id=uuid4().hex,kind=kind,arguments=args,before=before)
+        encoded=canonical(plan);plan['digest']=sha256(encoded.encode()).hexdigest()
+        return plan
+
+    def enqueue(self,plan):
+        encoded=canonical(plan)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO jobs(id,app,status,detail) VALUES (?,'Personal Assistant','queued',?)",(plan['id'],encoded))
+            db.execute("INSERT INTO tasks(id,kind,status,detail) VALUES (?,'personal_action','pending',?)",(plan['id'],encoded))
+        return plan['id']
+
+    def cancel(self,ident):
+        with self.store.connect() as db:
+            db.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND app='Personal Assistant' AND status='queued'",(ident,))
+            db.execute("UPDATE tasks SET status='cancelled' WHERE id=? AND kind='personal_action' AND status='pending'",(ident,))
+
+    def execute(self,plan,check):
+        claimed=False
+        try:
+            check()
+            with self.store.connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                row=db.execute("SELECT detail,status FROM jobs WHERE id=? AND app='Personal Assistant'",(plan['id'],)).fetchone()
+                if not row or row['status']!='queued' or row['detail']!=canonical(plan):
+                    raise GoogleServiceError('This reviewed action is no longer queued. Do not replay it.')
+                db.execute("UPDATE jobs SET status='running' WHERE id=?",(plan['id'],))
+                db.execute("UPDATE tasks SET status='running' WHERE id=?",(plan['id'],))
+                claimed=True
+            receipt=self._execute(plan,check)
+            check()
+            payload=redact(canonical(receipt.as_dict()))
+            with self.store.connect() as db:
+                for table in ('jobs','tasks'):
+                    db.execute(f"UPDATE {table} SET status='completed',detail=? WHERE id=?",(payload,plan['id']))
+            return receipt
+        except Exception:
+            if claimed:
+                with self.store.connect() as db:
+                    for table in ('jobs','tasks'):
+                        db.execute(f"UPDATE {table} SET status='outcome unknown' WHERE id=?",(plan['id'],))
+            raise
+
+    def _execute(self,plan,check):
+        kind=plan['kind'];a=plan['arguments'];before=plan['before'];s=self.services
+        source='Google';identifier=a.get('id','');result={}
+        check()
+        if kind in ('create_event','update_event','delete_event'):
+            source='Google Calendar';root=f'{CALENDAR_URL}/calendars/{segment(a.get("calendar","primary"))}/events'
+            if before:
+                current=self.event(a['id'],a.get('calendar','primary'));check()
+                if current.get('etag')!=before['etag']:raise GoogleServiceError('The appointment changed. Request a new review.')
+            if kind=='create_event':
+                identifier=plan['id']  # Calendar client ID makes ambiguous creates reconcilable
+                result=self.request(GoogleService.CALENDAR,'POST',root,write=True,body={**a['values'],'id':identifier})
+            elif kind=='update_event':
+                result=self.request(GoogleService.CALENDAR,'PATCH',root+'/'+segment(identifier),write=True,
+                                    body=a['values'],headers={'If-Match':before['etag']})
+            else:
+                self.request(GoogleService.CALENDAR,'DELETE',root+'/'+segment(identifier),write=True,headers={'If-Match':before['etag']})
+                # A cancelled event or 404/410 is evidence; generic failures aren't.
+                try:
+                    result=self.event(identifier,a.get('calendar','primary'))
+                except GoogleServiceError as error:
+                    if '(404)' not in str(error) and '(410)' not in str(error):raise
+                    result={'status':'cancelled'}
+                if result.get('status')!='cancelled':raise GoogleServiceError('Calendar cancellation could not be verified.')
+            if kind!='delete_event':
+                result=self.event(identifier,a.get('calendar','primary'))
+                if any(result.get(key)!=value for key,value in a['values'].items()):
+                    # Google normalizes date offsets and adds timezone metadata.
+                    for key,value in a['values'].items():
+                        actual=result.get(key)
+                        if key in ('start','end'):
+                            actual=datetime.fromisoformat(actual['dateTime'].replace('Z','+00:00'))
+                            value=datetime.fromisoformat(value['dateTime'].replace('Z','+00:00'))
+                        if actual!=value:raise GoogleServiceError('Calendar readback differs from the approved change.')
+        elif kind in ('create_task','update_task','complete_task','prioritize_task'):
+            source='Google Tasks';root=f'{TASKS_URL}/lists/{segment(a.get("task_list","@default"))}/tasks'
+            if kind=='prioritize_task':
+                source='Local task priority'
+                self.store.set('personal:priority:'+identifier,int(a['priority']));result={'priority':int(a['priority'])}
+            else:
+                values={'status':'completed'} if kind=='complete_task' else a['values']
+                if before:
+                    current=self.task(identifier,a.get('task_list','@default'));check()
+                    if current.get('etag')!=before['etag']:raise GoogleServiceError('The task changed. Request a new review.')
+                result=self.request(GoogleService.TASKS,'POST' if kind=='create_task' else 'PATCH',
+                    root if kind=='create_task' else root+'/'+segment(identifier),write=True,body=values,
+                    headers={'If-Match':before['etag']} if before else None)
+                identifier=result.get('id',identifier)
+                result=self.task(identifier,a.get('task_list','@default'))
+                for key,value in values.items():
+                    actual=result.get(key)
+                    if key=='due':actual=str(actual)[:10];value=str(value)[:10]
+                    if actual!=value:raise GoogleServiceError('Task readback differs from the approved change.')
+        elif kind in ('create_draft','draft_reply'):
+            source='Gmail';receipt=(s.draft_reply(**a) if kind=='draft_reply' else s.create_draft(**a));identifier=receipt.source_link
+            draft=s.gmail_draft(identifier)
+            from email import policy
+            from email.parser import BytesParser
+            raw=draft.get('message',{}).get('raw','')
+            msg=BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(raw+'='*(-len(raw)%4)))
+            if (str(msg['To'] or '')!=a.get('to','') or str(msg['Subject'] or '')!=a.get('subject','')
+                    or msg.get_content().replace('\r\n','\n').rstrip('\n')!=a.get('body','').replace('\r\n','\n').rstrip('\n')
+                    or 'DRAFT' not in draft.get('message',{}).get('labelIds',[])):
+                raise GoogleServiceError('Draft readback did not match; inspect Gmail without sending.')
+        elif kind in ('create_document','create_sheet'):
+            if kind=='create_document':
+                source='Google Docs';receipt=s.create_document(**a);identifier=receipt.source_link
+                result=s.read_document(identifier)
+                if result['title']!=a['title'] or result['text'].strip()!=a.get('body','').strip():
+                    raise GoogleServiceError('Document save could not be verified.')
+            else:
+                source='Google Sheets';receipt=s.create_spreadsheet(**a);identifier=receipt.source_link
+                metadata=self.request(GoogleService.SHEETS,'GET',f'{SHEETS_URL}/spreadsheets/{segment(identifier)}',params={'fields':'properties.title'})
+                if metadata.get('properties',{}).get('title')!=a['title']:raise GoogleServiceError('Spreadsheet title save could not be verified.')
+                result=s.read_spreadsheet(identifier,range=f'A1:{column_name(max(map(len,a.get("values",[[]]))))}{len(a.get("values",[]))}',unformatted=True) if a.get('values') else {}
+                if a.get('values') and result.get('values')!=a['values']:raise GoogleServiceError('Sheet save could not be verified.')
+        elif kind=='update_document':
+            source='Google Docs'
+            if s.read_document(identifier)!={k:v for k,v in before.items() if k!='revision_id'}:raise GoogleServiceError('The document changed. Request a new review.')
+            check();self.request(GoogleService.DOCS,'POST',f'{DOCS_URL}/documents/{segment(identifier)}:batchUpdate',write=True,
+                body={'writeControl':{'requiredRevisionId':before['revision_id']},'requests':[{'replaceAllText':{'containsText':{'text':a['old'],'matchCase':True},'replaceText':a['new']}}]})
+            result=s.read_document(identifier)
+            if result['text']!=before['text'].replace(a['old'],a['new']):raise GoogleServiceError('Document update readback differs.')
+        elif kind=='update_sheet':
+            source='Google Sheets';area=a.get('range','A1:B2')
+            if s.read_spreadsheet(identifier,range=area,unformatted=True)!=before:raise GoogleServiceError('The sheet changed. Request a new review.')
+            check();self.request(GoogleService.SHEETS,'PUT',f'{SHEETS_URL}/spreadsheets/{segment(identifier)}/values/{segment(area)}',write=True,
+                body={'range':area,'values':a['values']},params={'valueInputOption':'RAW'})
+            result=s.read_spreadsheet(identifier,range=area,unformatted=True)
+            if result.get('values')!=a['values']:raise GoogleServiceError('Sheet update readback differs.')
+        elif kind=='route':
+            # This is the only paid path, and the caller must have exact approval.
+            from core.google.maps import MapsController
+            source='Google Maps';identifier=a['event_id']
+            result=(self.maps_controller or MapsController(s,s.accounts,self.store)).travel_time(origin=a['origin'],destination=a['destination'],traffic=bool(a.get('traffic',False)))
+            check();self.store.set('personal:route:'+identifier,{**result,'event_start':a['event_start'],
+                'destination':a['destination'],'origin':a['origin'],'expires':s._now()+1800})
+        else:raise ValueError('That Google operation is not supported.')
+        check()
+        return Receipt(action=kind,outcome='Readback verified' if kind!='route' else 'Route estimate received',
+            source=source,source_link=identifier,at=s._now(),details={'plan_id':plan['id'],'approved':a,'verified':True})

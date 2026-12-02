@@ -1,3 +1,8 @@
+> Current mission status and source comparison are in
+> [BLUEPRINT_COMPLETION_MASTER_2026_12_02.md](BLUEPRINT_COMPLETION_MASTER_2026_12_02.md).
+> Historical counts below retain their original scope. Do not merge old branches
+> or port the prohibited Mark LVII plugin. The new runtime is in PR #150.
+
 # PR integration inventory and integration plan — 1 December 2026
 
 Author: M. Mihran (owner) · Prepared by the JARVIS M-CORE integration manager
@@ -116,9 +121,8 @@ Four pull requests carry something `main` does not have. None of them is
 worth porting before the browser milestone, and each is a milestone-2
 candidate:
 
-1. **#91 — the Mark LVII plugin bridge.** Genuinely absent. It is the only
-   real gap in this list. It needs its own review because it adds a
-   licensed third-party plugin folder and a license file.
+1. **#91 — excluded.** The third-party Mark LVII plugin is not part of this
+   project. Its absence is intentional; do not port its bridge or license payload.
 2. **#108 — the keyboard-shortcut coverage** (F4 microphone, Escape
    interrupt, F11 full screen) for the cockpit. `main`'s contract tests do
    not cover these. The cockpit *implementation* is not ported; only the

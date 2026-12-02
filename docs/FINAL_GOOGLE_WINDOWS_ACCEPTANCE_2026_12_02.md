@@ -1,3 +1,14 @@
+# Current blueprint completion update
+
+The automatic runtime and reviewed Google/task-management integration described
+as missing in the historical record below are now implemented in source. See
+[BLUEPRINT_COMPLETION_MASTER_2026_12_02.md](BLUEPRINT_COMPLETION_MASTER_2026_12_02.md)
+and [BLUEPRINT_COMPLETION_READINESS_2026_12_02.md](BLUEPRINT_COMPLETION_READINESS_2026_12_02.md).
+Actual Google/Windows/iPhone live acceptance remains BLOCKED; the older source
+test counts below do not prove the new head. Main is not merged.
+
+---
+
 # Final Google and Windows acceptance — 2 December 2026
 
 Branch: `dev/live-acceptance-integration-20261202`; consolidated PR: #150.

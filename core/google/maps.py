@@ -79,7 +79,7 @@ class MapsController:
 
     # -- the calls -----------------------------------------------------------
 
-    def travel_time(self, *, origin: str, destination: str, mode: str = 'driving') -> dict:
+    def travel_time(self, *, origin: str, destination: str, mode: str = 'driving', traffic: bool = False) -> dict:
         """How long the way takes, inside the owner's own limit.
 
         Without a key, or with the daily limit reached, nothing is sent
@@ -98,7 +98,7 @@ class MapsController:
         # The call is counted before it is made: Google charges for the
         # request whether or not it answered with a route.
         return self.services.travel_time(origin=origin, destination=destination,
-                                         mode=mode, api_key=key)
+                                         mode=mode, api_key=key, **({'traffic':True} if traffic else {}))
 
     def geocode(self, address: str) -> dict:
         """What a place is, in the owner's own limit."""

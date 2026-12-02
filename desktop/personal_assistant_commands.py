@@ -130,6 +130,15 @@ def parse_personal_command(text: str):
     cleaned = re.sub(r'\s+', ' ', addressed_request(text).strip()).strip(' .!?,')
     if not cleaned:
         return None
+    aliases = {
+        'jarvis, enakku innikku enna velai irukku': BRIEFING,
+        'enakku innikku enna velai irukku': BRIEFING,
+        'எனக்கு இன்னைக்கு என்ன வேலை இருக்கு': BRIEFING,
+        'என்னுடைய அடுத்த appointment எப்போது': NEXT_APPOINTMENT,
+        'என் அடுத்த சந்திப்பு எப்போது': NEXT_APPOINTMENT,
+    }
+    if cleaned.casefold() in aliases:
+        return (aliases[cleaned.casefold()], '')
     if WHERE.fullmatch(cleaned):
         return (LOCATION, '')
     if NEXT.fullmatch(cleaned):

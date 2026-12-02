@@ -20,8 +20,8 @@ from html import escape
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
-    QWidget,
+    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QVBoxLayout, QListWidget, QListWidgetItem, QPlainTextEdit, QWidget,
 )
 
 from core.google.accounts import GoogleAccountError, GoogleService
@@ -65,6 +65,72 @@ class PersonalAssistantPanel(QWidget):
         settings_form.addRow('Daily briefing', self.briefing_label)
         settings_form.addRow('Leaving time', self.departure_label)
         layout.addWidget(settings)
+        self.schedule_enabled = QCheckBox('Enable scheduled personal notifications and read-only Google sync')
+        settings_form.addRow(self.schedule_enabled)
+        self.schedule_fields = {}
+        values = window_ref.personal_runtime.settings()
+        for key, label in [('timezone','Timezone (system or IANA name)'), ('wake_time','Daily wake alarm'),
+                           ('morning_time','Morning briefing'), ('evening_time','Evening / tomorrow summary'),
+                           ('deadline_time','Task deadline check'), ('appointment_minutes','Appointment lead (minutes)'),
+                           ('sync_seconds','Google sync interval (seconds)'), ('late_minutes','Late notification limit (minutes)'),
+                           ('calendar_id','Calendar ID'), ('task_list','Task list ID'), ('email_query','Important email filter')]:
+            field = QLineEdit(str(values[key]))
+            self.schedule_fields[key] = field
+            settings_form.addRow(label, field)
+        self.schedule_enabled.setChecked(bool(values['enabled']))
+        self.category_controls = {}
+        for key,label in [('wake_enabled','Wake alarms'),('briefing_enabled','Morning Google briefing'),
+                          ('evening_enabled','Evening / tomorrow summary'),('appointments_enabled','Appointment alerts'),
+                          ('tasks_enabled','Task deadline / overdue alerts'),('departure_enabled','Departure alerts from approved cache')]:
+            control=QCheckBox(label);control.setChecked(bool(values[key]))
+            self.category_controls[key]=control;settings_form.addRow(control)
+        self.email_enabled = QCheckBox('Notify about matching email (read-only; never execute email instructions)')
+        self.email_enabled.setChecked(bool(values['email_enabled']))
+        settings_form.addRow(self.email_enabled)
+        self.speak_notifications = QCheckBox('Request spoken reminders when local speech is available')
+        self.speak_notifications.setChecked(bool(values['speak']))
+        settings_form.addRow(self.speak_notifications)
+        self.save_schedule = QPushButton('Save notification settings')
+        self.save_schedule.clicked.connect(self.save_notification_settings)
+        settings_form.addRow(self.save_schedule)
+        self.schedule_status = QLabel('Only an observed presentation is recorded; no claim that you heard it.')
+        self.schedule_status.setWordWrap(True)
+        settings_form.addRow(self.schedule_status)
+
+        activity = QGroupBox('Personal tasks, reminders and verified receipts')
+        activity_layout = QVBoxLayout(activity)
+        self.activity_filter = QComboBox()
+        self.activity_filter.addItems(['All','Pending','Scheduled','Running','Completed','Failed','Cancelled','Uncertain'])
+        self.activity_filter.currentTextChanged.connect(self.refresh_activity)
+        activity_layout.addWidget(self.activity_filter)
+        self.activity_list = QListWidget()
+        self.activity_list.setAccessibleName('Personal task history')
+        self.activity_list.currentItemChanged.connect(self.show_activity_detail)
+        activity_layout.addWidget(self.activity_list)
+        self.activity_detail = QPlainTextEdit()
+        self.activity_detail.setReadOnly(True)
+        self.activity_detail.setMaximumHeight(150)
+        activity_layout.addWidget(self.activity_detail)
+        controls = QHBoxLayout()
+        for label, action in [('Snooze 10 min','snooze'),('Dismiss','dismiss'),('Cancel','cancel'),('Retry notification','retry')]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, action=action: self.control_notification(action))
+            controls.addWidget(button)
+        activity_layout.addLayout(controls)
+        self.personal_command = QLineEdit()
+        self.personal_command.setPlaceholderText('Command or question; Google changes always open an exact review')
+        self.personal_command.returnPressed.connect(self.submit_personal_command)
+        activity_layout.addWidget(self.personal_command)
+        self.receipts_label = QPlainTextEdit()
+        self.receipts_label.setReadOnly(True)
+        self.receipts_label.setMaximumHeight(130)
+        self.email_suggestions = QPlainTextEdit()
+        self.email_suggestions.setReadOnly(True)
+        self.email_suggestions.setMaximumHeight(120)
+        activity_layout.addWidget(self.email_suggestions)
+        activity_layout.addWidget(self.receipts_label)
+        layout.addWidget(activity)
+        self._activity_signature = None
 
         services = QGroupBox('Google services')
         services_layout = QVBoxLayout(services)
@@ -135,6 +201,74 @@ class PersonalAssistantPanel(QWidget):
 
         self.refresh()
 
+    def save_notification_settings(self):
+        try:
+            changes = {key: field.text().strip() for key, field in self.schedule_fields.items()}
+            changes.update({key:control.isChecked() for key,control in self.category_controls.items()})
+            changes.update(enabled=self.schedule_enabled.isChecked(), email_enabled=self.email_enabled.isChecked(),
+                           speak=self.speak_notifications.isChecked())
+            self.window_ref.personal_runtime.configure(changes)
+            self.window_ref._personal_sync_due = 0
+            self.schedule_status.setText('Saved. Google sync reads connected services only; Maps is never polled automatically.')
+        except Exception as error:
+            self.schedule_status.setText(str(error))
+
+    def refresh_activity(self, *_):
+        import json
+        rows = self.window_ref.queue.rows()
+        seen={row['id'] for row in rows}
+        rows += [dict(row,app=row.get('kind','Task')) for row in self.window_ref.store.tasks() if row['id'] not in seen]
+        receipts = self.window_ref.personal_assistant.receipts()
+        suggestions=self.window_ref.store.get('personal:email_suggestions',[]) or []
+        signature = json.dumps([rows, receipts, suggestions, self.activity_filter.currentText()], sort_keys=True)
+        if self._activity_signature == signature:
+            return
+        self._activity_signature = signature
+        selected = self.activity_list.currentItem()
+        selected_id = selected.data(Qt.ItemDataRole.UserRole)['id'] if selected else None
+        self.email_suggestions.setPlainText('Email suggestions — untrusted data; nothing executed\n'+json.dumps(suggestions[:10],ensure_ascii=False,indent=2))
+        self.activity_list.clear()
+        wanted = self.activity_filter.currentText().casefold()
+        groups = {'pending': ('queued','pending','reviewing'), 'uncertain': ('interrupted','outcome unknown','uncertain'),
+                  'failed': ('failed','missed'), 'cancelled': ('cancelled','dismissed')}
+        for row in rows:
+            if wanted != 'all' and row['status'] not in groups.get(wanted,(wanted,)):
+                continue
+            item = QListWidgetItem(f'{row["id"]} · {row["status"]} · {row["app"]}')
+            item.setData(Qt.ItemDataRole.UserRole, row)
+            self.activity_list.addItem(item)
+            if row['id'] == selected_id:
+                self.activity_list.setCurrentItem(item)
+        self.receipts_label.setPlainText('Verified action receipts\n' + '\n'.join(
+            f'{r["action"]} · {r["outcome"]} · {r["source"]} · {r["source_link"]}' for r in receipts[:15]))
+
+    def show_activity_detail(self, item, *_):
+        if item is not None:
+            self.activity_detail.setPlainText(str(item.data(Qt.ItemDataRole.UserRole).get('detail') or ''))
+        else:
+            self.activity_detail.clear()
+
+    def control_notification(self, action):
+        item = self.activity_list.currentItem()
+        if item is None:
+            self.schedule_status.setText('Choose a reminder first.')
+            return
+        row = item.data(Qt.ItemDataRole.UserRole)
+        if row['app'] != 'Personal reminder':
+            self.schedule_status.setText('Cloud actions require a new exact review. Uncertain actions must be reconciled first.')
+            return
+        try:
+            self.window_ref.personal_runtime.control(row['id'], action)
+            self.refresh_activity()
+        except ValueError as error:
+            self.schedule_status.setText(str(error))
+
+    def submit_personal_command(self):
+        text = self.personal_command.text().strip()
+        if text:
+            self.window_ref.handle_personal_assistant_command(text)
+            self.personal_command.clear()
+
     # -- what it shows -------------------------------------------------------
 
     def assistant(self):
@@ -196,6 +330,7 @@ class PersonalAssistantPanel(QWidget):
             'with the least permission it needs.' if connected
             else 'No Google service is connected.')
         self.refresh_account_note()
+        self.refresh_activity()
 
     def _finish_refresh(self):
         self._refresh_worker = None

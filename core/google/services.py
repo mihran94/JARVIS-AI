@@ -252,6 +252,8 @@ class GoogleServices:
         """The appointments in a window, read only."""
         token = self.accounts.require(GoogleService.CALENDAR)
         moment = now or datetime.now(timezone.utc)
+        if moment.tzinfo is None:
+            moment = moment.astimezone()
         start = moment.isoformat()
         end = (moment.fromtimestamp(moment.timestamp() + days * 86400,
                                     tz=timezone.utc)).isoformat()
@@ -260,16 +262,29 @@ class GoogleServices:
                                     'timeMin': start, 'timeMax': end,
                                     'singleEvents': 'true', 'orderBy': 'startTime',
                                     'maxResults': 50})
+        all_items = list(payload.get('items', []) or [])
+        seen_tokens = set()
+        while payload.get('nextPageToken'):
+            page = payload['nextPageToken']
+            if page in seen_tokens or len(all_items) >= 1000:
+                raise GoogleServiceError('Calendar snapshot was incomplete; narrow the selected calendar/window.')
+            seen_tokens.add(page)
+            payload = self._request('GET', f'{CALENDAR_URL}/calendars/{calendar_id}/events', token=token,
+                service=GoogleService.CALENDAR, params={'timeMin':start,'timeMax':end,'singleEvents':'true',
+                'orderBy':'startTime','maxResults':50,'pageToken':page})
+            all_items.extend(payload.get('items',[]) or [])
         events = []
-        for item in payload.get('items', []) or []:
+        for item in all_items:
             if not isinstance(item, dict):
+                continue
+            if item.get('status') == 'cancelled':
                 continue
             conference = item.get('conferenceData') or {}
             events.append(GoogleEvent(
                 identifier=item.get('id', ''),
                 title=item.get('summary', '') or '(no title)',
-                start=(item.get('start') or {}).get('dateTime', ''),
-                end=(item.get('end') or {}).get('dateTime', ''),
+                start=(item.get('start') or {}).get('dateTime') or (item.get('start') or {}).get('date', ''),
+                end=(item.get('end') or {}).get('dateTime') or (item.get('end') or {}).get('date', ''),
                 location=item.get('location', ''),
                 meet_link=conference.get('entryPoints', [{}])[0].get('uri', '')
                 if conference.get('entryPoints') else '',
@@ -315,8 +330,18 @@ class GoogleServices:
         payload = self._request('GET', f'{TASKS_URL}/lists/{task_list}/tasks',
                                 token=token, service=GoogleService.TASKS, params={'maxResults': 100,
                                                      'showCompleted': 'false'})
+        all_items = list(payload.get('items', []) or [])
+        seen_tokens = set()
+        while payload.get('nextPageToken'):
+            page = payload['nextPageToken']
+            if page in seen_tokens or len(all_items) >= 1000:
+                raise GoogleServiceError('Tasks snapshot was incomplete; select a smaller task list.')
+            seen_tokens.add(page)
+            payload = self._request('GET', f'{TASKS_URL}/lists/{task_list}/tasks',token=token,
+                service=GoogleService.TASKS,params={'maxResults':100,'showCompleted':'false','pageToken':page})
+            all_items.extend(payload.get('items',[]) or [])
         tasks = []
-        for item in payload.get('items', []) or []:
+        for item in all_items:
             if not isinstance(item, dict):
                 continue
             tasks.append(GoogleTask(
@@ -358,26 +383,34 @@ class GoogleServices:
                              'source': 'Gmail'})
         return messages
 
-    def message(self, identifier: str) -> dict:
+    def message(self, identifier: str, *, body: bool = False) -> dict:
         """One message, read only."""
         token = self.accounts.require(GoogleService.GMAIL)
         payload = self._request('GET', f'{GMAIL_URL}/users/me/messages/{identifier}',
-                                token=token, service=GoogleService.GMAIL, params={'format': 'metadata'})
+                                token=token, service=GoogleService.GMAIL, params={'format': 'full' if body else 'metadata'})
         headers = {item.get('name', ''): item.get('value', '')
                    for item in (payload.get('payload', {}) or {}).get('headers', []) or []
                    if isinstance(item, dict)}
-        return {'id': identifier, 'from': headers.get('From', ''),
+        import base64
+        def plain_text(part):
+            if part.get('mimeType')=='text/plain':
+                raw=(part.get('body') or {}).get('data','')
+                try:return base64.urlsafe_b64decode(raw+'='*(-len(raw)%4)).decode('utf-8',errors='replace')
+                except (ValueError,TypeError):return ''
+            return '\n'.join(plain_text(x) for x in part.get('parts',[]) if isinstance(x,dict))
+        content=redact(plain_text(payload.get('payload',{})))[:12000] if body else ''
+        return {'body':content, 'thread_id':payload.get('threadId',''), 'id': identifier, 'from': headers.get('From', ''),
                 'subject': headers.get('Subject', ''), 'date': headers.get('Date', ''),
                 'snippet': redact(payload.get('snippet', '')),
                 'source': 'Gmail', 'source_link': identifier}
 
-    def draft_reply(self, *, thread_id: str, body: str, to: str = '') -> Receipt:
+    def draft_reply(self, *, thread_id: str, body: str, to: str = '', subject: str = '') -> Receipt:
         """Prepare a reply, but do not send it.
 
         The owner reads it and says yes before anything leaves.
         """
         token = self.accounts.require(GoogleService.GMAIL, write=True)
-        message = {'raw': _rfc_message(to=to, body=body)}
+        message = {'raw': _rfc_message(to=to, body=body, subject=subject)}
         payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
                                 json_body={'message': {**message, 'threadId': thread_id}})
         identifier = payload.get('id', '')
@@ -515,19 +548,23 @@ class GoogleServices:
         """Read a document back, read only."""
         token = self.accounts.require(GoogleService.DOCS)
         payload = self._request('GET', f'{DOCS_URL}/documents/{identifier}', token=token, service=GoogleService.DOCS)
-        text = ''
-        for item in payload.get('body', {}).get('content', []) or []:
-            for run in item.get('paragraph', {}).get('elements', []) or []:
-                text += run.get('textRun', {}).get('content', '')
+        def text_runs(node):
+            if isinstance(node,dict):
+                if 'textRun' in node:return node['textRun'].get('content','')
+                return ''.join(text_runs(value) for value in node.values())
+            if isinstance(node,list):return ''.join(text_runs(value) for value in node)
+            return ''
+        text=text_runs(payload.get('body',{}))
         return {'identifier': identifier, 'title': payload.get('title', ''),
                 'text': redact(text), 'source': 'Google Docs', 'source_link': identifier}
 
-    def read_spreadsheet(self, identifier: str, *, range: str = 'A1:B2') -> dict:
+    def read_spreadsheet(self, identifier: str, *, range: str = 'A1:B2', unformatted: bool = False) -> dict:
         """Read a few cells of a sheet, read only."""
         token = self.accounts.require(GoogleService.SHEETS)
         payload = self._request(
             'GET', f'{SHEETS_URL}/spreadsheets/{identifier}/values/{range}',
-            token=token, service=GoogleService.SHEETS)
+            token=token, service=GoogleService.SHEETS,
+            params={'valueRenderOption':'UNFORMATTED_VALUE'} if unformatted else None)
         values = payload.get('values', []) or []
         return {'identifier': identifier, 'range': range, 'values': values,
                 'source': 'Google Sheets', 'source_link': identifier}
@@ -583,7 +620,7 @@ class GoogleServices:
                 'source': 'Google Maps'}
 
     def travel_time(self, *, origin: str, destination: str, mode: str = 'driving',
-                    api_key: str = '') -> dict:
+                    api_key: str = '', traffic: bool = False) -> dict:
         """How long the way takes, when the owner has allowed a Maps key.
 
         Without a key there is no estimate, and the tree says so rather
@@ -615,7 +652,7 @@ class GoogleServices:
             'X-Goog-Api-Key': api_key,
             'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters'}, json_body={
                 'origin': waypoint(origin), 'destination': waypoint(destination),
-                'travelMode': modes[mode]})
+                'travelMode': modes[mode], **({'routingPreference':'TRAFFIC_AWARE'} if traffic and mode=='driving' else {})})
         routes = payload.get('routes', []) or []
         if not routes:
             raise GoogleServiceError('Google did not find a route between those places.')

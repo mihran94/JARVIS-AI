@@ -187,6 +187,7 @@ CAPCUT_STOP_COMMANDS = {
     'capcut cancel pannu', 'capcut நிறுத்து', 'கேப்கட் நிறுத்து',
 }
 VOICE_REVIEW_ACTIONS = {
+    ('Personal Assistant', 'mission_tool'),
     ('Calculator', 'desktop_plan_approval'),
     ('CapCut', 'capcut_visual_edit'),
     ('CapCut', 'Save CapCut export'),
@@ -728,6 +729,13 @@ class Window(QMainWindow):
                                              self.store)
         self.location_service = LocationService(self.store)
         self.personal_assistant = PersonalAssistant(self.store, self.google_services)
+        from core.personal_runtime import PersonalRuntime
+        from core.google.operations import GoogleOperations
+        self.personal_runtime = PersonalRuntime(self.store, self.reminders, self.queue)
+        self.google_operations = GoogleOperations(self.google_services, self.store, self.maps_controller)
+        self._personal_sync_worker = None
+        self._personal_sync_due = 0.0
+        self._personal_plan = None
         self._assistant_workers = set()
         self._assistant_command_worker = None
         self.phone_location.connect(self.remember_phone_location, Qt.ConnectionType.QueuedConnection)
@@ -1686,6 +1694,8 @@ class Window(QMainWindow):
             return
         if self.draft_spoken_desktop_action(text):
             return
+        if self.handle_personal_assistant_command(text):
+            return
         if not self.suggestion_mode.isChecked() and suggestion_argument(text) is None:
             reply = self.local_system_reply(text)
             if reply is not None:
@@ -2278,16 +2288,64 @@ class Window(QMainWindow):
         return True
 
     def deliver_reminders(self):
-        if self.policy.stopped:
+        if self.policy.stopped or self.close_when_done:
             return
-        for reminder in self.reminders.due():
-            self.store.message(self.session, 'system', 'Reminder · ' + reminder)
-            self.render_chat()
-            self.show_hud_text(reminder)
-            self.statusBar().showMessage(reminder, 20000)
-            if not self.voice_panel.muted:
-                QApplication.beep()
-                self.voice_panel.speak_response(reminder, local_only=True, queue_local=True)
+        runtime = self.personal_runtime
+        settings = runtime.settings()
+        if settings['enabled']:
+            wake_key = (datetime.now().astimezone().date(), settings['timezone'], settings['wake_time'])
+            if getattr(self, '_personal_wake_key', None) != wake_key:
+                runtime.ensure_wake()
+                self._personal_wake_key = wake_key
+            if self._personal_sync_worker is None and time.monotonic() >= self._personal_sync_due:
+                self._personal_sync_due = time.monotonic() + settings['sync_seconds']
+                revision = json.dumps(settings, sort_keys=True)
+                self._personal_sync_worker = self.start_personal_assistant_work(
+                    lambda: runtime.snapshot(self.google_services, self.google_accounts),
+                    lambda snapshot, error: self.finish_personal_sync(snapshot, error, revision))
+                self._personal_sync_worker.finished.connect(self.clear_personal_sync_worker)
+        tray = getattr(getattr(self, 'background_controls', None), 'tray', None)
+        visible = self.isVisible()
+        for item in runtime.claim_due(available=visible or (tray is not None and tray.isVisible())):
+            speech = False
+            try:
+                text = item['text']
+                if item.get('late_seconds', 0) > 60:
+                    text = 'Late reminder (JARVIS was unavailable at the scheduled time): ' + text
+                if item.get('kind') == 'briefing' and not item.get('cloud'):
+                    text = self.reminders.summary([x for x in self.reminders.items()
+                                                  if x.get('state', 'scheduled') == 'scheduled'])
+                if visible:
+                    self.store.message(self.session, 'system', 'Reminder · ' + text)
+                    self.render_chat()
+                    self.show_hud_text(text)
+                    self.statusBar().showMessage(text, 20000)
+                    outcome = 'ui_rendered'
+                else:
+                    tray.showMessage('JARVIS reminder', text)
+                    outcome = 'desktop_requested'
+                if settings['speak'] and not self.voice_panel.muted:
+                    self.voice_panel.speak_response(text, local_only=True, queue_local=True)
+                    speech = True
+                runtime.acknowledge(item['id'], outcome=outcome, speech_requested=speech)
+                self.store.set('personal:last_notification', item['id'])
+            except Exception:
+                runtime.acknowledge(item['id'], outcome='failed')
+        panel = getattr(self, 'personal_assistant_panel', None)
+        if panel is not None and panel.isVisible():
+            panel.refresh_activity()
+
+    def clear_personal_sync_worker(self):
+        self._personal_sync_worker = None
+
+    def finish_personal_sync(self, snapshot, error, revision):
+        if (self.policy.stopped or self.close_when_done
+                or json.dumps(self.personal_runtime.settings(), sort_keys=True) != revision):
+            return
+        if error:
+            self.store.set('personal:last_sync_error', error)
+            return
+        self.personal_runtime.apply_snapshot(snapshot)
 
     def route_news_request(self, spoken):
         from news.queries import news_query_argument
@@ -6568,10 +6626,23 @@ class Window(QMainWindow):
             BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
             TASKS, TRAVEL_TIME, parse_personal_command,
         )
+        if self.policy.stopped or self.close_when_done:
+            self.statusBar().showMessage('Resume JARVIS before starting a personal assistant request.', 10000)
+            return True
 
+        from desktop.personal_tasks import parse_management
+        try:
+            managed = parse_management(text, zone=self.personal_runtime.settings()['timezone'])
+        except (ValueError, KeyError) as error:
+            self.show_local_system_reply(text, str(error))
+            return True
+        if managed is not None:
+            return self.handle_personal_management(text, managed)
         command = parse_personal_command(text)
         if command is None:
             return False
+        if command[0] == TRAVEL_TIME:
+            return self.handle_personal_management(text, {'mode': 'route', 'kind': 'route'})
         action, detail = command
         if action == CONNECT:
             try:
@@ -6583,13 +6654,194 @@ class Window(QMainWindow):
         if self._assistant_command_worker is not None:
             self.statusBar().showMessage('A personal assistant request is still running.', 10000)
             return True
+        detection = detect_turn_language(text)
+        language = 'tanglish' if detection.code == 'ta' and detection.script != 'tamil' else detection.code
         self._assistant_command_worker = self.start_personal_assistant_work(
-            lambda: self.personal_assistant_reply(action, detail),
+            lambda: self.personal_assistant_reply(action, detail, language),
             lambda reply, error: self.show_local_system_reply(
                 text, error or reply))
         return True
 
-    def personal_assistant_reply(self, action, detail='') -> str:
+    def handle_personal_management(self, text, command):
+        from core.personal_runtime import in_zone
+        mode = command['mode']
+        if mode == 'clarify':
+            self.show_local_system_reply(text, command['message'])
+            return True
+        if mode == 'local':
+            item = self.personal_runtime.schedule(command['text'], command['due'], kind=command['kind'])
+            detection=detect_turn_language(text)
+            if detection.code=='ta' and detection.script=='tamil':
+                reply=f'நினைவூட்டல் பதிவு செய்யப்பட்டது: {item["text"]}. நேரம்: {item["due"]}. அடையாளம்: {item["id"]}.'
+            elif detection.code=='ta':
+                reply=f'Nyabagam panni vachuten: {item["text"]}. Neram: {item["due"]}. ID: {item["id"]}.'
+            else:reply=f'Scheduled {item["text"]} at {item["due"]}. ID {item["id"]}.'
+            self.show_local_system_reply(text, reply)
+            return True
+        if mode == 'control':
+            ident = command['id']
+            if ident == 'last':
+                ident = self.store.get('personal:last_notification', '')
+            try:
+                item = self.personal_runtime.control(ident, command['kind'],
+                    minutes=command.get('minutes', 10), due=command.get('due'))
+                reply = f'Reminder {item["id"]}: {item["state"]} · {item["due"]}'
+            except ValueError as error:
+                reply = str(error)
+            self.show_local_system_reply(text, reply)
+            return True
+        if self._assistant_command_worker is not None or self.chat_launch is not None:
+            self.statusBar().showMessage('Finish or cancel the current review/request first.', 10000)
+            return True
+        if mode in ('write', 'move_event', 'route', 'reply'):
+            self._assistant_command_worker = self.start_personal_assistant_work(
+                lambda: self.prepare_personal_plan(command),
+                lambda plan, error: self.show_personal_plan(text, plan, error))
+        else:
+            self._assistant_command_worker = self.start_personal_assistant_work(
+                lambda: self.personal_management_read(command),
+                lambda reply, error: self.finish_personal_read(text, command, reply, error))
+        return True
+
+    def prepare_personal_plan(self, command):
+        from datetime import timedelta
+        from desktop.personal_tasks import when
+        from core.personal_runtime import in_zone
+        kind = command['kind']
+        args = command.get('arguments', {})
+        if command['mode'] in ('move_event', 'route'):
+            appointment = self.personal_assistant.next_appointment()
+            if appointment is None:
+                raise ValueError('No upcoming appointment is available.')
+            if command['mode'] == 'route':
+                origin = self.travel_origin()
+                if not origin or not appointment.location:
+                    raise ValueError('A current permitted phone location and appointment destination are needed.')
+                location = self.location_service.current()
+                if location.source.value != 'phone' or location.is_stale(time.time()):
+                    raise ValueError('Ask for a fresh phone location before requesting a route.')
+                args = dict(event_id=appointment.identifier, event_start=appointment.start,
+                            origin=origin, destination=appointment.location, traffic=bool(command.get('traffic',False)))
+            else:
+                ident = appointment.identifier if command['id'] == 'next' else command['id']
+                event = self.google_operations.event(ident)
+                original = datetime.fromisoformat(event['start']['dateTime'].replace('Z', '+00:00'))
+                end = datetime.fromisoformat(event['end']['dateTime'].replace('Z', '+00:00'))
+                start = when(command['when'], datetime.now().astimezone(), self.personal_runtime.settings()['timezone'],
+                             default_time=in_zone(original,self.personal_runtime.settings()['timezone']).strftime('%H:%M'))
+                args = dict(id=ident, values={'start': {'dateTime': start.isoformat()},
+                                             'end': {'dateTime': (start + (end-original)).isoformat()}})
+        if command['mode'] == 'reply':
+            from email.utils import parseaddr
+            message = self.google_services.message(command['id'])
+            recipient = parseaddr(message.get('from',''))[1]
+            if not recipient or not message.get('thread_id'):
+                raise ValueError('The message has no verifiable sender/thread for a reply draft.')
+            subject = message.get('subject','')
+            args = dict(to=recipient, thread_id=message['thread_id'], body=command['body'],
+                        subject=subject if subject.casefold().startswith('re:') else 'Re: '+subject)
+        settings = self.personal_runtime.settings()
+        if kind.endswith('_event'):
+            args.setdefault('calendar', settings['calendar_id'])
+        if kind.endswith('_task'):
+            args.setdefault('task_list', settings['task_list'])
+        return self.google_operations.prepare(kind, args)
+
+    def show_personal_plan(self, text, plan, error):
+        from core.google.operations import canonical
+        if error:
+            self.show_local_system_reply(text, error)
+            return
+        if self.policy.stopped or self.chat_launch is not None:
+            return
+        ticket = self.policy.ticket()
+        encoded = canonical(plan)
+        action = Action('mission_tool', 'Personal Assistant: ' + encoded,
+                        digest=sha256(encoded.encode()).hexdigest(), arguments=encoded)
+        self.google_operations.enqueue(plan)
+        self._personal_plan = plan
+        self.chat_launch = ('Personal Assistant', ticket, action, None)
+        self.show_local_system_reply(text, 'Review the exact Google action, account permission, IDs, values and conflicts below. Nothing has run.')
+        self.chat_approval_label.setText(self.arm_voice_desktop_approval(action.target))
+        self.chat_approval.show()
+        self.reveal_voice_desktop_review()
+
+    def finish_personal_review(self, pending, approved):
+        plan, self._personal_plan = self._personal_plan, None
+        if plan is None:
+            return
+        if approved is not True:
+            self.google_operations.cancel(plan['id'])
+            return
+        name, ticket, action, _ = pending
+        try:
+            self.policy.check(ticket)
+            token = self.policy.approve(action, lambda _: True, auto_approve=False)
+        except (Stopped, Denied):
+            self.google_operations.cancel(plan['id'])
+            return
+        def run():
+            try:
+                receipt = self.policy.execute(action, token, lambda: self.google_operations.execute(
+                    plan, lambda: self.policy.check(ticket)))
+                self.personal_assistant.record(receipt)
+                return receipt.outcome + ' · ' + receipt.source + ' · ' + receipt.source_link
+            except Exception:
+                # A cancelled/ambiguous admitted cloud action must never be auto-retried.
+                with self.store.connect() as db:
+                    for table in ('jobs', 'tasks'):
+                        db.execute(f"UPDATE {table} SET status='outcome unknown' WHERE id=? AND status IN ('running','completed')", (plan['id'],))
+                raise
+        self._assistant_command_worker = self.start_personal_assistant_work(
+            run, lambda result, error: self.show_local_system_reply('Reviewed Google action', error or result))
+
+    def personal_management_read(self, command):
+        kind = command['kind']
+        if kind == 'history':
+            rows = self.personal_assistant.receipts()
+            today = datetime.now().astimezone().date()
+            return '\n'.join(f'{r["action"]}: {r["outcome"]} · {r["source_link"]}' for r in rows
+                             if datetime.fromtimestamp(r['at']).date() == today) or 'No verified actions completed today.'
+        if kind == 'reminders':
+            return '\n'.join(f'{x["id"]}: {x.get("state", "scheduled")} · {x["due"]} · {x["text"]}'
+                             for x in self.reminders.items()[-30:]) or 'No reminders.'
+        if kind == 'pending':
+            return '\n'.join(f'{x.identifier}: {x.title} · due {x.due}' for x in self.personal_assistant.tasks()) or 'No pending tasks.'
+        if kind == 'emails':
+            query = self.personal_runtime.settings()['email_query']
+            messages = [self.google_services.message(x['id'],body=True) for x in self.google_services.messages(query=query)]
+            suggestions = [x.as_dict() for message in messages for x in self.personal_assistant.suggestions_from_message({**message,'snippet':message.get('body') or message.get('snippet','')})]
+            self.store.set('personal:email_suggestions', suggestions)
+            return '\n'.join(f'{x["subject"]} · {x["from"]} · {x["source_link"]}\n{x.get("body","")}' for x in messages) or 'No matching important email.'
+        if kind == 'document':
+            return json.dumps(self.google_services.read_document(command['id']),ensure_ascii=False)
+        if kind == 'sheet':
+            return json.dumps(self.google_services.read_spreadsheet(command['id'],range=command['range']),ensure_ascii=False)
+        if kind == 'contacts':
+            return json.dumps(self.google_services.contacts(query=command['query']), ensure_ascii=False)
+        if kind == 'files':
+            term = command['query'].replace('\\', '\\\\').replace("'", "\\'")
+            return json.dumps(self.google_services.drive_files(query=f"trashed = false and name contains '{term}'"), ensure_ascii=False)
+        if kind == 'meet':
+            return self.google_services.meet_space(command['id'])
+        return 'That read operation is unavailable.'
+
+    def finish_personal_read(self, text, command, result, error):
+        if error:
+            self.show_local_system_reply(text, error)
+        elif command['kind'] == 'meet':
+            from urllib.parse import urlparse
+            url = result.get('meeting_uri', '')
+            parsed = urlparse(url)
+            if parsed.scheme != 'https' or parsed.hostname != 'meet.google.com' or parsed.username:
+                self.show_local_system_reply(text, 'Google did not return a valid Meet link.')
+                return
+            opened = QDesktopServices.openUrl(QUrl(url))
+            self.show_local_system_reply(text, f'Meet browser open requested: {url}' if opened else 'Could not open the Meet link.')
+        else:
+            self.show_local_system_reply(text, result)
+
+    def personal_assistant_reply(self, action, detail='', language='en') -> str:
         """The answer to one personal assistant command."""
         from desktop.personal_assistant_commands import (
             BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
@@ -6598,7 +6850,7 @@ class Window(QMainWindow):
 
         assistant = self.personal_assistant
         if action == LOCATION:
-            return self.location_reply()
+            return self.location_reply(language)
         if action in (NEXT_APPOINTMENT, TRAVEL_TIME):
             appointment = assistant.next_appointment()
             if appointment is None:
@@ -6608,23 +6860,30 @@ class Window(QMainWindow):
                 return 'There is no appointment on the calendar.'
             if action == TRAVEL_TIME:
                 return self.travel_time_reply(appointment)
+            if language == 'ta':return f'அடுத்த சந்திப்பு: {appointment.title}. நேரம்: {appointment.when()}.'
+            if language == 'tanglish':return f'Adutha appointment: {appointment.title}. Neram: {appointment.when()}.'
             return f'{appointment.title} is at {appointment.when()}.'
         if action == BRIEFING:
             briefing = assistant.daily_briefing(location=self.location_service.last())
+            if language in ('ta','tanglish'):
+                event=briefing['appointment'];count=len(briefing['overdue'])
+                if language=='ta':
+                    return (f'அடுத்த சந்திப்பு: {event.title}, {event.when()}.' if event else 'அடுத்த சந்திப்பு இல்லை.') + f' காலக்கெடு கடந்த பணிகள்: {count}.'
+                return (f'Adutha appointment: {event.title}, {event.when()}.' if event else 'Adutha appointment illai.') + f' Deadline kadantha tasks: {count}.'
             return briefing['text']
         if action == TASKS:
             if not self.google_accounts.connected(GoogleService.TASKS):
                 return 'Google Tasks is not connected. Connect it in the Personal Assistant panel first.'
             tasks = assistant.tasks()
             if not tasks:
-                return 'There are no tasks.'
+                return 'பணிகள் இல்லை.' if language=='ta' else 'Tasks illai.' if language=='tanglish' else 'There are no tasks.'
             return '; '.join(task.title for task in tasks[:10])
         if action == CALENDAR:
             if not self.google_accounts.connected(GoogleService.CALENDAR):
                 return 'Google Calendar is not connected. Connect it in the Personal Assistant panel first.'
             events = assistant.appointments(days=1)
             if not events:
-                return 'Nothing is on the calendar today.'
+                return 'இன்றைய சந்திப்புகள் இல்லை.' if language=='ta' else 'Innikku appointments illai.' if language=='tanglish' else 'Nothing is on the calendar today.'
             return '; '.join(f'{event.title} at {event.when()}' for event in events[:8])
         if action == CONNECT:
             if detail is GoogleService.MAPS:
@@ -6639,30 +6898,15 @@ class Window(QMainWindow):
         return 'That is not something the personal assistant can do.'
 
     def travel_time_reply(self, appointment):
-        """How long the way takes, when the owner has allowed a Maps key.
-
-        The estimate is only made when the owner's own key is set, the
-        Maps service is connected, and the daily call limit has room.
-        Without any of those the tree says the journey time is not known,
-        and no call is made.
-        """
-        controller = getattr(self, 'maps_controller', None)
-        if controller is None:
-            return (f'{appointment.title} is at {appointment.when()}. The journey time '
-                    'is not known, because no route has been estimated.')
-        try:
-            origin = self.travel_origin()
-            destination = appointment.location or ''
-            if not origin or not destination:
-                raise GoogleServiceError(
-                    'The place you are and the place you are going to are both '
-                    'needed for a route.')
-            estimate = controller.travel_time(origin=origin, destination=destination)
-        except (GoogleServiceError, GoogleAccountError) as error:
-            return f'{appointment.title} is at {appointment.when()}. {error}'
-        minutes = max(1, int(round(estimate.get('seconds', 0) / 60)))
-        return (f'{appointment.title} is at {appointment.when()}. The journey takes '
-                f'about {minutes} minutes by {estimate.get("mode", "driving")}.')
+        """Use a reviewed cached estimate; the legacy read path never spends money."""
+        estimate = self.store.get('personal:route:' + appointment.identifier, {})
+        if (estimate.get('event_start') != appointment.start
+                or estimate.get('destination') != appointment.location
+                or estimate.get('expires', 0) <= time.time()):
+            return (f'{appointment.title} is at {appointment.when()}. No current authorized '
+                    'route estimate is available. Request a route and approve its exact review.')
+        return (f'{appointment.title} is at {appointment.when()}. The reviewed journey estimate '
+                f'is about {max(1, round(estimate["seconds"] / 60))} minutes. It is not a new traffic reading.')
 
     def travel_origin(self):
         """Where the owner is, as the route service wants it."""
@@ -6674,7 +6918,7 @@ class Window(QMainWindow):
             return ''
         return f'{location.latitude},{location.longitude}'
 
-    def location_reply(self) -> str:
+    def location_reply(self, language='en') -> str:
         """Where the owner is, and how sure of it we are.
 
         The phone is asked first, once, on the owner's own device. The
@@ -6695,6 +6939,11 @@ class Window(QMainWindow):
             except LookupError:
                 return ('There is no location to give. Ask your phone, or allow the '
                         'location in the Personal Assistant panel.')
+        if language=='ta':
+            sources={'phone':'உங்கள் தொலைபேசி','pc':'இந்த கணினி; உங்கள் இருப்பிடம் எனக் கருத முடியாது','stale':'பழைய பதிவு; தற்போதைய இடம் அல்ல','approximate':'இணைய முகவரி அடிப்படையிலான தோராயமான இடம்'}
+            return f'இருப்பிடம்: {location.latitude}, {location.longitude}. மூலம்: {sources[location.source.value]}. துல்லியம்: சுமார் {int(location.accuracy or 0)} மீட்டர்.'
+        if language=='tanglish':
+            return f'Location: {location.latitude}, {location.longitude}. Source: {location.source.label()}. Accuracy: sumaar {int(location.accuracy or 0)} metre.'
         return service.describe(location)
 
     def ask_paired_phone_for_location(self, *, timeout: float = 25.0):
@@ -6740,6 +6989,9 @@ class Window(QMainWindow):
         if pending is None:
             return
         name, ticket, action, operation = pending
+        if name == 'Personal Assistant':
+            self.finish_personal_review(pending, approved)
+            return
         success = False
         try:
             self.policy.check(ticket)
