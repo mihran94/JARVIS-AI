@@ -325,6 +325,34 @@ def test_calculation_note_filename_and_locales():
         parse_desktop_task('Calculate 3 plus 4 and save result as CON.txt')
 
 
+def test_the_owners_own_words_are_understood():
+    """A recogniser writes down what the owner said, not what the parser wants.
+
+    "multiplied by" is what a recogniser writes down when the owner says
+    "multiplied by", so it has to be understood as well as "times".
+    """
+    task = parse_desktop_task('Calculate 17 multiplied by 23 and save the answer as '
+                              'Jarvis Answer.txt')
+    assert task is not None
+    assert task.app == 'Calculator'
+    assert task.text == '17 * 23'
+    assert task.note_filename == 'Jarvis Answer.txt'
+
+    # "the answer" is as good as "the result", and "to" as good as "as".
+    assert parse_desktop_task('Calculate 17 times 23 and save the answer to '
+                               'Answer.txt').text == '17 * 23'
+
+    # The wake word in front of it does not change what it means.
+    assert parse_desktop_task('Hey Jarvis, calculate 17 multiplied by 23 and save '
+                               'the answer as Answer.txt').text == '17 * 23'
+
+
+def test_an_operation_the_calculator_cannot_do_is_not_offered():
+    """The Calculator driver can only add, subtract and multiply."""
+    assert parse_desktop_task('Calculate 17 divided by 23 and save the answer as '
+                              'Answer.txt') is None
+
+
 def test_note_handoff_activates_only_the_original_notepad_process(monkeypatch):
     from types import SimpleNamespace
     from automation.desktop_tasks import activate_launched_notepad
