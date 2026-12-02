@@ -101,4 +101,13 @@ class PersonalRuntimeWindowTests(unittest.TestCase):
         panel.refresh_activity()
         self.assertGreater(panel.activity_list.count(),0)
 
+    def test_explicit_appointment_reschedule_uses_selected_calendar_without_requiring_next(self):
+        services=FakeServices();self.window.google_operations=GoogleOperations(services,self.window.store)
+        services.events['e1']={'id':'e1','etag':'version-1','start':{'dateTime':'2026-12-03T09:00:00Z'},'end':{'dateTime':'2026-12-03T10:00:00Z'}}
+        self.window.personal_runtime.configure({'calendar_id':'selected-calendar','timezone':'UTC'})
+        self.window.personal_assistant.next_appointment=Mock(side_effect=AssertionError('Explicit ID must not resolve another event'))
+        plan=self.window.prepare_personal_plan({'mode':'move_event','kind':'update_event','id':'e1','when':'2099-12-04 at 9 AM'})
+        self.assertEqual(plan['arguments']['calendar'],'selected-calendar')
+        self.assertTrue(all('/calendars/selected-calendar/' in url for method,url,_ in services.calls))
+
 if __name__=='__main__':unittest.main()

@@ -4,7 +4,7 @@
   "modules": [
     {
       "path": "desktop/app.py",
-      "sha256": "f78c633480c4f307fecc8a163d827cfaf3442054c9e0befd28436dda552f577f",
+      "sha256": "c6a8a0d959886ab02d67633ad8e3417d4b35141152118eb4d4ab7ce9934fb110",
       "classes": [
         "ChatWorker",
         "ModelCheckWorker",
@@ -1334,7 +1334,7 @@
     },
     {
       "path": "core/personal_assistant.py",
-      "sha256": "8f2ba0de980663d096f9bf79366580471db9d92050e8d9ecaa70db7da6637497",
+      "sha256": "bd84aba1198e5cae9e107b9016d01690c4ccac222440e64d5181d493d91b20ce",
       "classes": [
         "Suggestion",
         "PersonalAssistant"
@@ -1348,6 +1348,7 @@
         "record",
         "appointments",
         "tasks",
+        "task_priority",
         "overdue_tasks",
         "next_appointment",
         "daily_briefing",
@@ -1462,7 +1463,7 @@
     },
     {
       "path": "core/google/operations.py",
-      "sha256": "f01ea54462585190d54054f0d6631bd84dafde0bd7b9680b576afab4992324b5",
+      "sha256": "46e3633d23285eba8a157452385dcbd6f00fef12badf6b58e20e2d94a4ed8e83",
       "classes": [
         "GoogleOperations"
       ],

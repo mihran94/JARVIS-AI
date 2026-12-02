@@ -141,13 +141,22 @@ class PersonalAssistant:
         if self.services is None:
             return []
         moment = now or datetime.now()
-        return self.services.calendar_events(now=moment, days=days)
+        calendar = (self.store.get('personal:scheduling', {}) or {}).get('calendar_id', 'primary')
+        options = {'calendar_id': calendar} if calendar != 'primary' else {}
+        return self.services.calendar_events(now=moment, days=days, **options)
 
     def tasks(self, *, now=None) -> list:
         """The tasks, from Google Tasks, when it is connected."""
         if self.services is None:
             return []
-        return self.services.tasks(now=now or datetime.now())
+        task_list = (self.store.get('personal:scheduling', {}) or {}).get('task_list', '@default')
+        options = {'task_list': task_list} if task_list != '@default' else {}
+        tasks = self.services.tasks(now=now or datetime.now(), **options)
+        return sorted(tasks, key=lambda task: self.task_priority(task.identifier), reverse=True)
+
+    def task_priority(self, identifier):
+        """Owner's local priority; never invent a Google Tasks priority field."""
+        return int(self.store.get('personal:priority:' + identifier, 0) or 0)
 
     def overdue_tasks(self, *, now=None) -> list:
         """The tasks that are past their date."""

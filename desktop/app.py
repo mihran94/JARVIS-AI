@@ -6710,10 +6710,10 @@ class Window(QMainWindow):
         kind = command['kind']
         args = command.get('arguments', {})
         if command['mode'] in ('move_event', 'route'):
-            appointment = self.personal_assistant.next_appointment()
-            if appointment is None:
-                raise ValueError('No upcoming appointment is available.')
             if command['mode'] == 'route':
+                appointment = self.personal_assistant.next_appointment()
+                if appointment is None:
+                    raise ValueError('No upcoming appointment is available.')
                 origin = self.travel_origin()
                 if not origin or not appointment.location:
                     raise ValueError('A current permitted phone location and appointment destination are needed.')
@@ -6723,8 +6723,15 @@ class Window(QMainWindow):
                 args = dict(event_id=appointment.identifier, event_start=appointment.start,
                             origin=origin, destination=appointment.location, traffic=bool(command.get('traffic',False)))
             else:
-                ident = appointment.identifier if command['id'] == 'next' else command['id']
-                event = self.google_operations.event(ident)
+                ident = command['id']
+                if ident == 'next':
+                    appointment = self.personal_assistant.next_appointment()
+                    if appointment is None:
+                        raise ValueError('No upcoming appointment is available.')
+                    ident = appointment.identifier
+                event = self.google_operations.event(ident, self.personal_runtime.settings()['calendar_id'])
+                if not event.get('start', {}).get('dateTime') or not event.get('end', {}).get('dateTime'):
+                    raise ValueError('This is an all-day appointment. Review explicit dates instead of guessing its time.')
                 original = datetime.fromisoformat(event['start']['dateTime'].replace('Z', '+00:00'))
                 end = datetime.fromisoformat(event['end']['dateTime'].replace('Z', '+00:00'))
                 start = when(command['when'], datetime.now().astimezone(), self.personal_runtime.settings()['timezone'],
@@ -6806,7 +6813,7 @@ class Window(QMainWindow):
             return '\n'.join(f'{x["id"]}: {x.get("state", "scheduled")} · {x["due"]} · {x["text"]}'
                              for x in self.reminders.items()[-30:]) or 'No reminders.'
         if kind == 'pending':
-            return '\n'.join(f'{x.identifier}: {x.title} · due {x.due}' for x in self.personal_assistant.tasks()) or 'No pending tasks.'
+            return '\n'.join(f'{x.identifier}: {x.title} · due {x.due} · local priority {self.personal_assistant.task_priority(x.identifier)}' for x in self.personal_assistant.tasks()) or 'No pending tasks.'
         if kind == 'emails':
             query = self.personal_runtime.settings()['email_query']
             messages = [self.google_services.message(x['id'],body=True) for x in self.google_services.messages(query=query)]

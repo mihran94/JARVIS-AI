@@ -4,6 +4,7 @@ test_dst_spring_gap_rolls_forward_and_fall_fold_is_single (tests.test_personal_s
 test_enabled_wake_is_local_and_disable_stops_it (tests.test_personal_scheduler.SchedulerTests.test_enabled_wake_is_local_and_disable_stops_it) ... ok
 test_invalid_timezone_and_clock_are_refused (tests.test_personal_scheduler.SchedulerTests.test_invalid_timezone_and_clock_are_refused) ... ok
 test_local_and_cloud_history_share_existing_queue_storage (tests.test_personal_scheduler.SchedulerTests.test_local_and_cloud_history_share_existing_queue_storage) ... ok
+test_on_demand_reads_use_selected_calendar_list_and_local_priority (tests.test_personal_scheduler.SchedulerTests.test_on_demand_reads_use_selected_calendar_list_and_local_priority) ... ok
 test_route_cache_must_match_event_and_expiry (tests.test_personal_scheduler.SchedulerTests.test_route_cache_must_match_event_and_expiry) ... ok
 test_schedule_claim_ack_and_restart_never_replay (tests.test_personal_scheduler.SchedulerTests.test_schedule_claim_ack_and_restart_never_replay) ... ok
 test_snapshot_never_calls_maps_and_only_reads_connected_services (tests.test_personal_scheduler.SchedulerTests.test_snapshot_never_calls_maps_and_only_reads_connected_services) ... ok
@@ -44,6 +45,7 @@ test_spreadsheet_create_checks_title_and_numeric_values (tests.test_google_revie
 test_spreadsheet_range_update_reads_before_and_after (tests.test_google_reviewed_readback.GoogleReadbackTests.test_spreadsheet_range_update_reads_before_and_after) ... ok
 test_cloud_mutation_uses_exact_spoken_review_even_in_full_mode (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_cloud_mutation_uses_exact_spoken_review_even_in_full_mode) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_decline_and_mic_revoke_cannot_dispatch_google_mutations (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_decline_and_mic_revoke_cannot_dispatch_google_mutations) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
+test_explicit_appointment_reschedule_uses_selected_calendar_without_requiring_next (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_explicit_appointment_reschedule_uses_selected_calendar_without_requiring_next) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_hidden_unavailable_ui_never_claims_a_notification (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_hidden_unavailable_ui_never_claims_a_notification) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_natural_reminder_is_persisted_by_actual_command_routing (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_natural_reminder_is_persisted_by_actual_command_routing) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_real_qt_timer_presents_a_scheduled_reminder_without_a_user_request (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_real_qt_timer_presents_a_scheduled_reminder_without_a_user_request) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
@@ -54,6 +56,6 @@ test_missing_pytest_cannot_pass_a_requested_suite (tests.test_blueprint_verifier
 test_selected_phase1_files_are_present (tests.test_blueprint_verifier.BlueprintVerifierTests.test_selected_phase1_files_are_present) ... ok
 
 ----------------------------------------------------------------------
-Ran 54 tests in 0.111s
+Ran 56 tests in 0.124s
 
-OK (skipped=7)
+OK (skipped=8)

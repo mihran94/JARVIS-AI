@@ -60,6 +60,8 @@ class GoogleOperations:
             raise ValueError('Provide the exact task fields to review.')
         if kind=='create_task' and not args['values'].get('title','').strip():
             raise ValueError('Provide the task title.')
+        if kind=='prioritize_task' and (not isinstance(args.get('priority'),int) or not 0<=args['priority']<=9):
+            raise ValueError('Choose a local task priority from 0 to 9; larger numbers are more important.')
         if kind in ('create_event','update_event') and not args.get('values'):
             raise ValueError('Provide the exact appointment fields to review.')
         if kind in ('create_draft','draft_reply') and (not args.get('to') or not args.get('body')):

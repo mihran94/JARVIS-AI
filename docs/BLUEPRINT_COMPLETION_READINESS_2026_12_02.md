@@ -30,6 +30,9 @@ software installation was performed by this mission.
   sources, details, verified receipts and untrusted email suggestions. HUD v2
   design and English controls remain; common conversational replies are
   localized but unrestricted multilingual slot filling remains PARTIAL.
+- Scheduled and on-demand reads share the selected calendar/list; explicit
+  appointment IDs do not require a separate upcoming event. Local priority
+  sorts Tasks and is shown in pending-task replies.
 - Calendar/Tasks pagination and all-day/cancelled handling hardened; authorized
   plain-text email bodies and nested Docs table text can be read.
 - Only necessary HUD v2/Settings and --phase1 verifier coverage selectively
@@ -44,12 +47,12 @@ Protocol before editing. The new tests are separate from that baseline:
 
 ```text
 python -m unittest tests.test_personal_scheduler tests.test_google_reviewed_operations tests.test_personal_task_commands tests.test_google_reviewed_readback tests.test_personal_runtime_window tests.test_blueprint_verifier -v
-Ran 54 tests
+Ran 56 tests
 OK (skipped=7)
 ```
 
-**47 passed; 7 GUI tests skipped locally because PySide6 is unavailable.**
-This is not 54 passed. pytest/keyring are also absent here; nothing was installed.
+**48 passed; 8 GUI tests skipped locally because PySide6 is unavailable.**
+This is not 56 passed. pytest/keyring are also absent here; nothing was installed.
 All changed Python files compiled successfully. The new GUI cases exercise a
 real Qt timer and existing voice-review/queue flow with synthetic boundaries
 when run in the full Windows/Ubuntu CI. They are not microphone acceptance.

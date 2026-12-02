@@ -150,4 +150,17 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT status FROM jobs WHERE id=?',(item['id'],)).fetchone()[0],'scheduled')
             self.assertEqual(db.execute('SELECT kind FROM tasks WHERE id=?',(item['id'],)).fetchone()[0],'personal_reminder')
 
+    def test_on_demand_reads_use_selected_calendar_list_and_local_priority(self):
+        from core.personal_assistant import PersonalAssistant
+        calls=[]
+        services=SimpleNamespace(calendar_events=lambda **kw:calls.append(('calendar',kw)) or [],
+            tasks=lambda **kw:calls.append(('tasks',kw)) or [GoogleTask(identifier='low',title='Low'),GoogleTask(identifier='high',title='High')])
+        self.runtime.configure({'calendar_id':'selected-calendar','task_list':'selected-list'})
+        self.store.set('personal:priority:high',9)
+        assistant=PersonalAssistant(self.store,services)
+        assistant.next_appointment(now=self.now)
+        self.assertEqual([x.identifier for x in assistant.tasks(now=self.now)],['high','low'])
+        self.assertEqual(calls[0][1]['calendar_id'],'selected-calendar')
+        self.assertEqual(calls[1][1]['task_list'],'selected-list')
+
 if __name__=='__main__':unittest.main()
