@@ -44,6 +44,7 @@ from desktop.attachments import (AttachmentError, as_untrusted_context,
 from desktop.studio_inbox import StudioInboxDialog
 from memory.memory_service import MemoryService
 from core.knowledge_runtime import KnowledgeRuntime
+from core.voice_shutdown import CLOSE_JOIN_MS, SHUTDOWN_WAIT_MS
 from core.creator_task import (
     COMPLETED as CREATOR_COMPLETED,
     FAILED as CREATOR_FAILED,
@@ -52,7 +53,13 @@ from core.creator_task import (
     CreatorTaskStore,
 )
 from desktop.bridge_panel import BridgePanel
+from core.google.accounts import GoogleAccountError, GoogleAccounts, GoogleService
+from core.google.maps import MapsController
+from core.google.services import GoogleServiceError, GoogleServices
+from core.location import LocationError, LocationService
+from core.personal_assistant import PersonalAssistant
 from desktop.memory_page import MemoryPanel
+from desktop.personal_assistant_panel import PersonalAssistantPanel
 from desktop.history_backup_settings import HistoryBackupPanel
 from desktop.cybersecurity_panel import CybersecurityPanel
 from desktop.player import QuantumPlayer, is_media
@@ -709,6 +716,17 @@ class Window(QMainWindow):
         self.reminder_timer = QTimer(self)
         self.reminder_timer.timeout.connect(self.deliver_reminders)
         self.reminder_timer.start(1000)
+        # The personal assistant: the owner's Google account, the place the
+        # phone last said they were, and the day ahead. The account
+        # connection holds no token until the owner connects a service in
+        # Google's own sign-in window.
+        self.google_accounts = GoogleAccounts(self.store)
+        self.google_services = GoogleServices(self.google_accounts)
+        # The billable Google calls, inside the owner's own daily limit.
+        self.maps_controller = MapsController(self.google_services, self.google_accounts,
+                                             self.store)
+        self.location_service = LocationService(self.store)
+        self.personal_assistant = PersonalAssistant(self.store, self.google_services)
         # The voice state in the HUD is read on a timer. A timer event is
         # served before the paint events, so the HUD stays true even when
         # the animation is keeping the machine busy.
@@ -945,6 +963,12 @@ class Window(QMainWindow):
         self.prime_old_chat = old_chat
         self.prime_chat = chat
         chat.adopt_task_panels()
+        # The personal assistant lives with the other reviewed controls,
+        # in the existing conversation panels. It is a small view, not a
+        # new page and not a redesign of the HUD.
+        self.personal_assistant_panel = PersonalAssistantPanel(self)
+        chat.task_panels['Personal Assistant'] = chat.task_area.addWidget(
+            self.scroll_page(self.personal_assistant_panel))
         shell.content.addWidget(self.pages)
         chat.timeline.set_rows(self.store.tasks())
         shell.refresh_mark()
@@ -1692,6 +1716,7 @@ class Window(QMainWindow):
                 or self.defer_capcut_voice_command(text)
                 or self.prepare_spoken_capcut(text)
                 or self.prepare_spoken_calculation(text)
+                or self.handle_personal_assistant_command(text)
                 or self.prepare_spoken_provider(text)):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
@@ -1875,6 +1900,7 @@ class Window(QMainWindow):
                 self.live_voice.stop('Microphone muted. Live Voice ended.')
             self.voice_panel.audio_level.emit(0)
         self.voice_panel.refresh()
+        self.sync_microphone_button(muted)
         if not muted and self.voice_panel.consent.listening:
             if self.wake_standby and not self.overlay_voice_session:
                 self.hidden_wake_timer.start()
@@ -1884,6 +1910,25 @@ class Window(QMainWindow):
                 self.restore_startup_microphone()
         elif muted and self.wake_overlay is not None:
             self.wake_overlay.hide()
+
+    def sync_microphone_button(self, muted):
+        """Keep the on-screen microphone button on the microphone's real state.
+
+        The button is the way the owner sees whether the microphone is open.
+        It is changed by three things — the button itself, the F4 key and a
+        spoken "mute" — and only the first of them used to move it, so after
+        F4 the window said the microphone was muted in the footer while the
+        button still showed it as open. The button is set without its own
+        signal, because the state it is showing is the state that has just
+        been applied.
+        """
+        shell = getattr(self, 'prime_shell', None)
+        button = getattr(shell, 'mic_mute_button', None)
+        if button is None or button.isChecked() == bool(muted):
+            return
+        button.blockSignals(True)
+        button.setChecked(bool(muted))
+        button.blockSignals(False)
 
     def start_automatic_voice(self):
         # An existing startup preference does not grant new microphone consent.
@@ -3697,6 +3742,11 @@ class Window(QMainWindow):
                                   history_path=self.root / 'history.sqlite3')
         self.phone_wake.connect(self.receive_phone_wake, Qt.ConnectionType.QueuedConnection)
         self.bridge.bridge.wake = self.queue_phone_wake
+        # The phone may share its location, but only while the owner has
+        # allowed it. The reading is kept with the time it was taken.
+        self.bridge.bridge.set_location_allowed(
+            lambda: bool(self.location_service.permission.allowed()))
+        self.bridge.bridge.set_location_receiver(self.remember_phone_location)
         self.phone_remote_popup = QDialog(self)
         self.phone_remote_popup.setWindowTitle('Phone Remote')
         screen = self.screen().availableGeometry()
@@ -6454,6 +6504,192 @@ class Window(QMainWindow):
             return True
         self.queue_desktop_task(text, task, voice_review=True)
         return True
+
+    def open_personal_assistant(self):
+        """Open the personal assistant, in the existing conversation."""
+        self.open_section('Personal Assistant')
+        panel = getattr(self, 'personal_assistant_panel', None)
+        if panel is not None:
+            panel.refresh()
+        return panel
+
+    def remember_phone_location(self, reading):
+        """Keep a reading the paired phone sent, with the time it was taken."""
+        try:
+            location = self.location_service.from_phone(reading)
+        except ValueError:
+            return
+        self.location_service.remember(location)
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.refresh()
+
+    def handle_personal_assistant_command(self, text):
+        """The personal assistant's spoken commands.
+
+        "Where am I", "what is next", "how long until my next
+        appointment", "brief me", "show my tasks", "show my calendar",
+        and connecting or disconnecting one Google service — in English,
+        in Tamil and in Tanglish.
+
+        The answer is spoken, so the whole thing works without the
+        keyboard and without the mouse.
+        """
+        from desktop.personal_assistant_commands import (
+            BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
+            TASKS, TRAVEL_TIME, parse_personal_command,
+        )
+
+        command = parse_personal_command(text)
+        if command is None:
+            return False
+        action, detail = command
+        try:
+            reply = self.personal_assistant_reply(action, detail)
+        except (GoogleAccountError, GoogleServiceError, LocationError) as error:
+            reply = str(error)
+        except Exception as error:
+            reply = f'The personal assistant could not answer that: {error}'
+        self.show_local_system_reply(text, reply)
+        return True
+
+    def personal_assistant_reply(self, action, detail='') -> str:
+        """The answer to one personal assistant command."""
+        from desktop.personal_assistant_commands import (
+            BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
+            TASKS, TRAVEL_TIME,
+        )
+
+        assistant = self.personal_assistant
+        if action == LOCATION:
+            return self.location_reply()
+        if action in (NEXT_APPOINTMENT, TRAVEL_TIME):
+            appointment = assistant.next_appointment()
+            if appointment is None:
+                if not self.google_accounts.connected(GoogleService.CALENDAR):
+                    return ('Google Calendar is not connected. Connect it in the Personal '
+                            'Assistant panel first.')
+                return 'There is no appointment on the calendar.'
+            if action == TRAVEL_TIME:
+                return self.travel_time_reply(appointment)
+            return f'{appointment.title} is at {appointment.when()}.'
+        if action == BRIEFING:
+            briefing = assistant.daily_briefing(location=self.location_service.last())
+            return briefing['text']
+        if action == TASKS:
+            if not self.google_accounts.connected(GoogleService.TASKS):
+                return 'Google Tasks is not connected. Connect it in the Personal Assistant panel first.'
+            tasks = assistant.tasks()
+            if not tasks:
+                return 'There are no tasks.'
+            return '; '.join(task.title for task in tasks[:10])
+        if action == CALENDAR:
+            if not self.google_accounts.connected(GoogleService.CALENDAR):
+                return 'Google Calendar is not connected. Connect it in the Personal Assistant panel first.'
+            events = assistant.appointments(days=1)
+            if not events:
+                return 'Nothing is on the calendar today.'
+            return '; '.join(f'{event.title} at {event.when()}' for event in events[:8])
+        if action == CONNECT:
+            request = self.google_accounts.begin(detail)
+            url = self.google_accounts.authorization_url(request)
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl(url))
+            return (f'I have opened {detail.label()} in your browser. Sign in there and allow '
+                    'the one permission it asks for. Nothing is sent to Google until you do.')
+        if action == DISCONNECT:
+            self.google_accounts.revoke(detail)
+            return f'{detail.label()} is disconnected.'
+        return 'That is not something the personal assistant can do.'
+
+    def travel_time_reply(self, appointment):
+        """How long the way takes, when the owner has allowed a Maps key.
+
+        The estimate is only made when the owner's own key is set, the
+        Maps service is connected, and the daily call limit has room.
+        Without any of those the tree says the journey time is not known,
+        and no call is made.
+        """
+        controller = getattr(self, 'maps_controller', None)
+        if controller is None:
+            return (f'{appointment.title} is at {appointment.when()}. The journey time '
+                    'is not known, because no route has been estimated.')
+        try:
+            origin = self.travel_origin()
+            destination = appointment.location or ''
+            if not origin or not destination:
+                raise GoogleServiceError(
+                    'The place you are and the place you are going to are both '
+                    'needed for a route.')
+            estimate = controller.travel_time(origin=origin, destination=destination)
+        except (GoogleServiceError, GoogleAccountError) as error:
+            return f'{appointment.title} is at {appointment.when()}. {error}'
+        minutes = max(1, int(round(estimate.get('seconds', 0) / 60)))
+        return (f'{appointment.title} is at {appointment.when()}. The journey takes '
+                f'about {minutes} minutes by {estimate.get("mode", "driving")}.')
+
+    def travel_origin(self):
+        """Where the owner is, as the route service wants it."""
+        try:
+            location = self.location_service.last()
+        except Exception:
+            return ''
+        if location is None:
+            return ''
+        return f'{location.latitude},{location.longitude}'
+
+    def location_reply(self) -> str:
+        """Where the owner is, and how sure of it we are.
+
+        The phone is asked first, once, on the owner's own device. The
+        computer's own place and the network's guess are only used when
+        the phone did not answer, and each of them says which one it is.
+        """
+        service = self.location_service
+        phone = None
+        try:
+            phone = self.ask_paired_phone_for_location()
+        except Exception:
+            phone = None
+        if phone is not None:
+            location = service.from_phone(phone)
+        else:
+            try:
+                location = service.current()
+            except LookupError:
+                return ('There is no location to give. Ask your phone, or allow the '
+                        'location in the Personal Assistant panel.')
+        return service.describe(location)
+
+    def ask_paired_phone_for_location(self, *, timeout: float = 25.0):
+        """Ask the paired phone where the owner is, once.
+
+        The phone is asked over the bridge's own authenticated channel. It
+        is one request, on the owner's device, in the foreground: nothing
+        is tracked in the background.
+        """
+        bridge = getattr(self, 'bridge', None)
+        server = getattr(bridge, 'bridge', None) if bridge is not None else None
+        jobs = getattr(server, '_jobs', None) if server is not None else None
+        if jobs is None:
+            return None
+        import json
+        import time as clock
+
+        job = jobs.submit('LOCATION', 'Where is the owner right now?', '{}', False)
+        deadline = clock.monotonic() + timeout
+        while clock.monotonic() < deadline:
+            current = jobs.get(job.id)
+            if current is not None and current.state == 'SUCCEEDED' and current.outputs:
+                try:
+                    return json.loads(current.outputs[0])
+                except ValueError:
+                    return None
+            if current is not None and current.state in ('FAILED', 'CANCELLED'):
+                return None
+            clock.sleep(0.25)
+        return None
 
     def finish_chat_launch(self, approved):
         self.clear_voice_desktop_approval()
@@ -9529,6 +9765,17 @@ class Window(QMainWindow):
         self.restart_requested = True
         self.request_exit()
 
+    def shutdown_voice_workers(self, milliseconds=SHUTDOWN_WAIT_MS):
+        """Stop the voice threads and wait for them to be gone.
+
+        Any code that destroys the window has to call this first: a
+        QThread that is destroyed while it is still running aborts the
+        process with "QThread: Destroyed while thread is still
+        running". It returns False when a worker would not stop inside
+        the bound.
+        """
+        return self.voice_panel.shutdown(milliseconds)
+
     def closeEvent(self, event):
         self.cancel_voice_desktop_approval('The JARVIS window was closed.')
         self.browser_provider.shutdown()
@@ -9585,34 +9832,57 @@ class Window(QMainWindow):
                     self.voice_panel.stop_voice()
             self.statusBar().showMessage('Waiting for the current task to exit safely…')
             if voice_running:
-                # Native audio adapters can outlive a bounded wait. Keep the
-                # window and its threads alive, without blocking the UI loop.
-                self.voice_exit_timer.start()
+                # A QThread that is destroyed while it is still running
+                # aborts the whole process. The window may be destroyed
+                # right after this close, so the voice thread is given a
+                # short, bounded chance to finish and be joined first.
+                self.voice_panel.wait_for_workers(CLOSE_JOIN_MS)
+                if self.voice_workers_running():
+                    # Native audio adapters can outlive a bounded wait. Keep the
+                    # window and its threads alive, without blocking the UI loop.
+                    self.voice_exit_timer.start()
+                    event.ignore()
+                    return
+                if not work_running:
+                    self.finish_close(event)
+                    return
             event.ignore()
         else:
-            self.voice_exit_timer.stop()
-            self.prime_chat.web_panel.close()
-            self.prime_shell.close_drawer()
-            self.prime_shell.clock_timer.stop()
-            self.prime_chat.weather_timer.stop()
-            self.prime_chat.weather_visual.timer.stop()
-            for timer in (self.timer, self.system_timer, self.maintenance_timer,
-                          self.voice_hud_timer, self.reminder_timer,
-                          self.launch_timer, self.desktop_task_timer,
-                          self.hidden_wake_timer, self.voice_approval_timer):
-                timer.stop()
-            if self.news_panel is not None:
-                self.news_panel.disable_schedule()
-            self.voice_rearm_timer.stop()
-            self.hands_free_voice.setChecked(False)
-            self.voice_panel.stop_voice()
-            self.voice_panel.wait_for_workers()
-            self.bridge.listener.stop()
-            if getattr(self, 'hotkey', None) is not None:
-                self.hotkey.unregister()
-            if self.omega is not None:
-                self.omega.shutdown()
-            event.accept()
+            self.finish_close(event)
+
+    def voice_workers_running(self) -> bool:
+        """Whether a voice thread is still running."""
+        return any(worker is not None and worker.isRunning()
+                   for worker in (self.voice_panel.worker,
+                                  self.voice_panel.speaker_worker))
+
+    def finish_close(self, event):
+        """The last of the close: everything is stopped, the window goes."""
+        self.voice_exit_timer.stop()
+        self.prime_chat.web_panel.close()
+        self.prime_shell.close_drawer()
+        self.prime_shell.clock_timer.stop()
+        self.prime_chat.weather_timer.stop()
+        self.prime_chat.weather_visual.timer.stop()
+        for timer in (self.timer, self.system_timer, self.maintenance_timer,
+                      self.voice_hud_timer, self.reminder_timer,
+                      self.launch_timer, self.desktop_task_timer,
+                      self.hidden_wake_timer, self.voice_approval_timer):
+            timer.stop()
+        if self.news_panel is not None:
+            self.news_panel.disable_schedule()
+        self.voice_rearm_timer.stop()
+        self.hands_free_voice.setChecked(False)
+        # The voice threads are joined here, not merely asked to stop.
+        # A QThread that is destroyed while it is still running aborts
+        # the whole process.
+        self.voice_panel.shutdown()
+        self.bridge.listener.stop()
+        if getattr(self, 'hotkey', None) is not None:
+            self.hotkey.unregister()
+        if self.omega is not None:
+            self.omega.shutdown()
+        event.accept()
 
 
 def voice_runtime_smoke_test():
