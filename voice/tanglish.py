@@ -81,8 +81,9 @@ WORDS = {
     'kurrupu': 'குறிப்பு', 'kurruppu': 'குறிப்பு',
     'vaanga': 'வாங்க', 'vaangunga': 'வாங்குங்க', 'vaangungal': 'வாங்குங்க',
     'va': 'வா', 'po': 'போ', 'na': 'ந', 'ka': 'க', 'pa': 'ப', 'la': 'ல',
+    'oru': 'ஒரு', 'enna': 'என்ன',
     'venna': 'வேண்டும்', 'vennum': 'வேண்டும்', 'vennunga': 'வேண்டுங்க',
-    'pannunga': 'பண்ணுங்க', 'pannungal': 'பண்ணுங்க', 'panlunga': 'பண்ணுங்க',
+    'pannu': 'பண்ணு', 'pannunga': 'பண்ணுங்க', 'pannungal': 'பண்ணுங்க', 'panlunga': 'பண்ணுங்க',
     'seiyunga': 'செய்யுங்க', 'seiyungal': 'செய்யுங்க', 'seivunga': 'செய்யுங்க',
     'seiyvanum': 'செய்யவும்', 'seivadhu': 'செய்வது',
     'thodunga': 'தொடங்கு', 'thodungunga': 'தொடங்குங்க', 'thodungal': 'தொடங்குங்க',
@@ -102,6 +103,7 @@ WORDS = {
     'kannu': 'கண்ணு', 'kannukku': 'கண்ணுக்கு', 'kannukkul': 'கண்ணுக்குள்',
     'thooru': 'தூரு', 'thoongu': 'தூங்கு', 'thooram': 'தூரம்',
     'sollunga': 'சொல்லுங்க', 'sollungal': 'சொல்லுங்க', 'sollala': 'சொல்ல',
+    'sollu': 'சொல்லு', 'sollal': 'சொல்லல்',
     'podhu': 'பொது', 'podhuvum': 'பொதுவும்', 'mattum': 'மட்டும்',
     'kondu': 'கொண்டு', 'kond': 'கொண்ட', 'konduro': 'கொண்டு',
     'sunniyavargal': 'சுண்ணியவர்கள்', 'thambi': 'தம்பி', 'thangachi': 'தங்காசி',
@@ -109,11 +111,24 @@ WORDS = {
     'kaalai': 'காலை', 'ippadi seyal': 'இப்படி செயல்',
     'aagum': 'ஆகும்', 'aagum': 'ஆகும்', 'naagum': 'நாகும்',
     'konjam': 'சற்று', 'konjam': 'சற்று',
-    'illai': 'இல்லை', 'irukku': 'இருக்கு', 'irundhu': 'இருந்து',
+    'illai': 'இல்லை', 'illa': 'இல்ல',
+    'irukku': 'இருக்கு', 'irukke': 'இருக்கே', 'irundhu': 'இருந்து',
+    'irukkenal': 'இருக்கேண்டல்', 'namakku': 'நமக்கு',
+    'naalu': 'நாளு', 'naalukku': 'நாளுக்கு',
+    'mudiyum': 'முடியும்', 'mudiyuma': 'முடியுமா',
+    'kaanu': 'கானு', 'aanu': 'ஆனு', 'thaani': 'தானி', 'engal': 'எங்கல்',
+    'namma': 'நம்மா', 'unna': 'உன்னா', 'nikka': 'நிக்கா', 'rendu': 'ரெண்டு',
     'naan pesuren': 'நான் பேசுறேன்', 'sollunga': 'சொல்லுங்க',
 }
 
 #: The words that show a sentence is Tamil written in Latin letters.
+#:
+#: The list holds words that are unmistakably Tamil when they are written
+#: in Latin letters. It is kept in step with the conversation language
+#: policy in `core/language_policy.py`, so that the same sentence is not
+#: Tanglish for one part of JARVIS and English for another. The words that
+#: are also ordinary English are not here, and the policy leaves them out
+#: of its own list too.
 TANGLISH_MARKERS = frozenset((
     'vanakkam', 'nanban', 'nanba', 'naan', 'nee', 'neenga', 'appa', 'amma',
     'epdi', 'eppadi', 'enga', 'eppo', 'indru', 'naalai', 'nungali', 'ungal',
@@ -123,6 +138,9 @@ TANGLISH_MARKERS = frozenset((
     'pattu', 'ippadi', 'naanum', 'ungalukku', 'vaali', 'mattum', 'podhu',
     'neer', 'kudi', 'thambi', 'akka', 'appu', 'po', 'va', 'na', 'ka', 'pa',
     'illai', 'irukku', 'aagum', 'konjam', 'appadi', 'vaal', 'nala',
+    'pannu', 'sollu', 'solla', 'oru', 'enna', 'mudiyum', 'mudiyuma',
+    'illa', 'namakku', 'naalu', 'kaanu', 'aanu', 'thaani', 'engal',
+    'namma', 'unna', 'nikka', 'rendu', 'irukkenal', 'naal', 'sollal',
 ))
 
 

@@ -229,6 +229,42 @@ def test_automation_route_closes_settings_and_opens_the_existing_chat_panel(tmp_
         app.processEvents()
 
 
+def test_menu_automation_opens_the_existing_pc_control_page(tmp_path):
+    """The Automation entry of the visible menu opens the PC Control page.
+
+    The same route was covered through the Settings entry. This one is
+    the route the owner actually uses: the JARVIS menu, the Automation
+    button, and the PC Control page in the conversation.
+    """
+    from desktop.app import Window
+
+    app = QApplication.instance() or QApplication([])
+    window = Window(tmp_path)
+    try:
+        window.show()
+        app.processEvents()
+        shell = window.prime_shell
+        entry = shell.menu_items['PC Control']
+        assert entry.text() == 'Automation'
+        assert entry.isEnabled()
+
+        shell.show_drawer('menu')
+        app.processEvents()
+        entry.click()
+        app.processEvents()
+
+        assert window.pages.currentWidget() is window.prime_chat
+        assert window.prime_chat.task_area.currentIndex() == window.prime_chat.task_panels['PC Control']
+        # The page that is open is the PC Control one, in the conversation
+        # and not in a window of its own.
+        assert window.prime_chat.task_area.currentWidget() is not None
+        assert window.prime_shell.drawer.isVisible() is False
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
 def test_open_file_and_folder_use_distinct_pickers_and_require_approval(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QPushButton
     from desktop.app import Window
