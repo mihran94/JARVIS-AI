@@ -197,7 +197,8 @@ found **two real defects**:
   the JARVIS menu, and only then the Emergency stop.
 
 The checks that touch the microphone button, the drawer and the stop — 189 of
-them — pass with both fixes.
+them — pass with both fixes, and the whole tree on that branch is
+**2,894 passed, 54 skipped, 0 failed** (24 m 57 s).
 
 ---
 
