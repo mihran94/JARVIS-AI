@@ -512,6 +512,10 @@ class Window(QMainWindow):
         self.vault = Vault()
         self.gateway = Gateway(self.policy, self.store)
         self.queue = TaskQueue(self.store, self.gateway)
+        # chat_page builds the Personal Assistant view before the late Google
+        # service setup. Its schedule controls need the local runtime now.
+        from core.personal_runtime import PersonalRuntime
+        self.personal_runtime = PersonalRuntime(self.store, self.reminders, self.queue)
         self.workflows = WorkflowQueue(self.store, self.gateway)
         # The on-device model that answers most of the work, and the
         # router that decides when one step of a mission needs Gemini.
@@ -729,9 +733,7 @@ class Window(QMainWindow):
                                              self.store)
         self.location_service = LocationService(self.store)
         self.personal_assistant = PersonalAssistant(self.store, self.google_services)
-        from core.personal_runtime import PersonalRuntime
         from core.google.operations import GoogleOperations
-        self.personal_runtime = PersonalRuntime(self.store, self.reminders, self.queue)
         self.google_operations = GoogleOperations(self.google_services, self.store, self.maps_controller)
         self._personal_sync_worker = None
         self._personal_sync_due = 0.0

@@ -4,7 +4,7 @@
   "modules": [
     {
       "path": "desktop/app.py",
-      "sha256": "d571993172b6d085e0e00183b46ef183180bbb0d517b4454255807324069c8ad",
+      "sha256": "f771013c8015c0e50147a703759f9bcd8a455b1cd5cd0467409b8434a485fed6",
       "classes": [
         "ChatWorker",
         "ModelCheckWorker",

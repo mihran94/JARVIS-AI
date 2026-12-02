@@ -1,0 +1,10 @@
+Observed failed candidate: 90345e3cc0164cd8770e9deffe42876cc28a0bce
+Public Ubuntu CI job: https://github.com/mihran94/JARVIS-AI/actions/runs/46926024000/job/143621001317
+
+2026-12-02T16:38:45.4462583Z >       values = window_ref.personal_runtime.settings()
+2026-12-02T16:38:45.4463095Z E       AttributeError: 'Window' object has no attribute 'personal_runtime'
+2026-12-02T16:38:46.0255195Z 312 failed, 2558 passed, 34 skipped, 279 errors in 502.04s (0:08:22)
+
+Cause: new scheduling widgets were constructed by chat_page before the late Google runtime setup.
+Correction: initialize the local PersonalRuntime immediately after the existing reminder and task queue, before building any views. Google setup remains late as before.
+This failed candidate is not final-head evidence. The focused real-Qt constructor/routing tests and full exact-head checks must pass on the corrected candidate; see PR #150.

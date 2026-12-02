@@ -69,6 +69,13 @@ head's full Windows/Ubuntu/Protocol checks are at PR #150; the final response
 and PR description record the observed result. A pending/red run is not
 replaced by the baseline green result.
 
+The first candidate `90345e3` failed full Ubuntu CI: 312 failed, 2558 passed,
+34 skipped and 279 setup errors. The shared cause was scheduling widgets reading
+PersonalRuntime before it existed. Runtime initialization was moved before
+view construction; no failing tests were disabled. The original safe excerpt
+is retained as `evidence/blueprint-completion/ci-startup-regression.txt`. Only
+corrected-head checks count toward readiness.
+
 Safe logs and source inventory: `evidence/blueprint-completion/`.
 Dependency versions here are Linux observations; they do not prove the owner's
 Windows requirements. No new GUI screenshot could be taken here without Qt.
