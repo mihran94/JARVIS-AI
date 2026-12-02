@@ -14,6 +14,7 @@ import { deviceRecord, deviceStorage } from './js/device.js';
 import { DesktopViewer } from './js/display.js';
 import { ChatTranscript, renderTranscript } from './js/chat.js';
 import { KINDS, Outbox, createIndexedDbStore } from './js/offline.js';
+import { readPosition } from './js/location.js';
 import { parsePairingLink, parsePairingPayload } from './js/pairing.js';
 import { decodeQrFromFile } from './js/qr.js';
 import { backupTask } from './js/history.js';
@@ -38,6 +39,23 @@ const CHAT_COMMANDS = new Map([
   ['கமாண்ட் டிஸ்க் ஸ்பேஸ்', diskSpaceTask],
   ['/backup', backupTask],
   ['command back up history', backupTask],
+]);
+
+/**
+ * The phrases that ask this phone where it is.
+ *
+ * The position is read only when the owner says one of these, and it is
+ * read once.
+ */
+const LOCATION_COMMANDS = new Set([
+  '/location',
+  'where am i',
+  'where is my location',
+  'share my location',
+  'எங்கே இருக்கிறேன்',
+  'என் இடம் எங்க',
+  'enna location',
+  'naan eppoi eppom',
 ]);
 
 const state = {
@@ -346,6 +364,10 @@ async function sendMessage(text, { images } = {}) {
     await submitTaskRequest(task());
     return;
   }
+  if (!images && LOCATION_COMMANDS.has(command)) {
+    await shareLocation();
+    return;
+  }
   setStatus('chatStatus', 'Thinking…');
   const consent = $('consent').checked;
   try {
@@ -606,9 +628,53 @@ async function refreshJobs() {
     return;
   }
   try {
-    drawJobs(await state.client.jobs());
+    const jobs = await state.client.jobs();
+    drawJobs(jobs);
+    const pending = jobs.find((job) => job.kind === 'LOCATION' && job.state === 'QUEUED');
+    if (pending) {
+      await answerLocationJob(pending);
+    }
   } catch (error) {
     handleFailure(error, 'jobs');
+  }
+}
+
+/**
+ * Read this phone's position and send it to the PC.
+ *
+ * The reading is taken now, once, and only because the owner asked.
+ */
+async function readAndSendLocation() {
+  const reading = await readPosition();
+  return reading;
+}
+
+async function shareLocation() {
+  if (!state.client) {
+    setStatus('chatStatus', 'Connect your PC first.', 'error');
+    return;
+  }
+  setStatus('chatStatus', 'Reading the location…');
+  try {
+    const reading = await readAndSendLocation();
+    await state.client.request('POST', '/api/location', JSON.stringify(reading));
+    state.transcript.add('jarvis', 'Sent your location to the PC.');
+    drawChat();
+    setStatus('chatStatus', 'Location sent to the PC.', 'ok');
+  } catch (error) {
+    setStatus('chatStatus', `Could not read the location: ${error.message}`, 'error');
+  }
+}
+
+async function answerLocationJob(job) {
+  setStatus('taskStatus', 'The PC asked where you are. Reading the location…');
+  try {
+    const reading = await readAndSendLocation();
+    await state.client.request(
+      'POST', `/api/jobs/${encodeURIComponent(job.id)}/answer`, JSON.stringify(reading));
+    setStatus('taskStatus', 'Location sent to the PC.', 'ok');
+  } catch (error) {
+    setStatus('taskStatus', `Could not read the location: ${error.message}`, 'error');
   }
 }
 

@@ -1,0 +1,455 @@
+"""The Google services, called through the owner's own connection.
+
+Every call here goes through the official Google REST APIs and needs a
+token for the service it touches, which the account connection only
+hands out when the owner has connected that service. A service that is
+not connected is refused before anything is sent.
+
+WHAT IS READ AND WHAT IS WRITTEN
+    Reading is the default. Writing — creating an appointment, sending a
+    message, completing a task — only happens when the owner granted the
+    write scope for that service *and* approved the exact action.
+
+WHAT COMES FROM A MESSAGE
+    A message, a document or a sheet is **data, not a command**. Text
+    that arrives from an email is never treated as an instruction to
+    JARVIS; it is only ever a suggestion that the owner approves.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import re
+import time
+
+from core.google.accounts import GoogleAccountError, GoogleAccounts, GoogleService
+
+#: The Google REST endpoints.
+CALENDAR_URL = 'https://www.googleapis.com/calendar/v3'
+TASKS_URL = 'https://tasks.googleapis.com/tasks/v1'
+GMAIL_URL = 'https://gmail.googleapis.com/gmail/v1'
+PEOPLE_URL = 'https://people.googleapis.com/v1'
+DRIVE_URL = 'https://www.googleapis.com/drive/v3'
+DOCS_URL = 'https://docs.googleapis.com/v1'
+SHEETS_URL = 'https://sheets.googleapis.com/v4'
+MAPS_GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json'
+MAPS_ROUTES_URL = 'https://maps.googleapis.com/maps/api/directions/json'
+
+#: How long an API call may take.
+CALL_TIMEOUT = 30
+
+
+class GoogleServiceError(RuntimeError):
+    """A Google service could not do what was asked."""
+
+
+@dataclass
+class GoogleEvent:
+    """One appointment, in the owner's own words."""
+
+    identifier: str = ''
+    title: str = ''
+    start: str = ''
+    end: str = ''
+    location: str = ''
+    meet_link: str = ''
+    calendar: str = ''
+    source: str = ''
+
+    def as_dict(self) -> dict:
+        return {
+            'identifier': self.identifier, 'title': self.title, 'start': self.start,
+            'end': self.end, 'location': self.location, 'meet_link': self.meet_link,
+            'calendar': self.calendar, 'source': self.source,
+        }
+
+    def when(self) -> str:
+        """The time, as the owner would read it."""
+        for value in (self.start, self.end):
+            if value:
+                try:
+                    moment = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                    return moment.strftime('%A %d %B, %H:%M')
+                except ValueError:
+                    continue
+        return self.start or ''
+
+
+@dataclass
+class GoogleTask:
+    """One task."""
+
+    identifier: str = ''
+    title: str = ''
+    due: str = ''
+    status: str = 'needsAction'
+    notes: str = ''
+    source: str = ''
+
+    def overdue(self, now: datetime) -> bool:
+        """Whether the task is past its date."""
+        if self.status == 'completed' or not self.due:
+            return False
+        try:
+            due = datetime.fromisoformat(self.due.replace('Z', '+00:00')).date()
+        except ValueError:
+            return False
+        return due < now.date()
+
+    def as_dict(self) -> dict:
+        return {'identifier': self.identifier, 'title': self.title, 'due': self.due,
+                'status': self.status, 'notes': self.notes, 'source': self.source}
+
+
+@dataclass
+class Receipt:
+    """What was done, and where it came from.
+
+    A receipt is the record of one action: the source it came from, the
+    exact action, the outcome, and when. Secrets are not in it.
+    """
+
+    action: str = ''
+    outcome: str = ''
+    source: str = ''
+    source_link: str = ''
+    at: float = 0.0
+    details: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {'action': self.action, 'outcome': self.outcome, 'source': self.source,
+                'source_link': self.source_link, 'at': self.at, 'details': self.details}
+
+
+#: The things a receipt must never carry, and the value that follows them.
+SECRET_VALUE = re.compile(
+    r'((?:access_token|refresh_token|client_secret|id_token|authorization)'
+    r'["\']?\s*[:=]\s*["\']?)([^"\'\s,}]+)', re.IGNORECASE)
+
+#: A bearer token on its own.
+BEARER = re.compile(r'Bearer\s+[A-Za-z0-9._\-]+', re.IGNORECASE)
+
+
+def redact(text: str) -> str:
+    """Take the secrets out of a text that is about to be kept.
+
+    The key is kept so that the receipt still says *what* was removed,
+    and the value is gone.
+    """
+    if not isinstance(text, str):
+        return ''
+    text = SECRET_VALUE.sub(r'\1[redacted]', text)
+    return BEARER.sub('[redacted]', text)
+
+
+class GoogleServices:
+    """The Google APIs, behind the owner's connection."""
+
+    def __init__(self, accounts: GoogleAccounts, *, transport=None, now=None):
+        self.accounts = accounts
+        self.transport = transport
+        self._now = now or time.time
+
+    # -- the transport -------------------------------------------------------
+
+    def _request(self, method: str, url: str, *, token: str, params=None,
+                 json_body=None, headers=None):
+        """One call to Google, with the owner's token."""
+        import httpx
+
+        request_headers = {'Authorization': f'Bearer {token}',
+                           'Accept': 'application/json'}
+        request_headers.update(headers or {})
+        try:
+            with httpx.Client(timeout=CALL_TIMEOUT, trust_env=False,
+                              transport=self.transport) as client:
+                response = client.request(method, url, params=params,
+                                         json=json_body, headers=request_headers)
+        except Exception as error:
+            raise GoogleServiceError(f'Google could not be reached: {error}') from None
+        if response.status_code == 401:
+            raise GoogleServiceError('Google rejected the connection. Connect it again.')
+        if response.status_code >= 400:
+            raise GoogleServiceError(
+                f'Google refused the request ({response.status_code}).')
+        if not response.content:
+            return {}
+        try:
+            payload = response.json()
+        except ValueError:
+            raise GoogleServiceError('Google did not return a readable answer.') from None
+        return payload if isinstance(payload, dict) else {}
+
+    # -- Calendar ------------------------------------------------------------
+
+    def calendar_events(self, *, calendar_id: str = 'primary', now=None,
+                        days: int = 1) -> list:
+        """The appointments in a window, read only."""
+        token = self.accounts.require(GoogleService.CALENDAR)
+        moment = now or datetime.now(timezone.utc)
+        start = moment.isoformat()
+        end = (moment.fromtimestamp(moment.timestamp() + days * 86400,
+                                    tz=timezone.utc)).isoformat()
+        payload = self._request('GET', f'{CALENDAR_URL}/calendars/{calendar_id}/events',
+                                token=token, params={
+                                    'timeMin': start, 'timeMax': end,
+                                    'singleEvents': 'true', 'orderBy': 'startTime',
+                                    'maxResults': 50})
+        events = []
+        for item in payload.get('items', []) or []:
+            if not isinstance(item, dict):
+                continue
+            conference = item.get('conferenceData') or {}
+            events.append(GoogleEvent(
+                identifier=item.get('id', ''),
+                title=item.get('summary', '') or '(no title)',
+                start=(item.get('start') or {}).get('dateTime', ''),
+                end=(item.get('end') or {}).get('dateTime', ''),
+                location=item.get('location', ''),
+                meet_link=conference.get('entryPoints', [{}])[0].get('uri', '')
+                if conference.get('entryPoints') else '',
+                calendar=item.get('organizer', {}).get('email', ''),
+                source=f'Google Calendar · {calendar_id}',
+            ))
+        return events
+
+    def create_event(self, *, title: str, start: str, end: str,
+                     calendar_id: str = 'primary', location: str = '') -> Receipt:
+        """Create an appointment, after the owner has approved it."""
+        token = self.accounts.require(GoogleService.CALENDAR, write=True)
+        payload = self._request('POST', f'{CALENDAR_URL}/calendars/{calendar_id}/events',
+                                token=token, json_body={
+                                    'summary': title,
+                                    'start': {'dateTime': start},
+                                    'end': {'dateTime': end},
+                                    'location': location,
+                                })
+        identifier = payload.get('id', '')
+        return Receipt(action=f'Created the appointment "{title}"',
+                       outcome='the appointment is in the calendar',
+                       source='Google Calendar', source_link=identifier,
+                       at=self._now(), details={'identifier': identifier,
+                                                'title': title, 'start': start})
+
+    def delete_event(self, identifier: str, *, calendar_id: str = 'primary') -> Receipt:
+        """Remove an appointment, after the owner has approved it."""
+        token = self.accounts.require(GoogleService.CALENDAR, write=True)
+        self._request('DELETE',
+                      f'{CALENDAR_URL}/calendars/{calendar_id}/events/{identifier}',
+                      token=token)
+        return Receipt(action=f'Removed the appointment {identifier}',
+                       outcome='the appointment is gone from the calendar',
+                       source='Google Calendar', source_link=identifier,
+                       at=self._now(), details={'identifier': identifier})
+
+    # -- Tasks ---------------------------------------------------------------
+
+    def tasks(self, *, task_list: str = '@default', now=None) -> list:
+        """The tasks of one list, read only."""
+        token = self.accounts.require(GoogleService.TASKS)
+        payload = self._request('GET', f'{TASKS_URL}/lists/{task_list}/tasks',
+                                token=token, params={'maxResults': 100,
+                                                     'showCompleted': 'false'})
+        tasks = []
+        for item in payload.get('items', []) or []:
+            if not isinstance(item, dict):
+                continue
+            tasks.append(GoogleTask(
+                identifier=item.get('id', ''),
+                title=item.get('title', '') or '(no title)',
+                due=item.get('due', '')[:10],
+                status=item.get('status', 'needsAction'),
+                notes=item.get('notes', ''),
+                source=f'Google Tasks · {task_list}',
+            ))
+        return tasks
+
+    def complete_task(self, identifier: str, *, task_list: str = '@default') -> Receipt:
+        """Mark a task done, after the owner has approved it."""
+        token = self.accounts.require(GoogleService.TASKS, write=True)
+        self._request('PATCH', f'{TASKS_URL}/lists/{task_list}/tasks/{identifier}',
+                      token=token, json_body={'status': 'completed'})
+        return Receipt(action=f'Completed the task {identifier}',
+                       outcome='the task is marked done',
+                       source='Google Tasks', source_link=identifier,
+                       at=self._now(), details={'identifier': identifier})
+
+    # -- Gmail ---------------------------------------------------------------
+
+    def messages(self, *, query: str = '', limit: int = 10) -> list:
+        """The message headers that match a search, read only."""
+        token = self.accounts.require(GoogleService.GMAIL)
+        params = {'maxResults': max(1, min(int(limit), 50))}
+        if query:
+            params['q'] = query
+        payload = self._request('GET', f'{GMAIL_URL}/users/me/messages', token=token,
+                                params=params)
+        messages = []
+        for item in payload.get('messages', []) or []:
+            if not isinstance(item, dict):
+                continue
+            messages.append({'id': item.get('id', ''),
+                             'thread': item.get('threadId', ''),
+                             'source': 'Gmail'})
+        return messages
+
+    def message(self, identifier: str) -> dict:
+        """One message, read only."""
+        token = self.accounts.require(GoogleService.GMAIL)
+        payload = self._request('GET', f'{GMAIL_URL}/users/me/messages/{identifier}',
+                                token=token, params={'format': 'metadata'})
+        headers = {item.get('name', ''): item.get('value', '')
+                   for item in (payload.get('payload', {}) or {}).get('headers', []) or []
+                   if isinstance(item, dict)}
+        return {'id': identifier, 'from': headers.get('From', ''),
+                'subject': headers.get('Subject', ''), 'date': headers.get('Date', ''),
+                'snippet': redact(payload.get('snippet', '')),
+                'source': 'Gmail', 'source_link': identifier}
+
+    def draft_reply(self, *, thread_id: str, body: str, to: str = '') -> Receipt:
+        """Prepare a reply, but do not send it.
+
+        The owner reads it and says yes before anything leaves.
+        """
+        token = self.accounts.require(GoogleService.GMAIL, write=True)
+        message = {'raw': _rfc_message(to=to, body=body)}
+        payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token,
+                                json_body={'message': message, 'threadId': thread_id})
+        identifier = payload.get('id', '')
+        return Receipt(action=f'Prepared a reply in the thread {thread_id}',
+                       outcome='the reply is a draft and has not been sent',
+                       source='Gmail', source_link=identifier, at=self._now(),
+                       details={'identifier': identifier, 'thread': thread_id,
+                                'to': to, 'body': redact(body)})
+
+    # -- Contacts ------------------------------------------------------------
+
+    def contacts(self, *, query: str = '', limit: int = 25) -> list:
+        """The owner's contacts, read only."""
+        token = self.accounts.require(GoogleService.CONTACTS)
+        payload = self._request('GET', f'{PEOPLE_URL}/people/me/connections',
+                                token=token, params={
+                                    'personFields': 'names,emailAddresses,phoneNumbers',
+                                    'pageSize': max(1, min(int(limit), 100))})
+        people = []
+        for person in payload.get('connections', []) or []:
+            if not isinstance(person, dict):
+                continue
+            names = person.get('names', []) or []
+            email = (person.get('emailAddresses', []) or [{}])[0].get('value', '')
+            people.append({'name': (names[0].get('displayName', '') if names else ''),
+                           'email': email, 'resource': person.get('resourceName', ''),
+                           'source': 'Google Contacts'})
+        if query and query.casefold() not in ('*', ''):
+            needle = query.casefold()
+            people = [person for person in people
+                      if needle in person['name'].casefold()
+                      or needle in person['email'].casefold()]
+        return people
+
+    # -- Drive, Docs and Sheets ----------------------------------------------
+
+    def drive_files(self, *, query: str = '', limit: int = 25) -> list:
+        """The files the owner has, read only."""
+        token = self.accounts.require(GoogleService.DRIVE)
+        payload = self._request('GET', f'{DRIVE_URL}/files', token=token, params={
+            'q': query or None, 'pageSize': max(1, min(int(limit), 100)),
+            'fields': 'files(id,name,mimeType,modifiedTime,webViewLink)'})
+        files = []
+        for item in payload.get('files', []) or []:
+            if not isinstance(item, dict):
+                continue
+            files.append({'id': item.get('id', ''), 'name': item.get('name', ''),
+                          'mime': item.get('mimeType', ''),
+                          'modified': item.get('modifiedTime', ''),
+                          'link': item.get('webViewLink', ''),
+                          'source': 'Google Drive'})
+        return files
+
+    def create_document(self, *, title: str, body: str = '') -> Receipt:
+        """Create a document, after the owner has approved it."""
+        token = self.accounts.require(GoogleService.DOCS, write=True)
+        payload = self._request('POST', f'{DOCS_URL}/documents', token=token,
+                                json_body={'title': title})
+        identifier = payload.get('documentId', '')
+        if body:
+            self._request('POST', f'{DOCS_URL}/documents/{identifier}:batchUpdate',
+                          token=token, json_body={'requests': [{
+                              'insertText': {'location': {'index': 1}, 'text': body}}]})
+        return Receipt(action=f'Created the document "{title}"',
+                       outcome='the document was created',
+                       source='Google Docs', source_link=identifier, at=self._now(),
+                       details={'identifier': identifier, 'title': title})
+
+    def read_document(self, identifier: str) -> dict:
+        """Read a document back, read only."""
+        token = self.accounts.require(GoogleService.DOCS)
+        payload = self._request('GET', f'{DOCS_URL}/documents/{identifier}', token=token)
+        text = ''
+        for item in payload.get('body', {}).get('content', []) or []:
+            for run in item.get('paragraph', {}).get('elements', []) or []:
+                text += run.get('textRun', {}).get('content', '')
+        return {'identifier': identifier, 'title': payload.get('title', ''),
+                'text': redact(text), 'source': 'Google Docs', 'source_link': identifier}
+
+    def create_spreadsheet(self, *, title: str, values: list = None) -> Receipt:
+        """Create a sheet, after the owner has approved it."""
+        token = self.accounts.require(GoogleService.SHEETS, write=True)
+        payload = self._request('POST', f'{SHEETS_URL}/spreadsheets', token=token,
+                                json_body={'properties': {'title': title}})
+        identifier = payload.get('spreadsheetId', '')
+        if values:
+            self._request('PUT',
+                          f'{SHEETS_URL}/spreadsheets/{identifier}/values/A1',
+                          token=token, json_body={'values': values})
+        return Receipt(action=f'Created the sheet "{title}"',
+                       outcome='the sheet was created',
+                       source='Google Sheets', source_link=identifier, at=self._now(),
+                       details={'identifier': identifier, 'title': title})
+
+    # -- Maps ----------------------------------------------------------------
+
+    def map_link(self, latitude: float, longitude: float) -> str:
+        """A Maps link for a place. No key, no secret."""
+        from urllib.parse import urlencode
+
+        params = {'api': '1', 'query': f'{latitude},{longitude}'}
+        return f'https://www.google.com/maps/search/?{urlencode(params)}'
+
+    def travel_time(self, *, origin: str, destination: str, mode: str = 'driving',
+                    api_key: str = '') -> dict:
+        """How long the way takes, when the owner has allowed a Maps key.
+
+        Without a key there is no estimate, and the tree says so rather
+        than guessing.
+        """
+        if not api_key:
+            raise GoogleServiceError(
+                'No Google Maps key is configured, so the travel time cannot be '
+                'estimated. The owner has to add one, or approve the route '
+                'without an estimate.')
+        token = self.accounts.require(GoogleService.MAPS)
+        payload = self._request('GET', MAPS_ROUTES_URL, token=token, params={
+            'origin': origin, 'destination': destination, 'mode': mode, 'key': api_key})
+        routes = payload.get('routes', []) or []
+        if not routes:
+            raise GoogleServiceError('Google did not find a route between those places.')
+        legs = routes[0].get('legs', []) or []
+        seconds = sum(int(leg.get('duration', {}).get('value', 0)) for leg in legs)
+        distance = sum(int(leg.get('distance', {}).get('value', 0)) for leg in legs)
+        return {'seconds': seconds, 'metres': distance, 'mode': mode,
+                'summary': routes[0].get('summary', '')}
+
+
+def _rfc_message(*, to: str, body: str) -> str:
+    """A message in the form Google accepts."""
+    headers = ['To: ' + to] if to else []
+    headers.append('Content-Type: text/plain; charset="UTF-8"')
+    headers.append('')
+    headers.append(body or '')
+    return '\r\n'.join(headers)
+
+
+__all__ = ['CALENDAR_URL', 'DRIVE_URL', 'GMAIL_URL', 'GoogleEvent', 'GoogleServiceError',
+           'GoogleServices', 'GoogleTask', 'MAPS_ROUTES_URL', 'PEOPLE_URL', 'Receipt',
+           'SHEETS_URL', 'TASKS_URL', 'redact']

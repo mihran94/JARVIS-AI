@@ -52,7 +52,12 @@ from core.creator_task import (
     CreatorTaskStore,
 )
 from desktop.bridge_panel import BridgePanel
+from core.google.accounts import GoogleAccountError, GoogleAccounts, GoogleService
+from core.google.services import GoogleServiceError, GoogleServices
+from core.location import LocationError, LocationService
+from core.personal_assistant import PersonalAssistant
 from desktop.memory_page import MemoryPanel
+from desktop.personal_assistant_panel import PersonalAssistantPanel
 from desktop.history_backup_settings import HistoryBackupPanel
 from desktop.cybersecurity_panel import CybersecurityPanel
 from desktop.player import QuantumPlayer, is_media
@@ -709,6 +714,14 @@ class Window(QMainWindow):
         self.reminder_timer = QTimer(self)
         self.reminder_timer.timeout.connect(self.deliver_reminders)
         self.reminder_timer.start(1000)
+        # The personal assistant: the owner's Google account, the place the
+        # phone last said they were, and the day ahead. The account
+        # connection holds no token until the owner connects a service in
+        # Google's own sign-in window.
+        self.google_accounts = GoogleAccounts(self.store)
+        self.google_services = GoogleServices(self.google_accounts)
+        self.location_service = LocationService(self.store)
+        self.personal_assistant = PersonalAssistant(self.store, self.google_services)
         # The voice state in the HUD is read on a timer. A timer event is
         # served before the paint events, so the HUD stays true even when
         # the animation is keeping the machine busy.
@@ -945,6 +958,12 @@ class Window(QMainWindow):
         self.prime_old_chat = old_chat
         self.prime_chat = chat
         chat.adopt_task_panels()
+        # The personal assistant lives with the other reviewed controls,
+        # in the existing conversation panels. It is a small view, not a
+        # new page and not a redesign of the HUD.
+        self.personal_assistant_panel = PersonalAssistantPanel(self)
+        chat.task_panels['Personal Assistant'] = chat.task_area.addWidget(
+            self.scroll_page(self.personal_assistant_panel))
         shell.content.addWidget(self.pages)
         chat.timeline.set_rows(self.store.tasks())
         shell.refresh_mark()
@@ -1692,6 +1711,7 @@ class Window(QMainWindow):
                 or self.defer_capcut_voice_command(text)
                 or self.prepare_spoken_capcut(text)
                 or self.prepare_spoken_calculation(text)
+                or self.handle_personal_assistant_command(text)
                 or self.prepare_spoken_provider(text)):
             return
         if self.offline_voice_session and self.local_voice_allowed() and self.worker is None:
@@ -3697,6 +3717,11 @@ class Window(QMainWindow):
                                   history_path=self.root / 'history.sqlite3')
         self.phone_wake.connect(self.receive_phone_wake, Qt.ConnectionType.QueuedConnection)
         self.bridge.bridge.wake = self.queue_phone_wake
+        # The phone may share its location, but only while the owner has
+        # allowed it. The reading is kept with the time it was taken.
+        self.bridge.bridge.set_location_allowed(
+            lambda: bool(self.location_service.permission.allowed()))
+        self.bridge.bridge.set_location_receiver(self.remember_phone_location)
         self.phone_remote_popup = QDialog(self)
         self.phone_remote_popup.setWindowTitle('Phone Remote')
         screen = self.screen().availableGeometry()
@@ -6454,6 +6479,144 @@ class Window(QMainWindow):
             return True
         self.queue_desktop_task(text, task, voice_review=True)
         return True
+
+    def remember_phone_location(self, reading):
+        """Keep a reading the paired phone sent, with the time it was taken."""
+        try:
+            location = self.location_service.from_phone(reading)
+        except ValueError:
+            return
+        self.location_service.remember(location)
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.refresh()
+
+    def handle_personal_assistant_command(self, text):
+        """The personal assistant's spoken commands.
+
+        "Where am I", "what is next", "how long until my next
+        appointment", "brief me", "show my tasks", "show my calendar",
+        and connecting or disconnecting one Google service — in English,
+        in Tamil and in Tanglish.
+
+        The answer is spoken, so the whole thing works without the
+        keyboard and without the mouse.
+        """
+        from desktop.personal_assistant_commands import (
+            BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
+            TASKS, TRAVEL_TIME, parse_personal_command,
+        )
+
+        command = parse_personal_command(text)
+        if command is None:
+            return False
+        action, detail = command
+        try:
+            reply = self.personal_assistant_reply(action, detail)
+        except (GoogleAccountError, GoogleServiceError, LocationError) as error:
+            reply = str(error)
+        except Exception as error:
+            reply = f'The personal assistant could not answer that: {error}'
+        self.show_local_system_reply(text, reply)
+        return True
+
+    def personal_assistant_reply(self, action, detail='') -> str:
+        """The answer to one personal assistant command."""
+        from desktop.personal_assistant_commands import (
+            BRIEFING, CALENDAR, CONNECT, DISCONNECT, LOCATION, NEXT_APPOINTMENT,
+            TASKS, TRAVEL_TIME,
+        )
+
+        assistant = self.personal_assistant
+        if action == LOCATION:
+            return self.location_reply()
+        if action in (NEXT_APPOINTMENT, TRAVEL_TIME):
+            appointment = assistant.next_appointment()
+            if appointment is None:
+                if not self.google_accounts.connected(GoogleService.CALENDAR):
+                    return ('Google Calendar is not connected. Connect it in the Personal '
+                            'Assistant panel first.')
+                return 'There is no appointment on the calendar.'
+            if action == TRAVEL_TIME:
+                return (f'{appointment.title} is at {appointment.when()}. The journey time '
+                        'is not known, because no route has been estimated.')
+            return f'{appointment.title} is at {appointment.when()}.'
+        if action == BRIEFING:
+            briefing = assistant.daily_briefing(location=self.location_service.last())
+            return briefing['text']
+        if action == TASKS:
+            if not self.google_accounts.connected(GoogleService.TASKS):
+                return 'Google Tasks is not connected. Connect it in the Personal Assistant panel first.'
+            tasks = assistant.tasks()
+            if not tasks:
+                return 'There are no tasks.'
+            return '; '.join(task.title for task in tasks[:10])
+        if action == CALENDAR:
+            if not self.google_accounts.connected(GoogleService.CALENDAR):
+                return 'Google Calendar is not connected. Connect it in the Personal Assistant panel first.'
+            events = assistant.appointments(days=1)
+            if not events:
+                return 'Nothing is on the calendar today.'
+            return '; '.join(f'{event.title} at {event.when()}' for event in events[:8])
+        if action == CONNECT:
+            request = self.google_accounts.begin(detail)
+            return (f'Open the page that has just opened to sign in to {detail.label()}. '
+                    'Nothing is sent to Google until you allow it there.')
+        if action == DISCONNECT:
+            self.google_accounts.revoke(detail)
+            return f'{detail.label()} is disconnected.'
+        return 'That is not something the personal assistant can do.'
+
+    def location_reply(self) -> str:
+        """Where the owner is, and how sure of it we are.
+
+        The phone is asked first, once, on the owner's own device. The
+        computer's own place and the network's guess are only used when
+        the phone did not answer, and each of them says which one it is.
+        """
+        service = self.location_service
+        phone = None
+        try:
+            phone = self.ask_paired_phone_for_location()
+        except Exception:
+            phone = None
+        if phone is not None:
+            location = service.from_phone(phone)
+        else:
+            try:
+                location = service.current()
+            except LookupError:
+                return ('There is no location to give. Ask your phone, or allow the '
+                        'location in the Personal Assistant panel.')
+        return service.describe(location)
+
+    def ask_paired_phone_for_location(self, *, timeout: float = 25.0):
+        """Ask the paired phone where the owner is, once.
+
+        The phone is asked over the bridge's own authenticated channel. It
+        is one request, on the owner's device, in the foreground: nothing
+        is tracked in the background.
+        """
+        bridge = getattr(self, 'bridge', None)
+        server = getattr(bridge, 'bridge', None) if bridge is not None else None
+        jobs = getattr(server, '_jobs', None) if server is not None else None
+        if jobs is None:
+            return None
+        import json
+        import time as clock
+
+        job = jobs.submit('LOCATION', 'Where is the owner right now?', '{}', False)
+        deadline = clock.monotonic() + timeout
+        while clock.monotonic() < deadline:
+            current = jobs.get(job.id)
+            if current is not None and current.state == 'SUCCEEDED' and current.outputs:
+                try:
+                    return json.loads(current.outputs[0])
+                except ValueError:
+                    return None
+            if current is not None and current.state in ('FAILED', 'CANCELLED'):
+                return None
+            clock.sleep(0.25)
+        return None
 
     def finish_chat_launch(self, approved):
         self.clear_voice_desktop_approval()
