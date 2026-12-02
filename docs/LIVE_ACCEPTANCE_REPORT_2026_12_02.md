@@ -150,8 +150,9 @@ failure lists before and after shows **no new failure**.
 ### The CI runs
 
 See section 14 for the run table. The green run is the one that matters, and it
-is green: **3045 passed, 34 skipped, 0 failed** on \`ubuntu-latest\`, and the
-Windows leg passed as well.
+is green: **3045 passed, 34 skipped, 0 failed** on `ubuntu-latest`,
+**3040 passed, 39 skipped, 0 failed** on `windows-latest`, and the Windows CMD
+launcher smoke test passed as well.
 
 ---
 
@@ -346,7 +347,7 @@ Settings.** It is 3.3 % instead of 39.5 %, with the same window.
 
 | Run | Head commit | ubuntu-latest | windows-latest | What it was |
 | --- | --- | --- | --- | --- |
-| [46835576203](https://github.com/mihran94/JARVIS-AI/actions/runs/46835576203) | `75b9cd44` | **3045 passed, 34 skipped** (436 s) | **passed** | **The head of the branch.** The whole tree: the shutdown fix, the wizard, the Maps limit, the guides and this report. |
+| [46835576203](https://github.com/mihran94/JARVIS-AI/actions/runs/46835576203) | `75b9cd44` | **3045 passed, 34 skipped** (436 s) | **3040 passed, 39 skipped** (22 m 11 s), and the **CMD smoke test passed** | **The head of the branch.** The whole tree: the shutdown fix, the wizard, the Maps limit, the guides and this report. |
 | [46833952294](https://github.com/mihran94/JARVIS-AI/actions/runs/46833952294) | `579b77ab` | 3042 passed, **1 failed** | cancelled | The run **before** the close-contract fix. The CI found a real regression: the close had been given a bounded wait, which broke the rule that closing never blocks. It was fixed, and the run above is green. |
 | 46833721312 / 46833710117 / 46833696253 | intermediate | failed | cancelled | The three intermediate pushes. The connector pushes in batches of about 600 KB, so each of those trees was **incomplete** and could not pass. They are noise, not results. |
 
