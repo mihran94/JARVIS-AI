@@ -170,6 +170,7 @@ def test_the_bridge_endpoint_is_authenticated_and_answers():
     pairing = PairingStore()
     pairing.pair(key_id=KEY_ID, label='phone', secret=secret)
     server = BridgeServer(pairing, peer_id='windows-test', agent_version='0.3.0')
+    server.set_location_allowed(lambda: True)
 
     def signed(method, path, body=''):
         moment = str(int(server._now() * 1000))

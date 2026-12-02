@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from urllib.parse import urlparse, quote
 import re
 import time
 
@@ -35,7 +36,7 @@ DOCS_URL = 'https://docs.googleapis.com/v1'
 SHEETS_URL = 'https://sheets.googleapis.com/v4'
 MEET_URL = 'https://meet.googleapis.com/v2/spaces'
 MAPS_GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json'
-MAPS_ROUTES_URL = 'https://maps.googleapis.com/maps/api/directions/json'
+MAPS_ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes'
 
 #: How long an API call may take.
 CALL_TIMEOUT = 30
@@ -172,6 +173,19 @@ class GoogleServices:
         """
         import httpx
 
+        # gmail.compose also permits sending. Restrict Gmail at the request
+        # boundary so even a future caller cannot invoke a send operation.
+        parsed = urlparse(url)
+        gmail = (service is GoogleService.GMAIL or parsed.hostname == 'gmail.googleapis.com'
+                 or (parsed.hostname == 'www.googleapis.com' and parsed.path.startswith('/gmail/')))
+        if gmail:
+            canonical = f'{GMAIL_URL}/users/me/'
+            allowed_read = (method.upper() == 'GET' and url.startswith(canonical)
+                            and re.fullmatch(r'(?:messages|drafts)(?:/[A-Za-z0-9_-]+)?',
+                                             url[len(canonical):]) is not None)
+            allowed_draft = method.upper() == 'POST' and url == canonical + 'drafts'
+            if not (allowed_read or allowed_draft):
+                raise GoogleServiceError('JARVIS permits Gmail reads and draft creation only.')
         response = None
         for attempt in (0, 1):
             # A call that is paid for with a key, and not with a token,
@@ -189,8 +203,11 @@ class GoogleServices:
             except Exception as error:
                 # The message is redacted: an error from the network can
                 # carry the URL, and the URL carries the Maps key.
-                raise GoogleServiceError(
-                    f'Google could not be reached: {redact(str(error))}') from None
+                message = redact(str(error))
+                for secret in (token, (headers or {}).get('X-Goog-Api-Key'), (params or {}).get('key')):
+                    if secret:
+                        message = message.replace(secret, '[redacted]')
+                raise GoogleServiceError(f'Google could not be reached: {message}') from None
             if response.status_code != 401 or attempt == 1:
                 break
             renewed, _reason = self._renew(service)
@@ -362,13 +379,25 @@ class GoogleServices:
         token = self.accounts.require(GoogleService.GMAIL, write=True)
         message = {'raw': _rfc_message(to=to, body=body)}
         payload = self._request('POST', f'{GMAIL_URL}/users/me/drafts', token=token, service=GoogleService.GMAIL,
-                                json_body={'message': message, 'threadId': thread_id})
+                                json_body={'message': {**message, 'threadId': thread_id}})
         identifier = payload.get('id', '')
         return Receipt(action=f'Prepared a reply in the thread {thread_id}',
                        outcome='the reply is a draft and has not been sent',
                        source='Gmail', source_link=identifier, at=self._now(),
                        details={'identifier': identifier, 'thread': thread_id,
                                 'to': to, 'body': redact(body)})
+
+    def gmail_draft(self, identifier: str) -> dict:
+        """Read an existing unsent draft back in Google's raw MIME format."""
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', identifier):
+            raise GoogleServiceError('Google returned no valid draft identifier.')
+        token = self.accounts.require(GoogleService.GMAIL)
+        payload = self._request('GET', f'{GMAIL_URL}/users/me/drafts/{identifier}',
+                                token=token, service=GoogleService.GMAIL,
+                                params={'format': 'raw'})
+        if payload.get('id') != identifier:
+            raise GoogleServiceError('The created Gmail draft could not be read back.')
+        return payload
 
     def gmail_drafts(self, *, limit: int = 10) -> list:
         """The drafts that are waiting, read only.
@@ -436,19 +465,17 @@ class GoogleServices:
 
     # -- Meet -----------------------------------------------------------------
 
-    def meet_spaces(self, *, limit: int = 25) -> list:
-        """The Meet spaces on the account, read only."""
+    def meet_space(self, name: str) -> dict:
+        """Read one owner-supplied Meet space/code; Google has no spaces.list."""
+        identifier = name.removeprefix('spaces/')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', identifier):
+            raise GoogleServiceError('Enter a Meet meeting code or spaces identifier.')
         token = self.accounts.require(GoogleService.MEET)
-        payload = self._request('GET', MEET_URL, token=token, service=GoogleService.MEET,
-                                params={'pageSize': max(1, min(int(limit), 50))})
-        spaces = []
-        for item in payload.get('spaces', []) or []:
-            if not isinstance(item, dict):
-                continue
-            spaces.append({'name': item.get('name', ''),
-                           'meeting_code': item.get('meetingCode', ''),
-                           'source': 'Google Meet'})
-        return spaces
+        payload = self._request('GET', f'{MEET_URL}/{quote(identifier, safe="")}',
+                                token=token, service=GoogleService.MEET)
+        return {'name': payload.get('name', ''),
+                'meeting_code': payload.get('meetingCode', ''),
+                'meeting_uri': payload.get('meetingUri', ''), 'source': 'Google Meet'}
 
     # -- Drive, Docs and Sheets ----------------------------------------------
 
@@ -541,6 +568,10 @@ class GoogleServices:
                 'up.')
         payload = self._request('GET', MAPS_GEOCODE_URL, token='', params={
             'address': address, 'key': api_key})
+        status = payload.get('status', 'OK')
+        if status not in ('OK', 'ZERO_RESULTS'):
+            raise GoogleServiceError(
+                'Google rejected the Maps request. Check the API key restrictions, enabled APIs, billing and quota.')
         results = payload.get('results', []) or []
         if not results:
             raise GoogleServiceError('Google did not find that place.')
@@ -567,27 +598,50 @@ class GoogleServices:
         # restricted to the Maps APIs in the Google Cloud console, and
         # that restriction is the permission: no OAuth grant is asked for
         # and none is needed.
-        payload = self._request('GET', MAPS_ROUTES_URL, token='', params={
-            'origin': origin, 'destination': destination, 'mode': mode, 'key': api_key})
+        modes = {'driving': 'DRIVE', 'walking': 'WALK', 'bicycling': 'BICYCLE', 'transit': 'TRANSIT'}
+        if mode not in modes:
+            raise GoogleServiceError('That Google Maps travel mode is not supported.')
+
+        def waypoint(value):
+            try:
+                latitude, longitude = map(float, value.split(','))
+                if -90 <= latitude <= 90 and -180 <= longitude <= 180:
+                    return {'location': {'latLng': {'latitude': latitude, 'longitude': longitude}}}
+            except (ValueError, TypeError):
+                pass
+            return {'address': value}
+
+        payload = self._request('POST', MAPS_ROUTES_URL, token='', headers={
+            'X-Goog-Api-Key': api_key,
+            'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters'}, json_body={
+                'origin': waypoint(origin), 'destination': waypoint(destination),
+                'travelMode': modes[mode]})
         routes = payload.get('routes', []) or []
         if not routes:
             raise GoogleServiceError('Google did not find a route between those places.')
-        legs = routes[0].get('legs', []) or []
-        seconds = sum(int(leg.get('duration', {}).get('value', 0)) for leg in legs)
-        distance = sum(int(leg.get('distance', {}).get('value', 0)) for leg in legs)
-        return {'seconds': seconds, 'metres': distance, 'mode': mode,
-                'summary': routes[0].get('summary', '')}
+        try:
+            seconds = float(routes[0]['duration'].removesuffix('s'))
+            distance = int(routes[0]['distanceMeters'])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise GoogleServiceError('Google returned an unreadable route estimate.') from None
+        return {'seconds': seconds, 'metres': distance, 'mode': mode, 'summary': ''}
+
 
 
 def _rfc_message(*, to: str, body: str, subject: str = '') -> str:
     """A message in the form Google accepts."""
-    headers = ['To: ' + to] if to else []
+    import base64
+    from email.message import EmailMessage
+    from email.policy import SMTP
+
+    message = EmailMessage(policy=SMTP)
+    if to:
+        message['To'] = to
     if subject:
-        headers.append('Subject: ' + subject)
-    headers.append('Content-Type: text/plain; charset="UTF-8"')
-    headers.append('')
-    headers.append(body or '')
-    return '\r\n'.join(headers)
+        message['Subject'] = subject
+    message.set_content(body or '', charset='utf-8')
+    return base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
+
 
 
 __all__ = ['CALENDAR_URL', 'DRIVE_URL', 'GMAIL_URL', 'GoogleEvent', 'GoogleServiceError',

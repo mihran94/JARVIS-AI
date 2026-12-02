@@ -47,7 +47,9 @@ def main(argv=None) -> int:
     from remote.protocol import KEY_ID, sign
     from remote.server import BridgeRequest, BridgeServer
 
-    secret = 'shared-secret-for-the-probe-0123456789abcdef'
+    import secrets
+
+    secret = secrets.token_urlsafe(32)
     pairing = PairingStore()
     pairing.pair(key_id=KEY_ID, label='the phone that stands in', secret=secret)
     server = BridgeServer(pairing, peer_id='windows-probe', agent_version='0.3.0')
@@ -62,6 +64,8 @@ def main(argv=None) -> int:
                                       'X-Jarvis-Nonce': nonce,
                                       'X-Jarvis-Signature': signature},
                              remote_addr='127.0.0.1')
+
+    server.set_location_allowed(lambda: True)
 
     # 1. the phone asks the desktop where the owner is.
     created = server.handle(signed('POST', '/api/jobs', json.dumps(

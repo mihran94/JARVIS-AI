@@ -306,11 +306,16 @@ class BridgeServer:
             accuracy = float(body.get('accuracy', 0.0) or 0.0)
         except (TypeError, ValueError):
             accuracy = 0.0
+        captured = body.get('captured_at')
+        try:
+            captured_at = float(captured) / 1000.0 if captured else self._now()
+        except (TypeError, ValueError):
+            captured_at = self._now()
         reading = {
             'latitude': latitude,
             'longitude': longitude,
             'accuracy': accuracy,
-            'captured_at': body.get('captured_at', 0),
+            'captured_at': captured_at,
             'label': str(body.get('label', ''))[:120],
             'device': str(body.get('device', 'phone'))[:60],
         }
@@ -330,6 +335,12 @@ class BridgeServer:
         time the phone reported. It is checked by the job store, and a
         reading that is not on the map is refused there.
         """
+        try:
+            allowed = self._location_allowed is not None and self._location_allowed() is True
+        except Exception:
+            allowed = False
+        if not allowed:
+            raise BridgeHandlerError(403, 'The Windows desktop has not allowed location sharing.')
         try:
             payload = json.loads(request.body or '{}')
         except (ValueError, TypeError):

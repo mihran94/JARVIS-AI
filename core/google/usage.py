@@ -89,6 +89,32 @@ class DailyLimit:
         """Whether another call may be made."""
         return self.used() + max(0, int(count)) <= self.cap()
 
+    def reserve(self, count: int = 1) -> bool:
+        """Atomically reserve calls before sending, sharing the stored daily cap."""
+        import json
+
+        if self.store is None:
+            return False
+        count = max(0, int(count))
+        key = self._key()
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT value FROM config WHERE key=?', (CAP_KEY,)).fetchone()
+            try:
+                cap = max(0, int(json.loads(row[0]))) if row else self.cap()
+            except (TypeError, ValueError):
+                cap = DEFAULT_DAILY_CAP
+            row = db.execute('SELECT value FROM config WHERE key=?', (key,)).fetchone()
+            try:
+                used = max(0, int(json.loads(row[0]))) if row else 0
+            except (TypeError, ValueError):
+                used = 0
+            if used + count > cap:
+                return False
+            db.execute('INSERT OR REPLACE INTO config VALUES (?,?)',
+                       (key, json.dumps(used + count)))
+            return True
+
     def record(self, count: int = 1) -> int:
         """Count calls that were made, and return the new total."""
         if self.store is None:

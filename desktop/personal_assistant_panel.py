@@ -16,6 +16,7 @@ WHAT THIS IS NOT
 from __future__ import annotations
 
 from datetime import datetime
+from html import escape
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -33,6 +34,8 @@ class PersonalAssistantPanel(QWidget):
     def __init__(self, window_ref, *, parent=None):
         super().__init__(parent)
         self.window_ref = window_ref
+        self._refresh_worker = None
+        self._wizard = None
         self.setAccessibleName('Personal Assistant')
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 14, 18, 14)
@@ -148,16 +151,17 @@ class PersonalAssistantPanel(QWidget):
         if assistant is None:
             self.appointment_label.setText('The personal assistant is not available.')
             return
-        moment = datetime.now()
-        appointment = assistant.next_appointment(now=moment)
-        self.appointment_label.setText(
-            f'{appointment.title} · {appointment.when()}' if appointment is not None
-            else 'No appointment is on the calendar.')
-        late = assistant.overdue_tasks(now=moment)
-        self.tasks_label.setText(
-            (f'{len(late)} task(s) are past their date: '
-             + ', '.join(task.title for task in late[:3])) if late
-            else 'No task is past their date.')
+        accounts = self.accounts()
+        if accounts is not None and not any(accounts.connected(service) for service in
+                                            (GoogleService.CALENDAR, GoogleService.TASKS)):
+            self.appointment_label.setText('Connect Google Calendar to check appointments.')
+            self.tasks_label.setText('Connect Google Tasks to check deadlines.')
+        elif self._refresh_worker is None:
+            self.appointment_label.setText('Checking calendar…')
+            self.tasks_label.setText('Checking tasks…')
+            self._refresh_worker = self.window_ref.start_personal_assistant_work(
+                self._read_day, self._show_day)
+            self._refresh_worker.finished.connect(self._finish_refresh)
 
         location = self._location()
         if location is None:
@@ -165,8 +169,10 @@ class PersonalAssistantPanel(QWidget):
             self.location_link.setText('')
         else:
             self.location_label.setText(self._location_text(location))
-            self.location_link.setText(f'Open in Maps · {location.source.label()}')
-            self.location_link.setLink(location.maps_url(location))
+            service = self.window_ref.location_service
+            url = escape(service.maps_url(location), quote=True)
+            label = escape(f'Open in Maps · {location.source.label()}')
+            self.location_link.setText(f'<a href="{url}">{label}</a>')
 
         self.briefing_label.setText('Said on request, or on the daily briefing.')
         self.departure_label.setText('When the route time is known.')
@@ -190,6 +196,35 @@ class PersonalAssistantPanel(QWidget):
             'with the least permission it needs.' if connected
             else 'No Google service is connected.')
         self.refresh_account_note()
+
+    def _finish_refresh(self):
+        self._refresh_worker = None
+
+    def _read_day(self):
+        assistant = self.assistant()
+        moment = datetime.now()
+        result = []
+        for read in (assistant.next_appointment, assistant.overdue_tasks):
+            try:
+                result.append((read(now=moment), ''))
+            except Exception as error:
+                result.append((None, str(error)))
+        return result
+
+    def _show_day(self, result, error):
+        self._refresh_worker = None
+        if error:
+            self.appointment_label.setText(error)
+            self.tasks_label.setText(error)
+            return
+        (appointment, calendar_error), (late, tasks_error) = result
+        self.appointment_label.setText(calendar_error or (
+            f'{appointment.title} · {appointment.when()}' if appointment is not None
+            else 'No appointment is on the calendar.'))
+        self.tasks_label.setText(tasks_error or (
+            (f'{len(late)} task(s) are past their date: '
+             + ', '.join(task.title for task in late[:3])) if late
+            else 'No task is past their date.'))
 
     def refresh_account_note(self):
         """The client's own state, without ever showing the secret."""
@@ -262,7 +297,7 @@ class PersonalAssistantPanel(QWidget):
         if service is None:
             return None
         try:
-            return service.last()
+            return service.current()
         except Exception:
             return None
 
@@ -285,12 +320,9 @@ class PersonalAssistantPanel(QWidget):
 
     def connect_service(self):
         """Open the wizard, on the step that chooses the service."""
-        wizard = self.open_setup(start=1)
-        if wizard is None:
-            return
-        wizard.show()
+        self.open_setup(start=1)
 
-    def open_setup(self, start: int = 0):
+    def open_setup(self, start: int = 0, *, service=None):
         """The guided connection to the owner's own Google account.
 
         The wizard is opened from this panel and goes back to it. It is
@@ -303,9 +335,20 @@ class PersonalAssistantPanel(QWidget):
             return None
         from desktop.google_wizard import GoogleConnectionWizard
 
+        if self._wizard is not None and self._wizard.isVisible():
+            self._wizard.raise_()
+            self._wizard.activateWindow()
+            return self._wizard
         wizard = GoogleConnectionWizard(accounts, parent=self.window_ref,
                                         on_changed=self.refresh)
-        wizard.show_step(start)
+        self._wizard = wizard
+        if service is not None:
+            index = wizard.service_box.findData(service)
+            if index >= 0:
+                wizard.service_box.setCurrentIndex(index)
+            start = 1 if accounts.configured() else 0
+        wizard.show_step(start if accounts.configured() else 0)
+        wizard.show()
         return wizard
 
     def disconnect_service(self):

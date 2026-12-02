@@ -225,7 +225,7 @@ def test_allowing_changes_asks_for_the_write_scope_as_well():
 
 def test_a_service_with_no_write_scope_never_gets_one():
     scopes = requested_scopes(GoogleService.MAPS, write=True)
-    assert scopes == ('https://www.googleapis.com/auth/maps-geolocation.readonly',)
+    assert scopes == ()  # Routes/Geocoding use an API key, not OAuth.
 
 
 # -- an authorization the owner gave up on --------------------------------------

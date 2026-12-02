@@ -102,14 +102,14 @@ READ_SCOPES = {
     GoogleService.DOCS: 'https://www.googleapis.com/auth/documents.readonly',
     GoogleService.SHEETS: 'https://www.googleapis.com/auth/spreadsheets.readonly',
     GoogleService.MEET: 'https://www.googleapis.com/auth/meetings.space.readonly',
-    GoogleService.MAPS: 'https://www.googleapis.com/auth/maps-geolocation.readonly',
+    GoogleService.MAPS: '',  # Routes/Geocoding use the owner's API key.
 }
 
 WRITE_SCOPES = {
     GoogleService.CALENDAR: 'https://www.googleapis.com/auth/calendar',
     GoogleService.TASKS: 'https://www.googleapis.com/auth/tasks',
-    # Gmail: `compose` may create and change a draft. `send` is **not**
-    # asked for, so the code cannot send a message even by accident.
+    # Google bundles draft creation and sending in gmail.compose.
+    # The services transport enforces JARVIS's draft-only restriction.
     GoogleService.GMAIL: 'https://www.googleapis.com/auth/gmail.compose',
     GoogleService.CONTACTS: 'https://www.googleapis.com/auth/contacts',
     GoogleService.DRIVE: 'https://www.googleapis.com/auth/drive',
@@ -371,8 +371,7 @@ class GoogleAccounts:
             raise
         token = payload.get('access_token', '')
         if not token:
-            self.forget(service)
-            raise GoogleGrantEnded(GRANT_ENDED.format(service=service.label()))
+            raise GoogleAccountError('Google returned no access token. Retry the connection later.')
         try:
             expires_in = float(payload.get('expires_in', 3600) or 3600)
         except (TypeError, ValueError):
@@ -403,16 +402,18 @@ class GoogleAccounts:
                     TOKEN_URL, data=data,
                     headers={'Content-Type': 'application/x-www-form-urlencoded'})
         except Exception:
-            raise GoogleGrantEnded(
-                GRANT_ENDED.format(service='this service')) from None
-        if response.status_code != 200:
-            raise GoogleGrantEnded(GRANT_ENDED.format(service='this service'))
+            raise GoogleAccountError('Google could not be reached to refresh the connection. Retry later.') from None
         try:
             payload = response.json()
         except ValueError:
-            raise GoogleGrantEnded(
-                GRANT_ENDED.format(service='this service')) from None
-        return payload if isinstance(payload, dict) else {}
+            raise GoogleAccountError('Google returned an unreadable refresh response. Retry later.') from None
+        if response.status_code != 200:
+            if isinstance(payload, dict) and payload.get('error') == 'invalid_grant':
+                raise GoogleGrantEnded(GRANT_ENDED.format(service='this service'))
+            raise GoogleAccountError(f'Google refused the token refresh ({response.status_code}). Retry later or check your OAuth client.')
+        if not isinstance(payload, dict):
+            raise GoogleAccountError('Google returned an unreadable refresh response. Retry later.')
+        return payload
 
     def forget(self, service: GoogleService) -> bool:
         """Throw the token away and forget that the service was connected.
@@ -579,6 +580,8 @@ class GoogleAccounts:
             raise GoogleAccountError('Google did not return an authorization code.')
         exchange = token_exchange or self.exchange_code
         payload = exchange(request, code)
+        if self.pending.get(state) is not request:
+            raise GoogleAccountError('That Google connection was cancelled.')
         token = payload.get('access_token', '')
         if not token:
             raise GoogleAccountError('Google did not return an access token.')
@@ -641,7 +644,7 @@ class GoogleAccounts:
                     'allow changes for it before anything is written.')
             raise GoogleAccountError(
                 f'{service.label()} is not connected. The owner has to connect it first.')
-        token = self.access_token(service)
+        token = self.token(service).get('access_token', '')
         if not token:
             raise GoogleAccountError(
                 f'The {service.label()} connection has no token. Connect it again.')

@@ -238,7 +238,7 @@ class PersonalAssistant:
         if leave_at <= moment:
             return []
         return [{'event': appointment, 'leave_at': leave_at,
-                 'text': f'Leave now for {appointment.title} at {appointment.when()}.'}]
+                 'text': f'Leave at {leave_at:%H:%M} for {appointment.title} at {appointment.when()}.'}]
 
     def track_task_deadlines(self, *, now=None) -> list:
         """The tasks that are late, and the ones that are due today."""

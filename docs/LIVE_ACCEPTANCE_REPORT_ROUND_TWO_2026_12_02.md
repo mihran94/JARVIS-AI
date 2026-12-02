@@ -1,3 +1,10 @@
+> Historical run. Current corrections and acceptance status are in
+> [FINAL_GOOGLE_WINDOWS_ACCEPTANCE_2026_12_02.md](FINAL_GOOGLE_WINDOWS_ACCEPTANCE_2026_12_02.md).
+> In particular, gmail.compose also permits sending at Google; JARVIS enforces
+> its no-send policy in code. The bridge probe uses synthetic coordinates and
+> does not prove a real iPhone fix. Cloud reminder calculations do not prove
+> automatic delivery. Main now includes #149 at d8473d7; this PR remains unmerged.
+
 # JARVIS M-CORE — the live acceptance report, round two
 
 For: M. Mihran (owner) · 2 December 2026 (later)

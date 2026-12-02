@@ -214,6 +214,8 @@ class JobStore:
                 raise JobError('That job is not a location job.')
             if peer_id is not None and job.peer_id not in (None, peer_id):
                 raise JobError('That job belongs to another device.')
+            if job.state in TERMINAL_STATES:
+                raise JobError('That location request has already ended.')
             job = self._replace(job, state='SUCCEEDED', outputs=[answer],
                                 finished_at=int(self._now() * 1000))
             self._jobs[job_id] = job

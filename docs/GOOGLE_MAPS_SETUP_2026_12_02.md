@@ -21,16 +21,10 @@ Menu → **APIs & Services** → **Library**.
 | **Routes API** | The journey time for a departure alert | Yes |
 | **Geocoding API** | Turning a written place into a position | Yes |
 
-If *Routes API* is not offered for your project, **Directions API** is
-the older name for the same service; enable that one instead and say
-so in the acceptance sheet.
-
-Two more, only if the owner wants them:
-
-| API | Why JARVIS would want it | Billable? |
-| --- | --- | --- |
-| **Places API** | "Find a coffee shop near me" | Yes |
-| **Distance Matrix API** | "How long from A to B", for two fixed places | Yes |
+JARVIS uses Routes API `POST /directions/v2:computeRoutes`, with an
+`X-Goog-Api-Key` header and a field mask for duration and distance. Directions
+API is a separate legacy product, not another name for Routes API. Enable
+**Routes API** and **Geocoding API** for this implementation.
 
 **Do not enable the Maps JavaScript API** for this. JARVIS asks for a
 route from the server, not from a web page, and the JavaScript API is
@@ -79,12 +73,11 @@ permission, so:
 * there is **no OAuth grant** for Maps, and none is asked for;
 * the Personal Assistant panel shows *Google Maps - the API key is
   the permission*;
-* the key is the only credential, and it never leaves the
-  credential store.
+* the key is stored in the credential manager and sent only to Google
+  for the selected API call. It is not put in Maps links or logs.
 
-The OAuth grant for Maps is only needed for the *Geolocation API*,
-which JARVIS does not use: the phone's position comes from the
-phone.
+No Maps OAuth scope is requested here. The iPhone position comes from
+its browser geolocation permission, separately from Google API keys.
 
 ## 4. The key
 
@@ -93,12 +86,17 @@ phone.
 3. **Edit API key**:
    * **API restrictions** → **Restrict key** → tick **Routes API** and
      **Geocoding API** (and only those).
-   * **Application restrictions**: **None**.
+   * **Application restrictions**: for direct desktop web-service calls,
+     use your fixed public egress IP when available. A dynamic home/mobile
+     IP must be updated when it changes. HTTP referrer restrictions belong
+     to browser requests, not this desktop HTTP client.
 
-   *Why not restrict by IP?* This laptop is on a changing network, so an
-   IP restriction would break the key the first time the address
-   changes. The API restriction above is what keeps the key from being
-   used for anything else.
+   Leaving application restrictions at **None** leaves the key usable from
+   other machines if stolen, even with API restrictions. For changing-IP
+   use, a restricted server proxy is the stronger deployment option; it
+   is not installed or configured by this PR. API restrictions, provider
+   quotas, monitoring and key rotation remain necessary. The app cannot
+   inspect or enforce your Cloud Console key restrictions.
 
 4. Copy the key. It starts with `AIza`.
 
@@ -168,7 +166,7 @@ Neither is ever guessed.
 | Check | Where | What to look for |
 | --- | --- | --- |
 | The key is **restricted** | Google Cloud console -> Credentials -> your key -> *API restrictions* | only **Routes API** and **Geocoding API** are ticked |
-| The **quota** is yours | Google Cloud console -> *APIs & Services* -> *Quotas* -> Routes API | the daily quota is the Google default; the app's own limit is the smaller of the two |
+| The **quota** is yours | Google Cloud console -> *APIs & Services* -> *Quotas* -> Routes API | set explicit limits offered for Routes and Geocoding; confirm them in the console |
 | The **budget** alerts | Google Cloud console -> **Billing** -> **Budgets and alerts** | a budget of $10 a month with alerts at 50 %, 90 % and 100 % |
 
 The three work together: the console keeps the key from being used for
@@ -176,3 +174,20 @@ anything else, the quota keeps a runaway loop from spending much, and
 the budget tells you before the month is over. The app's own limit is
 the fourth one, and it is the one that holds even if the others are
 mis-set.
+
+## What this branch can verify
+
+The app atomically reserves a call before sending it, including concurrent
+requests, and counts attempted calls conservatively even on errors. It caps
+requests for this local profile; it is **not** a currency cap or protection
+against use of a stolen key elsewhere. Provider quotas are separate from
+this counter. Budget notifications do not stop billing.
+
+Actual key restrictions, enabled APIs, billing linkage and quotas must be
+observed in the owner's Cloud Console. They have not been verified from
+this workspace. No paid request has been made here.
+
+References:
+- <https://developers.google.com/maps/documentation/routes/compute_route_directions>
+- <https://developers.google.com/maps/api-security-best-practices>
+- <https://developers.google.com/maps/billing-and-pricing/manage-costs>

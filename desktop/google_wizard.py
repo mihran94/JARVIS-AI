@@ -65,6 +65,7 @@ class GoogleConnectionWizard(QDialog):
         self._request = None
         self._thread = None
         self._outcome = None
+        self._attempt = 0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 16, 18, 16)
@@ -261,7 +262,7 @@ class GoogleConnectionWizard(QDialog):
     # -- the service ---------------------------------------------------------
 
     def chosen_service(self):
-        return self.service_box.currentData()
+        return GoogleService(self.service_box.currentData())
 
     def update_scopes(self):
         """Show the exact permissions that would be asked for."""
@@ -271,6 +272,9 @@ class GoogleConnectionWizard(QDialog):
         scopes = service_scopes(service, self.write_box.isChecked())
         lines = ['These permissions would be asked for:']
         lines += [f'· {scope}' for scope in scopes]
+        if service is GoogleService.GMAIL and self.write_box.isChecked():
+            lines.append('Google bundles draft creation and sending in this permission. '
+                         'JARVIS enforces draft creation only and blocks sending.')
         self.scopes_label.setText('\n'.join(lines))
         connected = self.accounts.connected_services()
         names = [item.label() for item in connected]
@@ -285,10 +289,15 @@ class GoogleConnectionWizard(QDialog):
             self.status_label.setText(
                 'The client id is needed before a service can be connected.')
             return False
+        if self._thread is not None and self._thread.is_alive():
+            self.status_label.setText('The previous connection is still finishing. Try again shortly.')
+            return False
+        self._attempt += 1
+        self._outcome = None
         service = self.chosen_service()
         try:
             self._callback = LoopbackCallback(
-                title=f'{service.label()} is connected to JARVIS.')
+                title='Google returned to JARVIS. Check the connection result in the setup wizard.')
             port = self._callback.start()
             self._request = self.accounts.begin(
                 service, write=self.write_box.isChecked(), port=port)
@@ -317,6 +326,8 @@ class GoogleConnectionWizard(QDialog):
         The authorization is given up as well, so that the owner can
         start another one straight away.
         """
+        self._attempt += 1
+        self._outcome = None
         self.poll_timer.stop()
         if self._request is not None:
             self.accounts.cancel(self._request.state)
@@ -337,16 +348,24 @@ class GoogleConnectionWizard(QDialog):
         if self._outcome is not None:
             self.check_outcome()
             return
+        if self._thread is not None and self._thread.is_alive():
+            return
         callback = self._callback
         if callback is None:
             self.poll_timer.stop()
             return
         if not callback.done:
+            from core.google.accounts import STATE_SECONDS
+            if self._request and self.accounts._now() - self._request.created_at > STATE_SECONDS:
+                self.cancel_connection()
+                self.status_label.setText('Google sign-in expired. Start the connection again.')
             return
         self.poll_timer.stop()
         result = callback.result()
         self._stop_callback()
         if result.get('error'):
+            if self._request is not None:
+                self.accounts.cancel(self._request.state)
             self.waiting_label.setText('Google did not grant the permission.')
             self.status_label.setText(result.get('error'))
             return
@@ -358,20 +377,22 @@ class GoogleConnectionWizard(QDialog):
         self.waiting_label.setText(
             'Google sent the code back. Finishing the connection…')
         self._thread = threading.Thread(
-            target=self._finish, args=(state, code),
+            target=self._finish, args=(state, code, self._attempt),
             name='google-token-exchange', daemon=True)
         self._thread.start()
         self.poll_timer.start()
 
-    def _finish(self, state, code):
-        """Trade the code for the token, away from the interface thread."""
+    def _finish(self, state, code, attempt):
+        """Trade the code away from Qt; ignore outcomes from cancelled attempts."""
         try:
             self.accounts.finish(state, code)
-            self._outcome = (True, '')
+            outcome = (True, '')
         except GoogleAccountError as error:
-            self._outcome = (False, str(error))
-        except Exception as error:
-            self._outcome = (False, f'The connection could not be completed: {error}')
+            outcome = (False, str(error))
+        except Exception:
+            outcome = (False, 'The connection could not be completed. Retry the sign-in.')
+        if attempt == self._attempt:
+            self._outcome = outcome
 
     def check_outcome(self):
         """Show the result of the token exchange."""
@@ -445,9 +466,12 @@ class GoogleConnectionWizard(QDialog):
 
     def closeEvent(self, event):
         """Never leave the callback server running."""
-        self.poll_timer.stop()
-        self._stop_callback()
+        self.cancel_connection()
         super().closeEvent(event)
+
+    def reject(self):
+        self.cancel_connection()
+        super().reject()
 
 
 __all__ = ['GUIDE', 'GoogleConnectionWizard', 'service_scopes']

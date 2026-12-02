@@ -36,8 +36,9 @@ Then, one service at a time, repeat steps 7 and 8 for Tasks, Gmail,
 Contacts, Drive, Docs, Sheets and Meet.
 
 **One thing to know before you start:** while the app is in *Testing*,
-Google ends the grant after seven days. Section 8 says what to do about
-that, and publishing the app makes it stop mattering.
+an External app requesting these scopes gets refresh tokens that expire
+after seven days. Reconnect when asked. Publishing changes that testing
+limit, but does not prevent revocation or other token expiry.
 
 ---
 
@@ -166,13 +167,15 @@ the service in front of you.
 | Docs | `documents.readonly` | `documents` |
 | Sheets | `spreadsheets.readonly` | `spreadsheets` |
 | Meet | `meetings.space.readonly` | — |
-| Maps | `maps-geolocation.readonly` | — |
+| Maps | No OAuth; API key for Routes and Geocoding | — |
 
-Gmail is a special case on purpose: **JARVIS prepares drafts and never
-sends**. The write scope for Gmail is `gmail.compose`, which may create
-and change a draft and nothing else. The permission to *send* a message
-(`gmail.send`) is never asked for, so the code cannot send one even by
-accident.
+Gmail draft creation requires `gmail.compose`. Google includes send authority
+in that scope; it is **not** a draft-only OAuth permission. JARVIS enforces
+its no-send restriction at the HTTP request boundary: only message/draft
+reads and `POST /gmail/v1/users/me/drafts` are allowed. The wizard states
+this before consent. The separate `gmail.send` scope is unnecessary.
+
+Official scope reference: <https://developers.google.com/workspace/gmail/api/auth/scopes>.
 
 ---
 
@@ -192,7 +195,7 @@ When a grant ends, the token is **thrown away**. The tree does not keep
 a token that Google will not take, and it never says a service is
 connected when it is not.
 
-**Publishing the app** (so that the seven days stop mattering):
+**Publishing the app** (changes the testing expiry policy; verification may be required):
 
 1. Menu → **Google Auth platform** → **Audience**.
 2. **Publish app**. Confirm the warning about a personal-use app.
@@ -240,3 +243,32 @@ It prints one observable fact per line — the name of the next
 appointment, the number of tasks, the title of the first draft — and
 never prints a token, a key or a secret. The full sheet is in
 `docs/GOOGLE_ACCOUNT_ACCEPTANCE_2026_12_02.md`.
+
+## Current acceptance handoff
+
+Use the existing project; do not make a second OAuth client if a **Desktop app**
+client is already configured. Never paste the secret or API key into chat.
+
+Start with Calendar read-only. After the wizard reports connected, run:
+
+```cmd
+python scripts\google_live_check.py
+```
+
+Then connect Tasks, Gmail, Contacts, Drive, Docs, Sheets and Meet one at a time.
+Use an existing accessible Doc and Sheet so reads can be observed. Meet has no
+API to list all spaces: provide an existing meeting code for `spaces.get`:
+
+```cmd
+python scripts\google_live_check.py --meet-space abc-defg-hij
+```
+
+Only when you explicitly want one test draft and one billable Maps request:
+
+```cmd
+python scripts\google_live_check.py --draft --briefing --location --maps --meet-space abc-defg-hij
+```
+
+These are owner-run steps, **not completed acceptance results**. A saved key
+alone is not a successful Maps API call. A synthetic bridge probe is not a
+genuine iPhone location test. See `FINAL_GOOGLE_WINDOWS_ACCEPTANCE_2026_12_02.md`.

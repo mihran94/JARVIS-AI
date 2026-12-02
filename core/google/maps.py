@@ -91,13 +91,12 @@ class MapsController:
                 'No Google Maps key is configured, so the travel time cannot be '
                 'estimated. The owner has to add one, or approve the route '
                 'without an estimate.')
-        if not self.limit.allowed():
+        if not self.limit.reserve():
             raise GoogleServiceError(
                 f'The daily limit of {self.daily_cap()} Google Maps calls has been '
                 'reached for today, so no route was asked for.')
         # The call is counted before it is made: Google charges for the
         # request whether or not it answered with a route.
-        self.limit.record()
         return self.services.travel_time(origin=origin, destination=destination,
                                          mode=mode, api_key=key)
 
@@ -108,13 +107,12 @@ class MapsController:
             raise GoogleServiceError(
                 'No Google Maps key is configured, so the place cannot be looked '
                 'up.')
-        if not self.limit.allowed():
+        if not self.limit.reserve():
             raise GoogleServiceError(
                 f'The daily limit of {self.daily_cap()} Google Maps calls has been '
                 'reached for today, so no place was looked up.')
         # The call is counted before it is made: Google charges for the
         # request whether or not it answered with a place.
-        self.limit.record()
         return self.services.geocode(address, api_key=key)
 
 

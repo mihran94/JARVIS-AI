@@ -480,6 +480,7 @@ class ChatPrompt(QPlainTextEdit):
 
 
 class Window(QMainWindow):
+    phone_location = Signal(object)
     phone_wake = Signal(int)
 
     def __init__(self, data_root):
@@ -727,6 +728,9 @@ class Window(QMainWindow):
                                              self.store)
         self.location_service = LocationService(self.store)
         self.personal_assistant = PersonalAssistant(self.store, self.google_services)
+        self._assistant_workers = set()
+        self._assistant_command_worker = None
+        self.phone_location.connect(self.remember_phone_location, Qt.ConnectionType.QueuedConnection)
         # The voice state in the HUD is read on a timer. A timer event is
         # served before the paint events, so the HUD stays true even when
         # the animation is keeping the machine busy.
@@ -3746,7 +3750,7 @@ class Window(QMainWindow):
         # allowed it. The reading is kept with the time it was taken.
         self.bridge.bridge.set_location_allowed(
             lambda: bool(self.location_service.permission.allowed()))
-        self.bridge.bridge.set_location_receiver(self.remember_phone_location)
+        self.bridge.bridge.set_location_receiver(self.phone_location.emit)
         self.phone_remote_popup = QDialog(self)
         self.phone_remote_popup.setWindowTitle('Phone Remote')
         screen = self.screen().availableGeometry()
@@ -6513,8 +6517,34 @@ class Window(QMainWindow):
             panel.refresh()
         return panel
 
+    def start_personal_assistant_work(self, operation, done):
+        from desktop.personal_assistant_worker import AssistantWorker
+
+        worker = AssistantWorker(operation, done, self)
+        self._assistant_workers.add(worker)
+        worker.finished.connect(self.finish_personal_assistant_work)
+        worker.start()
+        return worker
+
+    @Slot()
+    def finish_personal_assistant_work(self):
+        worker = self.sender()
+        self._assistant_workers.discard(worker)
+        if worker is self._assistant_command_worker:
+            self._assistant_command_worker = None
+        try:
+            if not worker.cancelled.is_set() and not self.close_when_done:
+                worker.done(worker.value, worker.error)
+        finally:
+            worker.deleteLater()
+            if self.close_when_done:
+                self.close()
+
+    @Slot(object)
     def remember_phone_location(self, reading):
         """Keep a reading the paired phone sent, with the time it was taken."""
+        if not self.location_service.permission.allowed():
+            return
         try:
             location = self.location_service.from_phone(reading)
         except ValueError:
@@ -6543,13 +6573,20 @@ class Window(QMainWindow):
         if command is None:
             return False
         action, detail = command
-        try:
-            reply = self.personal_assistant_reply(action, detail)
-        except (GoogleAccountError, GoogleServiceError, LocationError) as error:
-            reply = str(error)
-        except Exception as error:
-            reply = f'The personal assistant could not answer that: {error}'
-        self.show_local_system_reply(text, reply)
+        if action == CONNECT:
+            try:
+                reply = self.personal_assistant_reply(action, detail)
+            except Exception as error:
+                reply = str(error)
+            self.show_local_system_reply(text, reply)
+            return True
+        if self._assistant_command_worker is not None:
+            self.statusBar().showMessage('A personal assistant request is still running.', 10000)
+            return True
+        self._assistant_command_worker = self.start_personal_assistant_work(
+            lambda: self.personal_assistant_reply(action, detail),
+            lambda reply, error: self.show_local_system_reply(
+                text, error or reply))
         return True
 
     def personal_assistant_reply(self, action, detail='') -> str:
@@ -6590,14 +6627,12 @@ class Window(QMainWindow):
                 return 'Nothing is on the calendar today.'
             return '; '.join(f'{event.title} at {event.when()}' for event in events[:8])
         if action == CONNECT:
-            request = self.google_accounts.begin(detail)
-            url = self.google_accounts.authorization_url(request)
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
-
-            QDesktopServices.openUrl(QUrl(url))
-            return (f'I have opened {detail.label()} in your browser. Sign in there and allow '
-                    'the one permission it asks for. Nothing is sent to Google until you do.')
+            if detail is GoogleService.MAPS:
+                self.open_personal_assistant()
+                return 'Set your Maps API key in the Personal Assistant panel. Maps does not use OAuth.'
+            self.open_personal_assistant().open_setup(service=detail)
+            return (f'The setup wizard is open for {detail.label()}. Review its permissions '
+                    'and continue to Google to sign in.')
         if action == DISCONNECT:
             self.google_accounts.revoke(detail)
             return f'{detail.label()} is disconnected.'
@@ -6653,7 +6688,7 @@ class Window(QMainWindow):
         except Exception:
             phone = None
         if phone is not None:
-            location = service.from_phone(phone)
+            location = service.current(phone=service.from_phone(phone))
         else:
             try:
                 location = service.current()
@@ -6672,24 +6707,30 @@ class Window(QMainWindow):
         bridge = getattr(self, 'bridge', None)
         server = getattr(bridge, 'bridge', None) if bridge is not None else None
         jobs = getattr(server, '_jobs', None) if server is not None else None
-        if jobs is None:
+        if jobs is None or not self.location_service.permission.allowed():
             return None
         import json
         import time as clock
 
         job = jobs.submit('LOCATION', 'Where is the owner right now?', '{}', False)
         deadline = clock.monotonic() + timeout
-        while clock.monotonic() < deadline:
-            current = jobs.get(job.id)
-            if current is not None and current.state == 'SUCCEEDED' and current.outputs:
-                try:
-                    return json.loads(current.outputs[0])
-                except ValueError:
+        try:
+            while clock.monotonic() < deadline:
+                if (QThread.currentThread().isInterruptionRequested()
+                        or not self.location_service.permission.allowed()):
                     return None
-            if current is not None and current.state in ('FAILED', 'CANCELLED'):
-                return None
-            clock.sleep(0.25)
-        return None
+                current = jobs.get(job.id)
+                if current is not None and current.state == 'SUCCEEDED' and current.outputs:
+                    try:
+                        return json.loads(current.outputs[0])
+                    except ValueError:
+                        return None
+                if current is not None and current.state in ('FAILED', 'CANCELLED', 'REJECTED'):
+                    return None
+                clock.sleep(0.05)
+            return None
+        finally:
+            jobs.cancel(job.id)
 
     def finish_chat_launch(self, approved):
         self.clear_voice_desktop_approval()
@@ -9567,6 +9608,8 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        for worker in self._assistant_workers:
+            worker.cancel()
         self.clear_voice_desktop_approval()
         mission_in_flight = self.policy.stop()
         controller = getattr(self, 'mission_controller', None)
@@ -9810,7 +9853,8 @@ class Window(QMainWindow):
         voice_running = any(worker is not None and worker.isRunning()
                             for worker in (self.voice_panel.worker,
                                            self.voice_panel.speaker_worker))
-        work_running = (self.worker is not None or self.coding_worker is not None
+        work_running = (bool(self._assistant_workers)
+                or self.worker is not None or self.coding_worker is not None
                 or self.coding_mission_worker is not None
                 or self.browser.worker is not None
                 or (self.research_dialog and self.research_dialog.worker is not None)

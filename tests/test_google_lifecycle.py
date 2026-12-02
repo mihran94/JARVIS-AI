@@ -103,7 +103,7 @@ def connected(store, vault, service=GoogleService.CALENDAR, *, transport=None,
 # -- the Gmail scopes ---------------------------------------------------------
 
 def test_gmail_asks_for_compose_and_never_for_send():
-    """The permission to send a message is never asked for."""
+    """Draft creation requires compose; the separate send-only scope is unnecessary."""
     assert WRITE_SCOPES[GoogleService.GMAIL] == (
         'https://www.googleapis.com/auth/gmail.compose')
     for scopes in (READ_SCOPES, WRITE_SCOPES):
@@ -120,7 +120,7 @@ def test_the_requested_gmail_scopes_are_read_and_compose():
 
 
 def test_the_code_cannot_send_a_message():
-    """There is no way to send, because the permission is never asked for."""
+    """No public send method is exposed; transport enforcement is tested separately."""
     import inspect
 
     from core.google import services
@@ -211,14 +211,13 @@ def test_a_grant_that_cannot_be_refreshed_says_to_connect_again(store, vault):
 
 def test_a_route_needs_no_oauth_grant(store, vault):
     """The key is restricted at Google; no grant is asked for."""
-    api, calls = api_transport([200], [{'routes': [{'legs': [{'duration': {'value': 600},
-                                                             'distance': {'value': 3000}}],
-                                                     'summary': 'via the main road'}]}])
+    api, calls = api_transport([200], [{'routes': [{'duration': '600s', 'distanceMeters': 3000}]}])
     services = GoogleServices(None, transport=api)
     result = services.travel_time(origin='9.9,78.1', destination='Anna Salai',
                                    api_key='AIza-key')
     assert result['seconds'] == 600
-    assert 'key=AIza-key' in str(calls[0].url)
+    assert calls[0].headers['X-Goog-Api-Key'] == 'AIza-key'
+    assert 'key=' not in str(calls[0].url)
 
 
 def test_a_wrong_maps_key_says_so(store, vault):

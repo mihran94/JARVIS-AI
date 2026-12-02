@@ -139,7 +139,8 @@ def test_the_departure_time_uses_the_route_estimate(assistant):
     ready = assistant.departure_reminders(travel_seconds=1800,
                                            now=datetime(2026, 12, 2, 8, 0))
     assert ready and ready[0]['leave_at'] is not None
-    assert 'Leave now' in ready[0]['text']
+    assert 'Leave now' not in ready[0]['text']
+    assert ready[0]['leave_at'].strftime('%H:%M') in ready[0]['text']
 
 
 def test_no_departure_is_given_when_the_time_has_already_passed(assistant):
