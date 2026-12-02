@@ -8,3 +8,12 @@ Public Ubuntu CI job: https://github.com/mihran94/JARVIS-AI/actions/runs/4692602
 Cause: new scheduling widgets were constructed by chat_page before the late Google runtime setup.
 Correction: initialize the local PersonalRuntime immediately after the existing reminder and task queue, before building any views. Google setup remains late as before.
 This failed candidate is not final-head evidence. The focused real-Qt constructor/routing tests and full exact-head checks must pass on the corrected candidate; see PR #150.
+
+Second observed candidate: 547e476abc59a3b8ce8bf4a84d47716cc34fb721
+Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46929809183/job/143634932967
+Focused real-Qt integration step passed on both OS runners.
+2026-12-02T17:05:34.0460100Z E       sqlite3.OperationalError: Error calling Python override of QMainWindow::changeEvent(): unable to open database file
+2026-12-02T17:05:34.0462581Z 1 failed, 3157 passed, 34 skipped in 588.52s (0:09:48)
+
+Correction: new unittest Qt teardown drains DeferredDelete and asserts native destruction before its TemporaryDirectory cleanup. The same existing video-handoff case is included in focused CI, and no product test is disabled. Both OS matrix jobs now finish independently, with a 45-minute overall bound.
+Corrected exact-head full suites remain the readiness gate.

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch,Mock
 
 try:
+    from PySide6.QtCore import QCoreApplication,QEvent
     from PySide6.QtWidgets import QApplication
     from core.local_model import LocalModelSupervisor,LocalModelStatus
     from desktop.app import Window
@@ -39,7 +40,15 @@ class PersonalRuntimeWindowTests(unittest.TestCase):
     def tearDown(self):
         self.window.exit_requested=True;self.window.close()
         self.spin(lambda:not self.window._assistant_workers)
-        self.window.deleteLater();self.app.processEvents()
+        destroyed=[]
+        self.window.destroyed.connect(lambda *_:destroyed.append(True))
+        self.window.deleteLater()
+        # processEvents alone does not drain DeferredDelete outside exec().
+        # Destroy native widgets before TemporaryDirectory cleanup; otherwise
+        # a later activation event can access their already-removed database.
+        QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+        self.assertTrue(destroyed,'Native window must be gone before its data directory')
+        self.app.processEvents()
     def test_real_qt_timer_presents_a_scheduled_reminder_without_a_user_request(self):
         now=datetime.now(timezone.utc);self.window.personal_runtime.now=lambda:now
         item=self.window.personal_runtime.schedule('Scheduled clinic reminder',now)

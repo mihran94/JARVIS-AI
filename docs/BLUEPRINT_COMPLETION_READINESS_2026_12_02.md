@@ -76,6 +76,14 @@ view construction; no failing tests were disabled. The original safe excerpt
 is retained as `evidence/blueprint-completion/ci-startup-regression.txt`. Only
 corrected-head checks count toward readiness.
 
+Candidate `547e476` then passed both focused real-Qt steps but full Ubuntu
+reported 3157 passed, 1 failed and 34 skipped. A late activation event accessed
+a temporary test database after its directory was removed. The new Qt tests
+now flush DeferredDelete and assert native destruction before cleanup; the
+existing video-handoff regression is also in focused CI. Both OS jobs finish
+independently, bounded to 45 minutes. This failed result is retained in the
+same safe evidence file, never relabeled a pass.
+
 Safe logs and source inventory: `evidence/blueprint-completion/`.
 Dependency versions here are Linux observations; they do not prove the owner's
 Windows requirements. No new GUI screenshot could be taken here without Qt.
