@@ -121,7 +121,7 @@ it was regenerated at the end.
 | | |
 | --- | --- |
 | The branch on GitHub | `dev/live-acceptance-integration-20261202` |
-| The tree SHA (local and on GitHub, identical) | `74e72aec857292780e5d6ab7ee6d736971e8504c` for the first push; the head is the last commit listed below |
+| The tree SHA (local and on GitHub, **identical**) | `7e885e23fa7a01b47d1406679218e54f2f341453` |
 | The local commits | `33dcc71` (merge #148) · `24845f9` (merge #149) · `8b05086` (the fix and the wizard) · `f9c57ba` (the wizard's own connection) · `82e5eaa` (the key never in a message) |
 | `main` | **unchanged** |
 | PR #148 and PR #149 | **unchanged** — still drafts, still open |
@@ -135,10 +135,11 @@ the same tree SHA, and a fresh clone was compared file by file.
 
 | | Before this work (the two PRs merged) | After this work |
 | --- | --- | --- |
-| passed | 1865 | **1911** |
+| passed | 1865 | **1913** |
 | failed | 43 | 40 |
 | errors (collection) | 81 | 81 |
 | skipped | 11 | 13 |
+| time | 157 s | 150 s |
 
 **Every one of the 121 failures and errors is `ModuleNotFoundError: No module
 named 'PySide6'`** — not one is a defect in the code. The three that
@@ -148,7 +149,9 @@ failure lists before and after shows **no new failure**.
 
 ### The CI runs
 
-See section 14 for the run table.
+See section 14 for the run table. The green run is the one that matters, and it
+is green: **3045 passed, 34 skipped, 0 failed** on \`ubuntu-latest\`, and the
+Windows leg passed as well.
 
 ---
 
@@ -341,7 +344,20 @@ Settings.** It is 3.3 % instead of 39.5 %, with the same window.
 
 ## 14. The CI runs
 
-<!--CI_TABLE-->
+| Run | Head commit | ubuntu-latest | windows-latest | What it was |
+| --- | --- | --- | --- | --- |
+| [46835576203](https://github.com/mihran94/JARVIS-AI/actions/runs/46835576203) | `75b9cd44` | **3045 passed, 34 skipped** (436 s) | **passed** | **The head of the branch.** The whole tree: the shutdown fix, the wizard, the Maps limit, the guides and this report. |
+| [46833952294](https://github.com/mihran94/JARVIS-AI/actions/runs/46833952294) | `579b77ab` | 3042 passed, **1 failed** | cancelled | The run **before** the close-contract fix. The CI found a real regression: the close had been given a bounded wait, which broke the rule that closing never blocks. It was fixed, and the run above is green. |
+| 46833721312 / 46833710117 / 46833696253 | intermediate | failed | cancelled | The three intermediate pushes. The connector pushes in batches of about 600 KB, so each of those trees was **incomplete** and could not pass. They are noise, not results. |
+
+The green run is the one that matters: **the whole tree, on the branch, with the
+Qt suite installed, on Ubuntu and on Windows.**
+
+**What the green run proved that this box could not:** the Qt-level work — the
+voice thread is joined and the process exits cleanly, the wizard opens and the
+panel shows the Google account, the Maps settings save, and the whole existing
+HUD v2 suite still passes.
+
 
 ---
 
