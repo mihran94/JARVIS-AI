@@ -2,7 +2,7 @@
 
 Author: M. Mihran (owner) · 2 December 2026
 Issue: #147 · Branch: `dev/personal-assistant-google-20261202`
-Base: `dev/windows-acceptance-m1-20261201` (the acceptance work, draft pull request #146)
+Base: `main` (the acceptance work, pull request #146, was merged on 2026-12-02)
 
 This is the working plan for the Personal Assistant milestone. It says
 what is built, what is proved, what is not, and what the owner has to

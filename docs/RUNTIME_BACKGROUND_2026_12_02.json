@@ -1,0 +1,27 @@
+{
+ "results": [
+  {
+   "state": "background",
+   "processes": 2,
+   "mean_cpu_percent": 2.1,
+   "peak_cpu_percent": 12.5,
+   "working_set_mb": 192.2,
+   "seconds": 40,
+   "members": [
+    {
+     "pid": 12372,
+     "name": "C:\\Users\\Mihran\\.minimax\\sessions\\mvs_8299d8e58dff4cee83157f9dcc856768\\workspace\\repo\\main.py",
+     "mean_cpu_percent": 0.0,
+     "peak_cpu_percent": 0.0
+    },
+    {
+     "pid": 14284,
+     "name": "C:\\Users\\Mihran\\.minimax\\sessions\\mvs_8299d8e58dff4cee83157f9dcc856768\\workspace\\repo\\main.py",
+     "mean_cpu_percent": 2.1,
+     "peak_cpu_percent": 12.5
+    }
+   ]
+  }
+ ],
+ "intervals": []
+}
