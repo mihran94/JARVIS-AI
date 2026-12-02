@@ -63,6 +63,27 @@ synthetic token exchange. It tests the actual wizard lifecycle without
 using an owner's credential. The signed phone probe uses an in-process
 bridge and synthetic coordinates, not physical hardware or a real device.
 
+## Recorded validation
+
+| Check | Observed result | Evidence |
+| --- | --- | --- |
+| Focused Google/phone desktop and request-boundary tests | **83 passed**, 7.65 s; synthetic transports, real loopback callback, no owner credentials | `evidence/2026-12-02-final/focused-tests.txt` |
+| Reminder calculations | **13 passed**; includes future departure text | `evidence/2026-12-02-final/reminder-rules.txt` |
+| Real local signed HTTP/TLS bridge listener tests | **17 passed**, 6.30 s; test-owned loopback endpoints | `evidence/2026-12-02-final/bridge-listener-tests.txt` |
+| Synthetic phone bridge probe | **PASS** for the in-process signed path and invalid coordinate refusal; not a genuine device | `evidence/2026-12-02-final/synthetic-phone-probe.txt` |
+| Full local suite | **BLOCKED / INCOMPLETE**, not green; approval review stopped unexpected unverified internal HTTP access. A broad retry with model discovery isolated was also blocked. Neither blocked command was resumed. | `evidence/2026-12-02-final/local-full-run-status.txt` and `local-full-run-incomplete.txt` |
+| Real Chromium browser attempt | **1 failed, 3 passed**; missing `/usr/lib/chromium/chromium` behind system wrapper; no installation attempted | `evidence/2026-12-02-final/real-browser-attempt.txt` |
+| Protocol CI on code commit bc25066 | **SUCCESS** | <https://github.com/mihran94/JARVIS-AI/actions/runs/46906120249> |
+| Windows and Ubuntu full CI on code commit bc25066 | **IN PROGRESS** at report time; earlier branch results do not prove this new commit | <https://github.com/mihran94/JARVIS-AI/actions/runs/46906120219> |
+| Installer CI | **SKIPPED**, as intended; packaging requires explicit manual dispatch | <https://github.com/mihran94/JARVIS-AI/actions/runs/46906120408> |
+| Source integrity | **MATCHES** after restoring the PWA icons and regenerating the manifest | `python scripts/source_manifest.py --check` |
+
+Automatic review also rejected uploading a location screenshot because it
+could not verify absence of sensitive content. That image is excluded;
+the empty-field setup screenshot and text/test evidence are retained.
+The synthetic phone probe now generates a fresh random pairing secret for
+each run rather than embedding a shared value in its source.
+
 ## Owner acceptance still required
 
 | Acceptance item | Current status | Exact missing evidence |

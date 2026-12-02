@@ -143,3 +143,26 @@ def test_draft_readback_uses_get_with_raw_format(tmp_path):
     assert seen[0].method=='GET'
     assert seen[0].url.params['format']=='raw'
     assert seen[0].url.path.endswith('/drafts/draft-1')
+
+
+def test_location_job_endpoint_requires_current_desktop_permission():
+    from remote.pairing import PairingStore
+    from remote.server import BridgeServer, BridgeRequest, BridgeHandlerError
+    server=BridgeServer(PairingStore(),peer_id='synthetic-desktop',agent_version='test')
+    job=server._jobs.submit('LOCATION','Where?','{}',False)
+    request=BridgeRequest('POST',f'/api/jobs/{job.id}/answer',body=json.dumps({'latitude':48.85,'longitude':2.35}))
+    with pytest.raises(BridgeHandlerError):
+        server._answer_location(request,'synthetic-phone',job.id)
+    assert server._jobs.get(job.id).state=='QUEUED'
+
+
+def test_unsolicited_phone_timestamp_is_converted_from_milliseconds():
+    from remote.pairing import PairingStore
+    from remote.server import BridgeServer, BridgeRequest
+    server=BridgeServer(PairingStore(),peer_id='synthetic-desktop',agent_version='test')
+    server.set_location_allowed(lambda:True)
+    readings=[]
+    server.set_location_receiver(readings.append)
+    server._phone_location(BridgeRequest('POST','/api/location',body=json.dumps({
+        'latitude':48.85,'longitude':2.35,'captured_at':1796212800000})))
+    assert readings[0]['captured_at']==1796212800

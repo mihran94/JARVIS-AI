@@ -24,7 +24,11 @@ def spin(until, timeout=5):
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, monkeypatch):
+    from core.local_model import LocalModelStatus, LocalModelSupervisor
+
+    # These are Google/phone UI tests, not discovery of an owner's model.
+    monkeypatch.setattr(LocalModelSupervisor, 'status', lambda self: LocalModelStatus())
     window=Window(tmp_path)
     yield window
     window.exit_requested=True
