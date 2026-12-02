@@ -2011,6 +2011,7 @@ class PrimeShell(QWidget):
             ('Browser', lambda: self.window_ref.prime_chat.open_browser()),
             ('Desktop Control', lambda: self.window_ref.open_setting_category('Desktop Control')),
             ('Files & Folders', lambda: self.open_section('Files & Folders')),
+            ('Personal Assistant', lambda: self.window_ref.open_personal_assistant()),
             ('Remote Control', lambda: self.window_ref.open_setting_category('Remote Control')),
             ('Saved Projects', self.window_ref.open_saved_projects),
             ('Task History', self.open_task_history),

@@ -275,6 +275,28 @@ def test_a_suggestion_is_never_carried_out_on_its_own(assistant):
 
 # -- the view -----------------------------------------------------------------
 
+def test_the_personal_assistant_view_is_reachable_from_the_hud_menu(tmp_path):
+    """The owner can open it from the JARVIS menu, in the existing shell."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    from desktop.app import Window
+
+    app = QApplication.instance() or QApplication([])
+    window = Window(tmp_path)
+    try:
+        shell = window.prime_shell
+        entry = [button for button in shell.findChildren(QPushButton)
+                 if button.text() == 'Personal Assistant']
+        assert entry, 'the JARVIS menu has no Personal Assistant entry'
+        entry[0].click()
+        app.processEvents()
+        assert window.pages.currentWidget() is window.prime_chat
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
 def test_the_personal_assistant_view_is_compact_and_in_english(tmp_path):
     from PySide6.QtWidgets import QApplication
 

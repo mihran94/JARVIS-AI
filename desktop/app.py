@@ -6480,6 +6480,14 @@ class Window(QMainWindow):
         self.queue_desktop_task(text, task, voice_review=True)
         return True
 
+    def open_personal_assistant(self):
+        """Open the personal assistant, in the existing conversation."""
+        self.open_section('Personal Assistant')
+        panel = getattr(self, 'personal_assistant_panel', None)
+        if panel is not None:
+            panel.refresh()
+        return panel
+
     def remember_phone_location(self, reading):
         """Keep a reading the paired phone sent, with the time it was taken."""
         try:
