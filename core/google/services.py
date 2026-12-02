@@ -18,10 +18,12 @@ WHAT COMES FROM A MESSAGE
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlparse, quote
 import re
 import time
+from threading import local
 
 from core.google.accounts import (GoogleAccountError, GoogleAccounts, GoogleService,
                                    as_transport)
@@ -158,6 +160,17 @@ class GoogleServices:
         self.accounts = accounts
         self.transport = transport
         self._now = now or time.time
+        self._review_context = local()
+
+    @contextmanager
+    def reviewed_action(self, check):
+        """Keep a Stop checkpoint for every subrequest on this worker only."""
+        previous = getattr(self._review_context, 'check', None)
+        self._review_context.check = check
+        try:
+            yield
+        finally:
+            self._review_context.check = previous
 
     # -- the transport -------------------------------------------------------
 
@@ -188,6 +201,9 @@ class GoogleServices:
                 raise GoogleServiceError('JARVIS permits Gmail reads and draft creation only.')
         response = None
         for attempt in (0, 1):
+            checkpoint = getattr(self._review_context, 'check', None)
+            if checkpoint is not None:
+                checkpoint()
             # A call that is paid for with a key, and not with a token,
             # carries no Authorization header at all: Google rejects an
             # empty bearer rather than ignoring it.
@@ -578,7 +594,8 @@ class GoogleServices:
         if values:
             self._request('PUT',
                           f'{SHEETS_URL}/spreadsheets/{identifier}/values/A1',
-                          token=token, service=GoogleService.SHEETS, json_body={'values': values})
+                          token=token, service=GoogleService.SHEETS, json_body={'values': values},
+                          params={'valueInputOption': 'RAW'})
         return Receipt(action=f'Created the sheet "{title}"',
                        outcome='the sheet was created',
                        source='Google Sheets', source_link=identifier, at=self._now(),

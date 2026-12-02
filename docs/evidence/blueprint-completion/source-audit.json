@@ -1415,7 +1415,7 @@
     },
     {
       "path": "core/google/services.py",
-      "sha256": "4df2deac3f1b6964c60064191d35be8373f7ff95db85d517f69a4800a3ac2552",
+      "sha256": "e42eb0c0bfb0dba4b9aea83da5a723702c71a797941ce3768b83bdcf3b3fa28b",
       "classes": [
         "GoogleServiceError",
         "GoogleEvent",
@@ -1432,6 +1432,7 @@
         "as_dict",
         "as_dict",
         "__init__",
+        "reviewed_action",
         "_request",
         "_renew",
         "_unauthorized_message",
@@ -1463,7 +1464,7 @@
     },
     {
       "path": "core/google/operations.py",
-      "sha256": "46e3633d23285eba8a157452385dcbd6f00fef12badf6b58e20e2d94a4ed8e83",
+      "sha256": "38528ba766830fce9ed37b774d60908f24db3c498150cf8da620112fc03cfa26",
       "classes": [
         "GoogleOperations"
       ],

@@ -43,6 +43,8 @@ test_reply_draft_preserves_thread_and_exact_recipient (tests.test_google_reviewe
 test_route_is_one_explicitly_admitted_call_then_only_cached (tests.test_google_reviewed_readback.GoogleReadbackTests.test_route_is_one_explicitly_admitted_call_then_only_cached) ... ok
 test_spreadsheet_create_checks_title_and_numeric_values (tests.test_google_reviewed_readback.GoogleReadbackTests.test_spreadsheet_create_checks_title_and_numeric_values) ... ok
 test_spreadsheet_range_update_reads_before_and_after (tests.test_google_reviewed_readback.GoogleReadbackTests.test_spreadsheet_range_update_reads_before_and_after) ... ok
+test_stop_after_document_create_prevents_the_next_write_without_automatic_replay (tests.test_google_reviewed_readback.GoogleReadbackTests.test_stop_after_document_create_prevents_the_next_write_without_automatic_replay) ... ok
+test_stop_during_token_renewal_prevents_a_second_http_attempt (tests.test_google_reviewed_readback.GoogleReadbackTests.test_stop_during_token_renewal_prevents_a_second_http_attempt) ... ok
 test_cloud_mutation_uses_exact_spoken_review_even_in_full_mode (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_cloud_mutation_uses_exact_spoken_review_even_in_full_mode) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_decline_and_mic_revoke_cannot_dispatch_google_mutations (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_decline_and_mic_revoke_cannot_dispatch_google_mutations) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
 test_explicit_appointment_reschedule_uses_selected_calendar_without_requiring_next (tests.test_personal_runtime_window.PersonalRuntimeWindowTests.test_explicit_appointment_reschedule_uses_selected_calendar_without_requiring_next) ... skipped 'PySide6 unavailable; run on the Windows/Ubuntu source CI'
@@ -56,6 +58,6 @@ test_missing_pytest_cannot_pass_a_requested_suite (tests.test_blueprint_verifier
 test_selected_phase1_files_are_present (tests.test_blueprint_verifier.BlueprintVerifierTests.test_selected_phase1_files_are_present) ... ok
 
 ----------------------------------------------------------------------
-Ran 56 tests in 0.124s
+Ran 58 tests in 0.119s
 
 OK (skipped=8)

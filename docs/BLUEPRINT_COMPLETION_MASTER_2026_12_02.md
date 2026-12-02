@@ -53,6 +53,8 @@ run in AssistantWorker, with settings-generation and Stop checks on return.
 single-use queued mutations. No operation runs merely because a parser matched.
 The existing policy's mission-tool dispatch keeps Stop responsive during HTTP;
 any admitted ambiguous action becomes outcome unknown and is not auto-replayed.
+A thread-local review context checks Stop before every HTTP subrequest,
+including the second stage of creates and rejected-token refresh attempts.
 
 | Requirement | Implementation | Source evidence | Live evidence | Exact limit / next action |
 | --- | --- | --- | --- | --- |
@@ -71,7 +73,7 @@ any admitted ambiguous action becomes outcome unknown and is not auto-replayed.
 | Contacts search / retrieve | IMPLEMENTED | Existing authorized People API; actual command route added | BLOCKED | Owner Contacts consent and a real lookup |
 | Drive search / file links | IMPLEMENTED | Existing Drive API plus escaped literal search route | BLOCKED | Owner Drive consent; no personal file overwritten |
 | Read Docs and Sheets | IMPLEMENTED | Source nested Docs paragraph/table text; Sheets reads routed | BLOCKED | Multi-tab/rich-format fidelity remains PARTIAL |
-| Create Docs and Sheets | IMPLEMENTED | SOURCE PASS: create, content/title/value readback | BLOCKED | Owner-approved creates; no existing local file replacement |
+| Create Docs and Sheets | IMPLEMENTED | SOURCE PASS: create, explicit RAW Sheets input, content/title/value readback | BLOCKED | Owner-approved creates; no existing local file replacement |
 | Approved Docs updates | IMPLEMENTED | SOURCE PASS: exact replacement, requiredRevisionId and readback | BLOCKED | User must specify document ID and exact old/new text in structured review |
 | Approved Sheets updates | PARTIAL | SOURCE PASS: exact range, RAW values, before/after readback | BLOCKED | Sheets lacks an atomic compare-and-swap here; simultaneous collaborative edits require manual coordination; do not use on a concurrently edited personal range |
 | Verify saved results | IMPLEMENTED | SOURCE PASS: explicit GET/readback, failure remains uncertain, never auto-retried | BLOCKED | Live API behavior/identity validation still required |

@@ -4,6 +4,7 @@ A plan is inert data. The desktop's existing exact review grants execution.
 An admitted write with an unknown outcome is never automatically replayed.
 """
 from datetime import datetime
+from contextlib import nullcontext
 from hashlib import sha256
 import base64
 import json
@@ -135,7 +136,11 @@ class GoogleOperations:
                 db.execute("UPDATE jobs SET status='running' WHERE id=?",(plan['id'],))
                 db.execute("UPDATE tasks SET status='running' WHERE id=?",(plan['id'],))
                 claimed=True
-            receipt=self._execute(plan,check)
+            # A multi-step create or rejected-token refresh must stop before
+            # another HTTP dispatch. Never alter another worker's sync context.
+            guarded = getattr(self.services, 'reviewed_action', None)
+            with guarded(check) if guarded is not None else nullcontext():
+                receipt=self._execute(plan,check)
             check()
             payload=redact(canonical(receipt.as_dict()))
             with self.store.connect() as db:

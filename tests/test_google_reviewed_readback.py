@@ -45,7 +45,9 @@ class GoogleReadbackTests(unittest.TestCase):
         if path.endswith('/spreadsheets') and request.method=='POST':
             self.title=payload['properties']['title'];return httpx.Response(200,json={'spreadsheetId':'sheet-one'})
         if '/values/' in path:
-            if request.method=='PUT':self.sheet=payload['values'];return httpx.Response(200,json={'updatedCells':len(self.sheet)})
+            if request.method=='PUT':
+                self.assertEqual(request.url.params.get('valueInputOption'),'RAW')
+                self.sheet=payload['values'];return httpx.Response(200,json={'updatedCells':len(self.sheet)})
             self.assertEqual(request.url.params.get('valueRenderOption'),'UNFORMATTED_VALUE')
             return httpx.Response(200,json={'values':self.sheet})
         if path.endswith('/spreadsheets/sheet-one'):return httpx.Response(200,json={'properties':{'title':self.title}})
@@ -85,5 +87,40 @@ class GoogleReadbackTests(unittest.TestCase):
         self.assertEqual(len(calls),1);self.assertTrue(calls[0]['traffic'])
         self.assertEqual(self.store.get('personal:route:event-one')['seconds'],900)
         self.assertEqual(receipt.source,'Google Maps')
+
+    def test_stop_after_document_create_prevents_the_next_write_without_automatic_replay(self):
+        from security.policy import Stopped
+        stopped=False
+        original=self.transport
+        def transport(request):
+            nonlocal stopped
+            response=original(request)
+            if request.method=='POST' and request.url.path.endswith('/documents'):stopped=True
+            return response
+        self.services.transport=httpx.MockTransport(transport)
+        def check():
+            if stopped:raise Stopped('Stopped between Google subrequests')
+        plan=self.operations.prepare('create_document',{'title':'Clinic note','body':'Do not insert after Stop'})
+        self.operations.enqueue(plan)
+        with self.assertRaises(Stopped):self.operations.execute(plan,check)
+        self.assertEqual([x[0] for x in self.calls],['POST'])
+        self.assertEqual(self.store.tasks()[0]['status'],'outcome unknown')
+
+    def test_stop_during_token_renewal_prevents_a_second_http_attempt(self):
+        from security.policy import Stopped
+        from core.google.accounts import GoogleService
+        stopped=False;calls=[]
+        def check():
+            if stopped:raise Stopped('Stopped during rejected-token recovery')
+        def renew(service):
+            nonlocal stopped
+            stopped=True
+            return 'synthetic-renewal',''
+        self.accounts.handle_unauthorized=renew
+        self.services.transport=httpx.MockTransport(lambda request:calls.append(request.method) or httpx.Response(401))
+        with self.services.reviewed_action(check):
+            with self.assertRaises(Stopped):
+                self.services._request('POST','https://docs.googleapis.com/v1/documents',token='synthetic-initial',service=GoogleService.DOCS,json_body={'title':'Do not retry after Stop'})
+        self.assertEqual(calls,['POST'])
 
 if __name__=='__main__':unittest.main()
