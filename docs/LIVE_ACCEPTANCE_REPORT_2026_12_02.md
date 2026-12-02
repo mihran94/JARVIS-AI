@@ -121,8 +121,8 @@ it was regenerated at the end.
 | | |
 | --- | --- |
 | The branch on GitHub | `dev/live-acceptance-integration-20261202` |
-| The tree SHA (local and on GitHub, **identical**) | `7e885e23fa7a01b47d1406679218e54f2f341453` |
-| The local commits | `33dcc71` (merge #148) · `24845f9` (merge #149) · `8b05086` (the fix and the wizard) · `f9c57ba` (the wizard's own connection) · `82e5eaa` (the key never in a message) |
+| The tree SHA (local and on GitHub, **identical**) | `7e885e23fa7a01b47d1406679218e54f2f341453` — the tree the green CI run tested. The head of the branch adds only this report on top of it. |
+| The local commits | `33dcc71` (merge #148) · `24845f9` (merge #149) · `8b05086` (the fix and the wizard) · `f9c57ba` (the wizard's own connection) · `82e5eaa` (the key never in a message) · `62f2584` (the owner may change their mind) · `26e4655` (the close never blocks) · `13f8745` (this report) |
 | `main` | **unchanged** |
 | PR #148 and PR #149 | **unchanged** — still drafts, still open |
 
