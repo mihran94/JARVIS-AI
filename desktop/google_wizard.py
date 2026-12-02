@@ -321,12 +321,14 @@ class GoogleConnectionWizard(QDialog):
 
     def check_callback(self):
         """Look at the callback, and finish the connection when it is there."""
+        # The token exchange runs in a thread of its own, so the outcome
+        # is looked for first: by then the callback is already gone.
+        if self._outcome is not None:
+            self.check_outcome()
+            return
         callback = self._callback
         if callback is None:
             self.poll_timer.stop()
-            return
-        if self._outcome is not None:
-            self.check_outcome()
             return
         if not callback.done:
             return
@@ -385,7 +387,7 @@ class GoogleConnectionWizard(QDialog):
     def show_step(self, index: int):
         """Show one step, and make the buttons mean what they say."""
         self.steps.setCurrentIndex(index)
-        self.back_button.setEnabled(index > 0)
+        self.back_button.setEnabled(index in (1, 2))
         if index == 0:
             self.next_button.setText('Save and continue')
             self.next_button.setEnabled(True)
@@ -397,7 +399,8 @@ class GoogleConnectionWizard(QDialog):
             self.next_button.setEnabled(False)
         else:
             self.next_button.setText('Done')
-            self.next_button.setEnabled(False)
+            self.next_button.setEnabled(True)
+            self.back_button.setEnabled(False)
 
     def go_next(self):
         """Move on, doing what the step needs first."""
@@ -406,6 +409,9 @@ class GoogleConnectionWizard(QDialog):
             if not self.save_client():
                 return
             self.show_step(1)
+            return
+        if index == 3:
+            self.close()
             return
         if index == 1:
             if not self.accounts.configured():
