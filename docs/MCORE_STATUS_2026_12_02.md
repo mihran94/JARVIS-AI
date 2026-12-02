@@ -158,6 +158,23 @@ reproduced on the **unmodified** tree as well, so it is not caused by
 anything in these pull requests, and it was left alone rather than changed
 under cover of this work.
 
+### 4.4 A fresh clone needs the PWA icons written before the manifest
+
+The repository carries the three PWA pictures as base64 sidecars
+(`iphone-pwa/icons/icon-180.png.b64` and its two sisters) and writes the
+pictures again with:
+
+```
+python iphone-pwa/icons/restore-icons.py
+```
+
+A fresh checkout has only the sidecars, and `scripts/source_manifest.py`
+counts the files that are really there. So the manifest written in a fresh
+clone is three files short, and `tests/test_source_manifest.py` fails on CI
+with *"iphone-pwa/icons/icon-180.png is in the tree but not in the manifest"*.
+Running the restore script first fixes it. The branch for the HUD keyboard
+guards hit exactly this and it is fixed there.
+
 ---
 
 ## 5. The remaining HUD work, done as its own pull request (#149)
