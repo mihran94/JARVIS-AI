@@ -55,6 +55,8 @@ The existing policy's mission-tool dispatch keeps Stop responsive during HTTP;
 any admitted ambiguous action becomes outcome unknown and is not auto-replayed.
 A thread-local review context checks Stop before every HTTP subrequest,
 including the second stage of creates and rejected-token refresh attempts.
+The exact plan also binds the selected service's local consent revision; a
+reconnection/revocation invalidates it without storing a token in the review.
 
 | Requirement | Implementation | Source evidence | Live evidence | Exact limit / next action |
 | --- | --- | --- | --- | --- |
@@ -85,7 +87,7 @@ including the second stage of creates and rejected-token refresh attempts.
 | Route / traffic / departure estimate | IMPLEMENTED | SOURCE PASS: one reviewed route, optional TRAFFIC_AWARE, 30-minute matching cache | BLOCKED | Cached estimate is not continuous/live traffic; new paid call always requires review |
 | Billing / API restriction / quota | PARTIAL | Atomic local request cap and redaction already implemented | BLOCKED | Actual key restrictions, application restrictions, billing and Cloud quotas are external owner settings; budget alert is not a hard spending cap |
 | Individual minimum OAuth scopes | IMPLEMENTED | Existing per-service read default / separate write re-consent | BLOCKED | Account identity, selected calendar/list and actual consent must be observed; no universal account-access claim |
-| Expiry / revocation / reconnect | IMPLEMENTED | Existing invalid_grant recovery, transient failure preservation and one rejected-token refresh | BLOCKED | Test real revoked/test-mode grant on owner account |
+| Expiry / revocation / reconnect | IMPLEMENTED | Existing invalid_grant recovery, transient failure preservation and one rejected-token refresh; new non-secret consent revision invalidates old exact reviews on revoke/reconnect | BLOCKED | Test real revoked/test-mode grant on owner account |
 
 ## Phase 3 — Voice Personal Assistant
 

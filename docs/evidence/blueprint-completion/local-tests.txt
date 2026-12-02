@@ -22,8 +22,10 @@ test_matching_uncertain_create_is_not_silently_prepared_again (tests.test_google
 test_one_approved_task_write_and_readback_cannot_replay (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_one_approved_task_write_and_readback_cannot_replay) ... ok
 test_partial_appointment_timing_cannot_skip_conflict_review (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_partial_appointment_timing_cannot_skip_conflict_review) ... ok
 test_preparing_and_queuing_a_task_never_writes_to_google (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_preparing_and_queuing_a_task_never_writes_to_google) ... ok
+test_reconnection_invalidates_an_earlier_review_even_with_the_same_clock (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_reconnection_invalidates_an_earlier_review_even_with_the_same_clock) ... ok
 test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed) ... ok
 test_restart_retains_ambiguous_plan_and_refuses_duplicate_external_create (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_restart_retains_ambiguous_plan_and_refuses_duplicate_external_create) ... ok
+test_revoked_connection_cannot_use_an_earlier_review (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_revoked_connection_cannot_use_an_earlier_review) ... ok
 test_stopped_policy_prevents_a_prepared_write (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_stopped_policy_prevents_a_prepared_write) ... ok
 test_tampered_plan_is_refused_before_any_external_write (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_tampered_plan_is_refused_before_any_external_write) ... ok
 test_ambiguous_titles_and_task_identity_get_clarification (tests.test_personal_task_commands.PersonalTaskCommandsTests.test_ambiguous_titles_and_task_identity_get_clarification) ... ok
@@ -38,6 +40,7 @@ test_reminder_uses_future_time_and_preserves_original_content (tests.test_person
 test_snooze_and_cancellation (tests.test_personal_task_commands.PersonalTaskCommandsTests.test_snooze_and_cancellation) ... ok
 test_tamil_and_tanglish_reminders_route_to_the_same_runtime (tests.test_personal_task_commands.PersonalTaskCommandsTests.test_tamil_and_tanglish_reminders_route_to_the_same_runtime) ... ok
 test_task_create_and_complete_remain_inert_proposals (tests.test_personal_task_commands.PersonalTaskCommandsTests.test_task_create_and_complete_remain_inert_proposals) ... ok
+test_account_reconnection_between_subrequests_stops_further_writes (tests.test_google_reviewed_readback.GoogleReadbackTests.test_account_reconnection_between_subrequests_stops_further_writes) ... ok
 test_document_create_is_read_back (tests.test_google_reviewed_readback.GoogleReadbackTests.test_document_create_is_read_back) ... ok
 test_document_update_binds_required_revision_and_reads_back (tests.test_google_reviewed_readback.GoogleReadbackTests.test_document_update_binds_required_revision_and_reads_back) ... ok
 test_exact_unicode_draft_is_created_then_read_back_without_send (tests.test_google_reviewed_readback.GoogleReadbackTests.test_exact_unicode_draft_is_created_then_read_back_without_send) ... ok
@@ -61,6 +64,6 @@ test_missing_pytest_cannot_pass_a_requested_suite (tests.test_blueprint_verifier
 test_selected_phase1_files_are_present (tests.test_blueprint_verifier.BlueprintVerifierTests.test_selected_phase1_files_are_present) ... ok
 
 ----------------------------------------------------------------------
-Ran 61 tests in 0.134s
+Ran 64 tests in 0.143s
 
 OK (skipped=8)

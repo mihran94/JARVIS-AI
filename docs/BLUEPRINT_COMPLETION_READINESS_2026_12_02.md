@@ -22,6 +22,10 @@ software installation was performed by this mission.
   for Calendar create/move/cancel, task create/update/complete/priority,
   Unicode email draft/reply, document/sheet operations and one paid route.
   No sensitive action is executed just because an utterance matched.
+- Exact Google reviews bind a non-secret per-service consent revision; revoke,
+  reconnect or changed grants invalidate them before later HTTP dispatches.
+  Token refresh under the same grant remains possible.
+- Startup callbacks are QObject-context-bound so immediate close cancels them.
 - Restart preserves reviewed ambiguous Google identities, cancels unapproved
   reviews, and blocks writes if a legacy interrupted identity is unrecoverable.
 - Stop checkpoints apply to every reviewed HTTP subrequest, including
@@ -53,12 +57,12 @@ Protocol before editing. The new tests are separate from that baseline:
 
 ```text
 python -m unittest tests.test_personal_scheduler tests.test_google_reviewed_operations tests.test_personal_task_commands tests.test_google_reviewed_readback tests.test_personal_runtime_window tests.test_blueprint_verifier -v
-Ran 61 tests
+Ran 64 tests
 OK (skipped=7)
 ```
 
-**53 passed; 8 GUI tests skipped locally because PySide6 is unavailable.**
-This is not 61 passed. pytest/keyring are also absent here; nothing was installed.
+**56 passed; 8 GUI tests skipped locally because PySide6 is unavailable.**
+This is not 64 passed. pytest/keyring are also absent here; nothing was installed.
 All changed Python files compiled successfully. The new GUI cases exercise a
 real Qt timer and existing voice-review/queue flow with synthetic boundaries
 when run in Windows/Ubuntu CI. A focused GUI integration step has a
@@ -83,6 +87,12 @@ now flush DeferredDelete and assert native destruction before cleanup; the
 existing video-handoff regression is also in focused CI. Both OS jobs finish
 independently, bounded to 45 minutes. This failed result is retained in the
 same safe evidence file, never relabeled a pass.
+
+The strict teardown then exposed queued startup voice-model callbacks executing
+after native QLabel deletion (candidate `6b74488`: focused Ubuntu 5 failed,
+12 passed). Startup maintenance/model/first-run callbacks are now bound to the
+window QObject context; no runtime callback is suppressed by the test. Corrected
+focused and full exact-head CI must pass before source readiness.
 
 Safe logs and source inventory: `evidence/blueprint-completion/`.
 Dependency versions here are Linux observations; they do not prove the owner's

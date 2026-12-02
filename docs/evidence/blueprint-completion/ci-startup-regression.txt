@@ -17,3 +17,10 @@ Focused real-Qt integration step passed on both OS runners.
 
 Correction: new unittest Qt teardown drains DeferredDelete and asserts native destruction before its TemporaryDirectory cleanup. The same existing video-handoff case is included in focused CI, and no product test is disabled. Both OS matrix jobs now finish independently, with a 45-minute overall bound.
 Corrected exact-head full suites remain the readiness gate.
+
+Third observed candidate: 6b744886c0a0752d1815e29b7cadca4ba9faff0b
+Focused Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46932257568/job/143643887440
+2026-12-02T17:11:53.3234545Z E       RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted.
+2026-12-02T17:11:53.3249074Z 5 failed, 12 passed in 12.70s
+
+The strict teardown exposed unowned QTimer.singleShot startup callbacks. Maintenance/model/first-run callbacks now use the window QObject context, so QObject destruction cancels them. Existing tests remain enabled.

@@ -37,6 +37,22 @@ class GoogleOperations:
         self.services,self.store=services,store
         self.maps_controller=maps_controller
 
+    def connection(self,kind):
+        """Non-secret grant revision, never a token or a guessed account name."""
+        service = (GoogleService.CALENDAR if kind.endswith('_event') else
+                   GoogleService.TASKS if kind.endswith('_task') else
+                   GoogleService.GMAIL if kind in ('create_draft','draft_reply') else
+                   GoogleService.DOCS if kind.endswith('_document') else
+                   GoogleService.SHEETS if kind.endswith('_sheet') else None)
+        if service is None:return {}
+        entry=self.services.accounts.account().services.get(service.value)
+        if not entry:raise GoogleServiceError(f'Connect {service.label()} before reviewing this action.')
+        return {'service':service.value,'grant':json.loads(canonical(entry))}
+
+    def check_connection(self,plan):
+        if self.connection(plan['kind'])!=plan.get('connection'):
+            raise GoogleServiceError('The Google connection changed after review. Request a fresh exact review.')
+
     def request(self,service,method,url,*,write=False,body=None,headers=None,params=None):
         token=self.services.accounts.require(service,write=write)
         return self.services._request(method,url,token=token,service=service,
@@ -56,6 +72,7 @@ class GoogleOperations:
                    'complete_task','prioritize_task','create_draft','draft_reply','create_document',
                    'create_sheet','update_document','update_sheet','route'}
         if kind not in allowed:raise ValueError('That Google operation is not supported.')
+        connection=self.connection(kind)
         args=json.loads(canonical(arguments));before=None
         if kind in ('create_task','update_task') and not args.get('values'):
             raise ValueError('Provide the exact task fields to review.')
@@ -114,7 +131,9 @@ class GoogleOperations:
             previous_args=previous.get('arguments',previous.get('details',{}).get('approved'))
             if previous_kind==kind and isinstance(previous_args,dict) and {k:v for k,v in previous_args.items() if k!='conflicts'}=={k:v for k,v in args.items() if k!='conflicts'}:
                 raise GoogleServiceError('An earlier matching action has an uncertain outcome. Inspect Google before requesting a fresh action; it will not be replayed.')
-        plan=dict(id=uuid4().hex,kind=kind,arguments=args,before=before)
+        if self.connection(kind)!=connection:
+            raise GoogleServiceError('The Google connection changed while preparing this review. Request it again.')
+        plan=dict(id=uuid4().hex,kind=kind,arguments=args,before=before,connection=connection)
         encoded=canonical(plan);plan['digest']=sha256(encoded.encode()).hexdigest()
         return plan
 
@@ -132,8 +151,11 @@ class GoogleOperations:
 
     def execute(self,plan,check):
         claimed=False
-        try:
+        def guarded_check():
             check()
+            self.check_connection(plan)
+        try:
+            guarded_check()
             with self.store.connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 row=db.execute("SELECT detail,status FROM jobs WHERE id=? AND app='Personal Assistant'",(plan['id'],)).fetchone()
@@ -145,9 +167,9 @@ class GoogleOperations:
             # A multi-step create or rejected-token refresh must stop before
             # another HTTP dispatch. Never alter another worker's sync context.
             guarded = getattr(self.services, 'reviewed_action', None)
-            with guarded(check) if guarded is not None else nullcontext():
-                receipt=self._execute(plan,check)
-            check()
+            with guarded(guarded_check) if guarded is not None else nullcontext():
+                receipt=self._execute(plan,guarded_check)
+            guarded_check()
             payload=redact(canonical(receipt.as_dict()))
             with self.store.connect() as db:
                 for table in ('jobs','tasks'):
@@ -158,6 +180,8 @@ class GoogleOperations:
                 with self.store.connect() as db:
                     for table in ('jobs','tasks'):
                         db.execute(f"UPDATE {table} SET status='outcome unknown' WHERE id=?",(plan['id'],))
+            else:
+                self.cancel(plan['id'])
             raise
 
     def _execute(self,plan,check):

@@ -10,6 +10,7 @@ import httpx
 from core.store import Store
 from core.google.services import GoogleServices,GoogleServiceError
 from core.google.operations import GoogleOperations
+from core.google.accounts import GoogleService
 
 
 class GoogleReadbackTests(unittest.TestCase):
@@ -18,7 +19,8 @@ class GoogleReadbackTests(unittest.TestCase):
         self.store=Store(Path(self.temp.name)/'history.sqlite3');self.calls=[];self.document='Old body';self.sheet=[['old']]
         self.draft={};self.title='';self.revision='r1';self.saw_revision=False
         token=uuid4().hex
-        self.accounts=SimpleNamespace(require=lambda *args,**kwargs:token)
+        self.grants={service.value:{'consent_id':'fixture-1','write':True} for service in GoogleService}
+        self.accounts=SimpleNamespace(require=lambda *args,**kwargs:token,account=lambda:SimpleNamespace(services=self.grants))
         self.services=GoogleServices(self.accounts,transport=httpx.MockTransport(self.transport),now=lambda:1000)
         self.operations=GoogleOperations(self.services,self.store)
     def transport(self,request):
@@ -138,5 +140,18 @@ class GoogleReadbackTests(unittest.TestCase):
             with self.assertRaises(Stopped):
                 self.services._request('POST','https://docs.googleapis.com/v1/documents',token='synthetic-initial',service=GoogleService.DOCS,json_body={'title':'Do not retry after Stop'})
         self.assertEqual(calls,['POST'])
+
+    def test_account_reconnection_between_subrequests_stops_further_writes(self):
+        original=self.transport
+        def transport(request):
+            response=original(request)
+            if request.method=='POST' and request.url.path.endswith('/documents'):
+                self.grants[GoogleService.DOCS.value]['consent_id']='replacement-consent'
+            return response
+        self.services.transport=httpx.MockTransport(transport)
+        with self.assertRaisesRegex(GoogleServiceError,'connection changed'):
+            self.execute('create_document',{'title':'Clinic note','body':'Do not write under a replacement grant'})
+        self.assertEqual([x[0] for x in self.calls],['POST'])
+        self.assertEqual(self.store.tasks()[0]['status'],'outcome unknown')
 
 if __name__=='__main__':unittest.main()

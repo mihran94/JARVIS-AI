@@ -8,12 +8,14 @@ import unittest
 from core.store import Store
 from core.google.operations import GoogleOperations
 from core.google.services import GoogleServiceError
+from core.google.accounts import GoogleService,GoogleAccounts
 from security.policy import Policy,Action,Denied
 
 
 class FakeServices:
     def __init__(self):
-        self.accounts=SimpleNamespace(require=lambda service,write=False:'synthetic-fixture')
+        self.grants={service.value:{'consent_id':'fixture-1','write':True} for service in GoogleService}
+        self.accounts=SimpleNamespace(require=lambda service,write=False:'synthetic-fixture',account=lambda:SimpleNamespace(services=self.grants))
         self._now=lambda:1000
         self.calls=[];self.events={};self.tasks_data={}
     def calendar_events(self,**kw):return []
@@ -143,6 +145,37 @@ class ReviewedOperationsTests(unittest.TestCase):
         plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
         policy=Policy();ticket=policy.ticket();policy.stop()
         with self.assertRaises(Exception):self.operations.execute(plan,lambda:policy.check(ticket))
+        self.assertEqual(self.services.calls,[])
+
+    def connect_real_local_account(self):
+        class Vault:
+            def __init__(self):self.values={}
+            def get(self,key):return self.values.get(key,'')
+            def put(self,key,value):self.values[key]=value
+            def delete(self,key):self.values.pop(key,None)
+        accounts=GoogleAccounts(self.store,client_id='synthetic-client',vault=Vault(),now=lambda:1000)
+        self.services.accounts=accounts
+        def consent():
+            request=accounts.begin(GoogleService.TASKS,write=True)
+            return accounts.finish(request.state,'synthetic-code',token_exchange=lambda *_:{'access_token':'synthetic-access','refresh_token':'synthetic-refresh','expires_in':3600})
+        consent()
+        return accounts,consent
+
+    def test_reconnection_invalidates_an_earlier_review_even_with_the_same_clock(self):
+        accounts,consent=self.connect_real_local_account()
+        plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
+        before=accounts.account().services[GoogleService.TASKS.value]['consent_id']
+        consent()
+        self.assertNotEqual(before,accounts.account().services[GoogleService.TASKS.value]['consent_id'])
+        with self.assertRaisesRegex(GoogleServiceError,'connection changed'):self.operations.execute(plan,lambda:None)
+        self.assertEqual(self.services.calls,[])
+        self.assertEqual(self.store.tasks()[0]['status'],'cancelled')
+
+    def test_revoked_connection_cannot_use_an_earlier_review(self):
+        accounts,_=self.connect_real_local_account()
+        plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
+        accounts.forget(GoogleService.TASKS)
+        with self.assertRaises(GoogleServiceError):self.operations.execute(plan,lambda:None)
         self.assertEqual(self.services.calls,[])
 
 if __name__=='__main__':unittest.main()

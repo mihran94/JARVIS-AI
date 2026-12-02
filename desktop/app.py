@@ -748,13 +748,13 @@ class Window(QMainWindow):
         self.voice_hud_timer.setInterval(200)
         self.voice_hud_timer.timeout.connect(self.refresh_voice_hud)
         self.voice_hud_timer.start()
-        QTimer.singleShot(0, self.check_maintenance)
+        QTimer.singleShot(0, self, self.check_maintenance)
         # The voice models are read once, and the on-device model is
         # checked with a short wait: the local server answers in a
         # moment, and the interface must not wait for it if it is not
         # there.
-        QTimer.singleShot(0, self.refresh_voice_models)
-        QTimer.singleShot(0, self.refresh_local_model_status)
+        QTimer.singleShot(0, self, self.refresh_voice_models)
+        QTimer.singleShot(0, self, self.refresh_local_model_status)
 
     def prime_palette_or_default(self):
         """The PRIME palette, or the dark one when PRIME is not mounted yet."""
@@ -10265,8 +10265,8 @@ def main():
     window.enable_omega(smoke=smoke)
     if not smoke:
         if restart_supported():
-            QTimer.singleShot(0, window.summon_from_hotkey)
-        QTimer.singleShot(0, window.begin_first_run)
+            QTimer.singleShot(0, window, window.summon_from_hotkey)
+        QTimer.singleShot(0, window, window.begin_first_run)
     if smoke:
         # Offline native smoke test: no provider calls or remote listener.
         def finish_smoke():

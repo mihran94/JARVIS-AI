@@ -4,7 +4,7 @@
   "modules": [
     {
       "path": "desktop/app.py",
-      "sha256": "f771013c8015c0e50147a703759f9bcd8a455b1cd5cd0467409b8434a485fed6",
+      "sha256": "8c652c9dc3bd28457e5f3147f27da1987097dd4cba76ff4e0de13c9dd0dda480",
       "classes": [
         "ChatWorker",
         "ModelCheckWorker",
@@ -1360,7 +1360,7 @@
     },
     {
       "path": "core/google/accounts.py",
-      "sha256": "b9db4dcad2d39bfd70f8c70ccaeacd5f29f2ef5a7cbd30ed1dde251f37276949",
+      "sha256": "62e68ec4985194ee639c010c8ee853a65b7743bb3f614818ab7733e738f344e4",
       "classes": [
         "GoogleService",
         "GoogleAccountError",
@@ -1464,7 +1464,7 @@
     },
     {
       "path": "core/google/operations.py",
-      "sha256": "7c07f4e3417462e9f41c25ca3a394f0552e70a9af53cfa697392132240039559",
+      "sha256": "8c01ae4bc93dd394240c364e011ebb5973d0dea3bfe2feb5f2b45d7ab4ba8501",
       "classes": [
         "GoogleOperations"
       ],
@@ -1473,6 +1473,8 @@
         "segment",
         "column_name",
         "__init__",
+        "connection",
+        "check_connection",
         "request",
         "event",
         "task",
@@ -1481,6 +1483,7 @@
         "cancel",
         "execute",
         "_execute",
+        "guarded_check",
         "event_time"
       ]
     },

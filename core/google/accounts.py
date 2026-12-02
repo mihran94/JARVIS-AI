@@ -595,7 +595,7 @@ class GoogleAccounts:
         account = self.account()
         entry = account.services.get(request.service.value, {})
         entry.update({'write': request.write, 'granted_at': self._now(),
-                      'scopes': list(request.scopes)})
+                      'scopes': list(request.scopes), 'consent_id': secrets.token_hex(16)})
         account.services[request.service.value] = entry
         account.granted_at = account.granted_at or self._now()
         self.store.set(self.ACCOUNT_KEY, account.as_dict())
