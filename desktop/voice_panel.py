@@ -724,7 +724,7 @@ class VoicePanel(QWidget):
         """
         return stop_workers((self.worker, self.speaker_worker), milliseconds)
 
-    def shutdown(self, milliseconds=SHUTDOWN_WAIT_MS):
+    def shutdown(self, milliseconds=None):
         """Stop the voice threads and wait for them to be gone.
 
         This is the one place that guarantees a voice thread is not
@@ -733,6 +733,8 @@ class VoicePanel(QWidget):
         the caller can keep the window alive instead of aborting.
         """
         self.stop_voice()
+        if milliseconds is None:
+            return self.wait_for_workers()
         return self.wait_for_workers(milliseconds)
 
     def resume_voice(self):

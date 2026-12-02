@@ -226,3 +226,30 @@ def test_allowing_changes_asks_for_the_write_scope_as_well():
 def test_a_service_with_no_write_scope_never_gets_one():
     scopes = requested_scopes(GoogleService.MAPS, write=True)
     assert scopes == ('https://www.googleapis.com/auth/maps-geolocation.readonly',)
+
+
+# -- an authorization the owner gave up on --------------------------------------
+
+def test_a_cancelled_authorization_is_forgotten(store, vault):
+    """The owner may change their mind, and start again straight away."""
+    accounts = GoogleAccounts(store, vault, client_id='client-123')
+    request = accounts.begin(GoogleService.CALENDAR)
+    assert accounts.pending
+    assert accounts.cancel(request.state) is True
+    assert accounts.pending == {}
+    # Another service may be connected straight away.
+    again = accounts.begin(GoogleService.TASKS)
+    assert again.state != request.state
+
+
+def test_an_authorization_that_is_too_old_is_dropped(store, vault):
+    """An authorization that can no longer be finished is not waited for."""
+    clock = {'now': 1000.0}
+    accounts = GoogleAccounts(store, vault, client_id='client-123',
+                             now=lambda: clock['now'])
+    accounts.begin(GoogleService.CALENDAR)
+    clock['now'] = 1000.0 + 601
+    assert accounts.drop_expired() == 1
+    assert accounts.pending == {}
+    again = accounts.begin(GoogleService.TASKS)
+    assert again.state

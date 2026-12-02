@@ -112,6 +112,17 @@ def test_the_call_that_would_pass_the_limit_is_refused(controller):
     assert len(services.calls) == 1
 
 
+def test_the_key_is_never_in_a_message():
+    """A key in a URL must not survive into a message the owner reads."""
+    from core.google.services import redact
+
+    message = ('Google could not be reached: https://maps.googleapis.com/maps/api/'
+               'directions/json?origin=9.9,78.1&destination=Anna+Salai&key=AIzaSECRET')
+    cleaned = redact(message)
+    assert 'AIzaSECRET' not in cleaned
+    assert 'key=[redacted]' in cleaned
+
+
 def test_the_owner_can_see_and_set_the_limit(controller):
     maps, _ = controller
     assert maps.daily_cap() == 100

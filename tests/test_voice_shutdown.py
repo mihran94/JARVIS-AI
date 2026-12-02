@@ -20,8 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core.voice_shutdown import (CLOSE_JOIN_MS, SHUTDOWN_WAIT_MS, running_workers,
-                                 stop_worker, stop_workers)
+from core.voice_shutdown import (SHUTDOWN_WAIT_MS, running_workers, stop_worker,
+                                 stop_workers)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -78,10 +78,6 @@ def test_every_worker_is_stopped():
     assert stop_workers(workers) is False
     assert workers[0].running is False
     assert workers[1].running is True
-
-
-def test_the_close_wait_is_shorter_than_the_full_shutdown_wait():
-    assert CLOSE_JOIN_MS < SHUTDOWN_WAIT_MS
 
 
 # -- the application, in a process of its own --------------------------------

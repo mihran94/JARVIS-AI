@@ -130,6 +130,11 @@ SECRET_VALUE = re.compile(
 #: A bearer token on its own.
 BEARER = re.compile(r'Bearer\s+[A-Za-z0-9._\-]+', re.IGNORECASE)
 
+#: An API key, in a URL or in a pair. The Maps key is a secret too.
+KEY_VALUE = re.compile(
+    r"""((?:[?&]key=|api_key['"]?\s*[:=]\s*['"]?))([^'"\s,}]+)""",
+    re.IGNORECASE)
+
 
 def redact(text: str) -> str:
     """Take the secrets out of a text that is about to be kept.
@@ -140,7 +145,8 @@ def redact(text: str) -> str:
     if not isinstance(text, str):
         return ''
     text = SECRET_VALUE.sub(r'\1[redacted]', text)
-    return BEARER.sub('[redacted]', text)
+    text = BEARER.sub('[redacted]', text)
+    return KEY_VALUE.sub(r'\1[redacted]', text)
 
 
 class GoogleServices:
@@ -171,7 +177,9 @@ class GoogleServices:
                 response = client.request(method, url, params=params,
                                          json=json_body, headers=request_headers)
         except Exception as error:
-            raise GoogleServiceError(f'Google could not be reached: {error}') from None
+            # The message is redacted: an error from the network can
+            # carry the URL, and the URL carries the Maps key.
+            raise GoogleServiceError(f'Google could not be reached: {redact(str(error))}') from None
         if response.status_code == 401:
             raise GoogleServiceError('Google rejected the connection. Connect it again.')
         if response.status_code >= 400:

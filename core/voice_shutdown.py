@@ -78,14 +78,4 @@ def running_workers(workers) -> list:
     return alive
 
 
-#: How long a *close* waits for the voice workers, in milliseconds.
-#:
-#: This is the short wait that happens while the window is being closed,
-#: so that a worker that stops promptly is joined before the window can
-#: be destroyed. A worker that takes longer is not waited for here; the
-#: window stays alive and the full shutdown wait happens later.
-CLOSE_JOIN_MS = 1500
-
-
-__all__ = ['CLOSE_JOIN_MS', 'SHUTDOWN_WAIT_MS', 'running_workers', 'stop_worker',
-           'stop_workers']
+__all__ = ['SHUTDOWN_WAIT_MS', 'running_workers', 'stop_worker', 'stop_workers']

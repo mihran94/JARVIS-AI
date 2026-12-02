@@ -308,8 +308,15 @@ class GoogleConnectionWizard(QDialog):
         QDesktopServices.openUrl(QUrl(url))
 
     def cancel_connection(self):
-        """Stop waiting for the callback."""
+        """Stop waiting for the callback.
+
+        The authorization is given up as well, so that the owner can
+        start another one straight away.
+        """
         self.poll_timer.stop()
+        if self._request is not None:
+            self.accounts.cancel(self._request.state)
+            self._request = None
         self._stop_callback()
         self.waiting_label.setText('The connection was cancelled.')
         self.status_label.setText('Nothing was connected.')

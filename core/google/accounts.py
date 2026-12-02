@@ -299,6 +299,10 @@ class GoogleAccounts:
         Only one service is asked for at a time, and only the scope that
         service needs is asked for.
         """
+        # An authorization that is too old to be finished is not
+             # waited for any more: it is dropped, so that the owner can
+             # start again.
+        self.drop_expired()
         if not self.client_id:
             raise GoogleAccountError(
                 'The Google client id is not configured. The owner has to put '
@@ -344,6 +348,29 @@ class GoogleAccounts:
 
         challenge = hashlib.sha256(verifier.encode('ascii')).digest()
         return verifier, base64.urlsafe_b64encode(challenge).rstrip(b'=').decode('ascii')
+
+    def drop_expired(self) -> int:
+        """Forget the authorizations that can no longer be finished.
+
+        An authorization is given ten minutes. After that the callback
+        would be refused anyway, so it is dropped, and another one may
+        be started straight away.
+        """
+        now = self._now()
+        expired = [state for state, request in self.pending.items()
+                   if now - request.created_at > STATE_SECONDS]
+        for state in expired:
+            self.pending.pop(state, None)
+        return len(expired)
+
+    def cancel(self, state: str) -> bool:
+        """Give up on one authorization.
+
+        The owner may change their mind at any point before the
+        callback arrives. After this, another service may be connected
+        straight away.
+        """
+        return self.pending.pop(state or '', None) is not None
 
     def take_state(self, state: str) -> Authorization:
         """The authorization a callback belongs to.

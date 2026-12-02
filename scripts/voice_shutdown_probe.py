@@ -66,9 +66,12 @@ def run(mode: str) -> int:
         window.deleteLater()
         app.processEvents()
         return 0
-    # The ordinary way out: stop, close, and let the window go.
+    # The ordinary way out: stop, close, shut the voice down, and
+    # only then let the window go. The close itself is deferred while a
+    # voice thread is running, so the shutdown is what makes it safe.
     window.stop()
     window.close()
+    window.shutdown_voice_workers()
     window.deleteLater()
     app.processEvents()
     return 0
