@@ -128,6 +128,8 @@ class BridgeServer:
         self._chat = chat
         self._status_provider = status_provider
         self._memory_allowed = memory_allowed
+        self._location_allowed = None
+        self._location_receiver = None
         self._peer_id = peer_id
         self._agent_version = agent_version
         self._allowed_hosts = tuple(allowed_hosts)
@@ -169,6 +171,17 @@ class BridgeServer:
         """Decide whether a paired device may synchronise memory."""
         self._memory_allowed = checker
 
+    def set_location_allowed(self, checker) -> None:
+        """Decide whether a paired device may share its location.
+
+        A missing or broken checker is denial: the phone's position is
+        never taken without the owner having said yes.
+        """
+        self._location_allowed = checker
+
+    def set_location_receiver(self, handler) -> None:
+        """Let the desktop keep the reading the phone sent."""
+        self._location_receiver = handler
     def handle(self, request: BridgeRequest) -> BridgeResponse:
         """Authenticate and serve one request."""
         key_id = normalize_headers(request.headers).get(KEY_ID_HEADER.lower(), '')
@@ -213,6 +226,8 @@ class BridgeServer:
             if job is None or job.peer_id != device.peer_id:
                 raise BridgeHandlerError(404, 'Unknown job.')
             return job.to_json()
+        if method == 'POST' and path == '/api/location':
+            return self._phone_location(request)
         if method == 'POST' and path == '/api/jobs':
             return self._submit(request, device.peer_id)
         if method == 'POST' and path.startswith('/api/jobs/') and path.endswith('/cancel'):
@@ -223,6 +238,11 @@ class BridgeServer:
             if job is None or job.peer_id != device.peer_id:
                 raise BridgeHandlerError(404, 'Unknown job.')
             return {'ok': self._jobs.cancel(job_id)}
+        if method == 'POST' and path.startswith('/api/jobs/') and path.endswith('/answer'):
+            job_id = path[len('/api/jobs/'):-len('/answer')]
+            if not job_id or '/' in job_id:
+                raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
+            return self._answer_location(request, device.peer_id, job_id)
         if method == 'POST' and path == '/api/chat':
             return self._chat_answer(request)
         if method == 'GET' and path == '/api/memory':
@@ -255,6 +275,72 @@ class BridgeServer:
                 raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
             return self._decide_review(request, device.peer_id, review_id)
         raise BridgeHandlerError(404, 'The Windows bridge does not expose that endpoint')
+
+    def _phone_location(self, request: BridgeRequest) -> dict:
+        """The phone's own reading, on the owner's request.
+
+        The reading is only taken when the owner has allowed the paired
+        device to share its location, and the position is checked before
+        it is handed on.
+        """
+        try:
+            body = json.loads(request.body or '{}')
+        except (ValueError, TypeError):
+            raise BridgeHandlerError(400, 'The location must be a JSON object.') from None
+        if not isinstance(body, dict):
+            raise BridgeHandlerError(400, 'The location must be a JSON object.')
+        try:
+            latitude = float(body['latitude'])
+            longitude = float(body['longitude'])
+        except (KeyError, TypeError, ValueError):
+            raise BridgeHandlerError(400, 'The location has no position.') from None
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            raise BridgeHandlerError(400, 'The location is not on the map.')
+        try:
+            allowed = self._location_allowed is not None and self._location_allowed() is True
+        except Exception:
+            allowed = False
+        if not allowed:
+            raise BridgeHandlerError(403, 'The Windows desktop has not allowed location sharing.')
+        try:
+            accuracy = float(body.get('accuracy', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            accuracy = 0.0
+        reading = {
+            'latitude': latitude,
+            'longitude': longitude,
+            'accuracy': accuracy,
+            'captured_at': body.get('captured_at', 0),
+            'label': str(body.get('label', ''))[:120],
+            'device': str(body.get('device', 'phone'))[:60],
+        }
+        if self._location_receiver is not None:
+            try:
+                self._location_receiver(reading)
+            except Exception:
+                # A reading the desktop cannot keep is still answered, so
+                # the phone is not left waiting.
+                pass
+        return {'location': reading}
+
+    def _answer_location(self, request: BridgeRequest, peer_id: str, job_id: str) -> dict:
+        """The phone's answer to a location job.
+
+        The answer is the phone's own reading, with the accuracy and the
+        time the phone reported. It is checked by the job store, and a
+        reading that is not on the map is refused there.
+        """
+        try:
+            payload = json.loads(request.body or '{}')
+        except (ValueError, TypeError):
+            raise BridgeHandlerError(400, 'The location answer must be a JSON object.') from None
+        if not isinstance(payload, dict):
+            raise BridgeHandlerError(400, 'The location answer must be a JSON object.')
+        try:
+            job = self._jobs.answer_location(job_id, payload, peer_id)
+        except JobError as error:
+            raise BridgeHandlerError(409, str(error)) from None
+        return job.to_json()
 
     def _decide_review(self, request: BridgeRequest, peer_id: str, review_id: str) -> dict:
         """Record the owner's answer to a pending task review."""

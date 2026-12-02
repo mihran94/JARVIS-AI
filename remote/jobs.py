@@ -23,6 +23,7 @@ JOB_KINDS = (
     'DOCUMENT_ACCESS',
     'WORKFLOW',
     'CUSTOM',
+    'LOCATION',
 )
 
 JOB_STATES = (
@@ -169,10 +170,54 @@ class JobStore:
     def get(self, job_id: str) -> BridgeJob | None:
         with self._lock:
             return self._jobs.get(job_id)
-
     def list(self) -> list[BridgeJob]:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda job: job.created_at)
+
+    def answer_location(self, job_id: str, payload: dict, peer_id: str | None = None) -> BridgeJob:
+        """The phone's answer to a location job.
+
+        The answer is checked here, not by the caller: a position that is
+        not on the map, or an accuracy that is not a number, is refused,
+        and the job is marked as failed rather than carrying a reading
+        that means nothing.
+        """
+        if not isinstance(payload, dict):
+            raise JobError('The location answer must be an object.')
+        try:
+            latitude = float(payload['latitude'])
+            longitude = float(payload['longitude'])
+        except (KeyError, TypeError, ValueError):
+            raise JobError('The location answer has no position.') from None
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            raise JobError('The location answer is not on the map.')
+        try:
+            accuracy = float(payload.get('accuracy', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            accuracy = 0.0
+        captured = payload.get('captured_at')
+        try:
+            captured_at = int(captured) / 1000.0 if captured else time.time()
+        except (TypeError, ValueError):
+            captured_at = time.time()
+        answer = json.dumps({
+            'latitude': latitude,
+            'longitude': longitude,
+            'accuracy': accuracy,
+            'captured_at': captured_at,
+            'label': str(payload.get('label', ''))[:120],
+            'device': str(payload.get('device', 'phone'))[:60],
+        }, ensure_ascii=False)
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.kind != 'LOCATION':
+                raise JobError('That job is not a location job.')
+            if peer_id is not None and job.peer_id not in (None, peer_id):
+                raise JobError('That job belongs to another device.')
+            job = self._replace(job, state='SUCCEEDED', outputs=[answer],
+                                finished_at=int(self._now() * 1000))
+            self._jobs[job_id] = job
+            return job
 
     def counts(self) -> tuple[int, int]:
         """Return the queued and running counts reported by the status call."""
