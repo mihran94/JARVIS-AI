@@ -54,6 +54,15 @@ class FakeDriver:
         self.calls.append(('read',))
         return self.answers[0] if self.answers else ''
 
+    async def read_answer_and_state(self, snapshot):
+        """The answer and the "still writing" state, from the same instant.
+
+        This is the contract the real driver offers, and the workflow only
+        accepts an answer that was read after the provider had stopped.
+        """
+        self.calls.append(('read',))
+        return (self.answers[0] if self.answers else ''), self.streaming
+
     async def generation_complete(self):
         self.calls.append(('complete',))
         return not self.streaming
