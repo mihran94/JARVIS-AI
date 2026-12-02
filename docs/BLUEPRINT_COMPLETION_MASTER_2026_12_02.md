@@ -57,6 +57,8 @@ A thread-local review context checks Stop before every HTTP subrequest,
 including the second stage of creates and rejected-token refresh attempts.
 The exact plan also binds the selected service's local consent revision; a
 reconnection/revocation invalidates it without storing a token in the review.
+The credential boundary refuses any token whose consent revision differs
+from the local grant metadata, including a partially committed reconnect.
 
 | Requirement | Implementation | Source evidence | Live evidence | Exact limit / next action |
 | --- | --- | --- | --- | --- |

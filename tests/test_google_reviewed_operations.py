@@ -8,7 +8,7 @@ import unittest
 from core.store import Store
 from core.google.operations import GoogleOperations
 from core.google.services import GoogleServiceError
-from core.google.accounts import GoogleService,GoogleAccounts
+from core.google.accounts import GoogleService,GoogleAccounts,GoogleAccountError
 from security.policy import Policy,Action,Denied
 
 
@@ -176,6 +176,16 @@ class ReviewedOperationsTests(unittest.TestCase):
         plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
         accounts.forget(GoogleService.TASKS)
         with self.assertRaises(GoogleServiceError):self.operations.execute(plan,lambda:None)
+        self.assertEqual(self.services.calls,[])
+
+    def test_partially_committed_reconnection_never_dispatches_the_new_token(self):
+        accounts,_=self.connect_real_local_account()
+        plan=self.operations.prepare('create_task',{'values':{'title':'Clinic'}});self.operations.enqueue(plan)
+        stored=accounts._read_token(GoogleService.TASKS.value)
+        stored['consent_id']='replacement-before-metadata-commit'
+        accounts._write_token(GoogleService.TASKS.value,stored)
+        with self.assertRaisesRegex(GoogleAccountError,'connection is changing'):
+            self.operations.execute(plan,lambda:None)
         self.assertEqual(self.services.calls,[])
 
 if __name__=='__main__':unittest.main()

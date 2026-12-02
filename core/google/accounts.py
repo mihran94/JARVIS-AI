@@ -585,17 +585,19 @@ class GoogleAccounts:
         token = payload.get('access_token', '')
         if not token:
             raise GoogleAccountError('Google did not return an access token.')
+        consent_id = secrets.token_hex(16)
         self._write_token(request.service.value, {
             'access_token': token,
             'refresh_token': payload.get('refresh_token', ''),
             'scope': payload.get('scope', ' '.join(request.scopes)),
             'expires_at': self._now() + float(payload.get('expires_in', 3600) or 3600),
             'write': request.write,
+            'consent_id': consent_id,
         })
         account = self.account()
         entry = account.services.get(request.service.value, {})
         entry.update({'write': request.write, 'granted_at': self._now(),
-                      'scopes': list(request.scopes), 'consent_id': secrets.token_hex(16)})
+                      'scopes': list(request.scopes), 'consent_id': consent_id})
         account.services[request.service.value] = entry
         account.granted_at = account.granted_at or self._now()
         self.store.set(self.ACCOUNT_KEY, account.as_dict())
@@ -644,7 +646,12 @@ class GoogleAccounts:
                     'allow changes for it before anything is written.')
             raise GoogleAccountError(
                 f'{service.label()} is not connected. The owner has to connect it first.')
-        token = self.token(service).get('access_token', '')
+        stored = self.token(service)
+        # Vault and ordinary metadata use different stores. During a reconnect
+        # they may briefly disagree: never dispatch a different grant's token.
+        if stored.get('consent_id') != account.services[service.value].get('consent_id'):
+            raise GoogleAccountError('The Google connection is changing. Wait for sign-in to finish and request a fresh review.')
+        token = stored.get('access_token', '')
         if not token:
             raise GoogleAccountError(
                 f'The {service.label()} connection has no token. Connect it again.')

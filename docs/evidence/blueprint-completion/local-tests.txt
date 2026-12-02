@@ -21,6 +21,7 @@ test_invalid_operation_cannot_be_queued_as_an_arbitrary_api_call (tests.test_goo
 test_matching_uncertain_create_is_not_silently_prepared_again (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_matching_uncertain_create_is_not_silently_prepared_again) ... ok
 test_one_approved_task_write_and_readback_cannot_replay (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_one_approved_task_write_and_readback_cannot_replay) ... ok
 test_partial_appointment_timing_cannot_skip_conflict_review (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_partial_appointment_timing_cannot_skip_conflict_review) ... ok
+test_partially_committed_reconnection_never_dispatches_the_new_token (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_partially_committed_reconnection_never_dispatches_the_new_token) ... ok
 test_preparing_and_queuing_a_task_never_writes_to_google (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_preparing_and_queuing_a_task_never_writes_to_google) ... ok
 test_reconnection_invalidates_an_earlier_review_even_with_the_same_clock (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_reconnection_invalidates_an_earlier_review_even_with_the_same_clock) ... ok
 test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed (tests.test_google_reviewed_operations.ReviewedOperationsTests.test_restart_cancels_unapproved_reviews_and_invalid_legacy_history_fails_closed) ... ok
@@ -64,6 +65,6 @@ test_missing_pytest_cannot_pass_a_requested_suite (tests.test_blueprint_verifier
 test_selected_phase1_files_are_present (tests.test_blueprint_verifier.BlueprintVerifierTests.test_selected_phase1_files_are_present) ... ok
 
 ----------------------------------------------------------------------
-Ran 64 tests in 0.143s
+Ran 65 tests in 0.142s
 
 OK (skipped=8)
