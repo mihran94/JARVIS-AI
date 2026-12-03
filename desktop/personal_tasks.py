@@ -119,6 +119,9 @@ def parse_management(text,now=None,zone='system'):
     match=re.fullmatch(r'(?:move task|task due date|பணி தேதி மாற்று)\s+(\S+)\s+(?:to\s+)?(.+)',raw,re.I)
     if match:return {'mode':'write','kind':'update_task','arguments':{'id':match[1],'values':{
         'due':when(match[2],now,zone,default_time='23:59').date().isoformat()+'T00:00:00Z'}}}
+    match=re.fullmatch(r'(?:format document|document format pannu|ஆவண வடிவம்)\s+(\S+)\s+tab\s+(\S+)\s+text\s+"(.+?)"\s+(bold|italic|underline|strikethrough)\s+(on|off)',raw,re.I)
+    if match:return {'mode':'write','kind':'format_document','arguments':{
+        'id':match[1],'tab_id':match[2],'text':match[3],'style':{match[4].lower():match[5].lower()=='on'}}}
     match=re.fullmatch(r'(?:read document|ஆவணத்தை படி)\s+(\S+)',raw,re.I)
     if match:return {'mode':'read','kind':'document','id':match[1]}
     match=re.fullmatch(r'(?:read sheet|ஷீட்டை படி)\s+(\S+)(?:\s+range\s+(\S+))?',raw,re.I)

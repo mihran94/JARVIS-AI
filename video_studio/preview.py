@@ -63,9 +63,13 @@ def local_media_path(path, extensions):
     return path
 
 
-def render_preview(plan, clips, output, check_cancelled, *, narration=None, burn_captions=True, editing_export=False):
+def render_preview(plan, clips, output, check_cancelled, *, narration=None, burn_captions=True, editing_export=False,
+                   duration_ms=DURATION_MS, width=1080, height=1920):
     """Trim in shot order, freeze short clips and mix narration."""
     shots = plan["shots"]
+    if (type(duration_ms) is not int or not 1 <= duration_ms <= 14_400_000
+            or (width, height) not in ((1080, 1920), (1920, 1080))):
+        raise ValueError('Choose a supported episode duration and canvas.')
     if len(clips) != len(shots):
         raise ValueError("Select exactly one clip for each shot.")
     clips = [local_media_path(path, CLIP_EXTENSIONS) for path in clips]
@@ -105,8 +109,8 @@ def render_preview(plan, clips, output, check_cancelled, *, narration=None, burn
                 args.extend(["-ss", f"{offset:.3f}"])
             args.extend(["-threads", "2", *options, "-i", str(clip)])
             graph.append(
-                f"[{index}:v:0]fps={FPS},scale=1080:1920:force_original_aspect_ratio=decrease:"
-                "force_divisible_by=2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+                f"[{index}:v:0]fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:"
+                f"force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
                 f"setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={duration},"
                 f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{index}]"
             )
@@ -137,7 +141,7 @@ def render_preview(plan, clips, output, check_cancelled, *, narration=None, burn
         staged = work / "preview.mp4"
         run_media_command(
             [*args, "-filter_complex", ";".join(graph), "-map", video_map, "-map", audio_map,
-             "-t", str(DURATION_MS / 1000), "-c:v", "libx264", "-threads", "4", "-preset", preset,
+             "-t", str(duration_ms / 1000), "-c:v", "libx264", "-threads", "4", "-preset", preset,
              "-crf", crf, "-c:a", "aac", "-b:a", audio_bitrate, "-movflags", "+faststart", str(staged)],
             work, check_cancelled,
         )

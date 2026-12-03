@@ -1818,6 +1818,9 @@ class Window(QMainWindow):
         return False
 
     def route_video_brief(self, text):
+        if text.casefold().strip(' .!?') in ('episode projects', 'manage episodes', 'episode control', 'episode project', 'episode manage pannu', 'எபிசோட் ப்ராஜெக்ட்'):
+            self.open_episode_projects()
+            return True
         command = text.casefold().strip(' .!?')
         if command in ('edit in capcut', 'capcut edit pannu', 'capcut-ல் edit பண்ணு'):
             self.open_section('Video Editor')
@@ -4142,12 +4145,17 @@ class Window(QMainWindow):
         self.organise_plan = None
         self.refresh_safety_report()
 
+    def open_episode_projects(self):
+        from desktop.episode_projects import open_episode_projects
+        self.notify(lambda: open_episode_projects(self))
+
     def video_page(self):
         page, layout = self.page(
             'Video Editor',
             'Plan a 30-second vertical reel for Google Flow or Higgsfield. Say “Hey Jarvis, '
             'Video editor” followed by your brief, or type it below. '
             'Generate sends the displayed brief to Gemini and may incur API charges.')
+        self.button(layout, 'Episode projects · ChatGPT / Flow / CapCut', self.open_episode_projects)
         self.video_brief = QPlainTextEdit()
         self.video_brief.setPlaceholderText(
             'AI Mystery World episode, topic, opening shot, look, music, logo…')
@@ -6578,9 +6586,25 @@ class Window(QMainWindow):
         return panel
 
     def start_personal_assistant_work(self, operation, done):
+        from contextlib import nullcontext
         from desktop.personal_assistant_worker import AssistantWorker
 
-        worker = AssistantWorker(operation, done, self)
+        try:
+            ticket = self.policy.ticket()
+        except Stopped:
+            ticket = None
+        def check():
+            if ticket is None or QThread.currentThread().isInterruptionRequested():
+                raise Stopped('Personal Assistant work was cancelled.')
+            self.policy.check(ticket)
+        def guarded_operation():
+            check()
+            context = getattr(self.google_services, 'reviewed_action', None)
+            with context(check) if context is not None else nullcontext():
+                return operation()
+        worker = AssistantWorker(guarded_operation, done, self)
+        if ticket is None:
+            worker.cancel()
         self._assistant_workers.add(worker)
         worker.finished.connect(self.finish_personal_assistant_work)
         worker.start()
@@ -9870,6 +9894,8 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.cancel_connection()
         for worker in self._assistant_workers:
             worker.cancel()
         self.clear_voice_desktop_approval()
@@ -10082,6 +10108,13 @@ class Window(QMainWindow):
         return self.voice_panel.shutdown(milliseconds)
 
     def closeEvent(self, event):
+        episode_worker = getattr(self, 'episode_worker', None)
+        if episode_worker is not None and episode_worker.isRunning():
+            self.episode_close_pending = True
+            episode_worker.requestInterruption()
+            self.statusBar().showMessage('Waiting for episode automation to stop safely…')
+            event.ignore()
+            return
         self.cancel_voice_desktop_approval('The JARVIS window was closed.')
         self.browser_provider.shutdown()
         self.selected_app_window = None
@@ -10157,6 +10190,8 @@ class Window(QMainWindow):
     def finish_close(self, event):
         """The last of the close: everything is stopped, the window goes."""
         self.voice_exit_timer.stop()
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.cancel_connection()
         self.prime_chat.web_panel.close()
         self.prime_shell.close_drawer()
         self.prime_shell.clock_timer.stop()

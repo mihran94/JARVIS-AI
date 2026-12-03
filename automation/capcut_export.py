@@ -660,7 +660,7 @@ def _capcut_ui(check_cancelled):
         user.SetThreadDpiAwarenessContext(previous)
 
 
-def prepare_capcut_project(source, executable, check_cancelled):
+def prepare_capcut_project(source, executable, check_cancelled, *, return_target=False):
     """Open CapCut and add one selected video to a fresh project timeline."""
     source = Path(source).resolve(strict=True)
     info = probe(source)
@@ -668,7 +668,10 @@ def prepare_capcut_project(source, executable, check_cancelled):
         raise ValueError('Choose a playable local source video.')
     with _capcut_ui(check_cancelled) as ui:
         ui.create_project(executable, source)
+        target = (ui.pid, ui.editor)
     check_cancelled()
+    if return_target:
+        return target
     return f'CapCut project opened and timeline insert requested for {source.name}. Review it in CapCut.'
 
 

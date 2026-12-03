@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,36 +35,84 @@ FINISHED = ('completed', 'succeeded', 'verified', 'reconciled')
 RECEIPTS_KEY = 'assistant:receipts'
 
 
-def verify_output(path, expected_sha256='') -> dict:
-    """Whether the file on this machine is the file that was recorded.
+def _stat_identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
-    The path is checked and the content is hashed again. A path that is
-    not there is not verified, and a path with no recorded hash is not
-    verified either: there is nothing to compare it with.
+
+def output_identity(path):
+    """Cheap local regular-file identity; never open a network/device path."""
+    if not path or str(path).startswith(('\\\\', '//')):
+        return None
+    try:
+        info = Path(path).lstat()
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        return _stat_identity(info)
+    except (OSError, ValueError):
+        return None
+
+
+def verify_output(path, expected_sha256='', *, check=lambda: True,
+                  max_bytes=128 * 1024 * 1024, timeout=2.0) -> dict:
+    """Bounded, cancellable verification of a stable local regular file.
+
+    This performs disk I/O; UI callers must use an owned background worker.
+    Changed, oversized, cancelled and hashless outputs remain unverified.
     """
     result = {'path': str(path or ''), 'exists': False, 'sha256': '', 'verified': False}
-    if not path:
+    if not expected_sha256:
+        result['note'] = 'No recorded hash to compare; content was not verified.'
         return result
-    # Never initiate SMB authentication or read a Windows device from history.
-    if str(path).startswith(('\\\\', '//')):
-        result['note'] = 'Network and device paths are not verified automatically.'
+    identity = output_identity(path)
+    if identity is None:
+        result['note'] = 'Output is missing or is not an allowed local regular file.'
+        return result
+    result['exists'] = True
+    deadline = time.monotonic() + timeout
+    def allowed():
+        return check() and time.monotonic() < deadline
+    if identity[2] > max_bytes or not allowed():
+        result['note'] = 'Verification size, time or cancellation limit reached.'
         return result
     try:
-        target = Path(path)
-        if not target.is_file():
-            return result
         digest = hashlib.sha256()
-        with target.open('rb') as handle:
-            for block in iter(lambda: handle.read(65536), b''):
+        # Nonblocking open prevents a replaced FIFO from hanging on POSIX.
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))
+        with os.fdopen(descriptor, 'rb') as handle:
+            info = os.fstat(handle.fileno())
+            opened = _stat_identity(info)
+            # Path and descriptor timestamp representations need not agree on
+            # Windows. Compare object identity across APIs, then require each
+            # API's own full metadata snapshot to remain stable through the read.
+            if not stat.S_ISREG(info.st_mode) or opened[:3] != identity[:3]:
+                result.update(note='Output identity changed before hashing.',
+                              before_identity={name: (identity[index], opened[index])
+                                  for index, name in enumerate(('device','inode','size','mtime_ns','ctime_ns'))
+                                  if identity[index] != opened[index]}, opened_identity=opened)
+                return result
+            count = 0
+            while allowed():
+                block = handle.read(65536)
+                if not block:
+                    if (_stat_identity(os.fstat(handle.fileno())) != opened
+                            or output_identity(path) != identity):
+                        result['note'] = 'Output changed during verification.'
+                        return result
+                    if not allowed():
+                        result['note'] = 'Verification size, time or cancellation limit reached.'
+                        return result
+                    result.update(sha256=digest.hexdigest(), identity=identity)
+                    result['verified'] = result['sha256'].lower() == str(expected_sha256).lower()
+                    return result
+                count += len(block)
+                if count > max_bytes:
+                    break
                 digest.update(block)
-        result.update(exists=True, sha256=digest.hexdigest())
-    except OSError:
-        return result
-    if expected_sha256:
-        result['verified'] = result['sha256'].lower() == str(expected_sha256).lower()
-    else:
-        result['note'] = ('No recorded hash to compare, so the file is there but its '
-                          'content was not verified.')
+        result['note'] = 'Verification size, time or cancellation limit reached.'
+    except (OSError, ValueError) as error:
+        result.update(note='Output could not be read safely.', error_type=type(error).__name__,
+                      error_code=getattr(error, 'errno', None),
+                      windows_error=getattr(error, 'winerror', None))
     return result
 
 
@@ -152,19 +203,18 @@ class ActionHistory:
         data = receipt.as_dict() if hasattr(receipt, 'as_dict') else dict(receipt)
         details = data.get('details') or {}
         path, digest = _output_of(data)
-        check = verify_output(path, digest) if path else {'verified': False}
         at = _iso_at(data.get('at'))
         return self.record(ident=ident or f'receipt:{data.get("action","")}:{at}',
                            agent=agent, action=data.get('action', ''),
                            status='completed', completed_at=at,
                            source=data.get('source', ''), source_link=str(data.get('source_link', '')),
                            output_path=path, output_sha256=digest,
-                           output_verified=bool(check.get('verified')),
+                           output_verified=False,
                            detail=json.dumps({'outcome': data.get('outcome', ''),
                                               'details': details}, ensure_ascii=False))
 
 
-def unified_rows(store, *, limit=300):
+def unified_rows(store, *, limit=300, verify_outputs=True, check=lambda: True, budget_seconds=3.0):
     """Every action from every agent, in one shape.
 
     A completion time is taken from the action's own row when it has one.
@@ -232,10 +282,13 @@ def unified_rows(store, *, limit=300):
              'detail': json.dumps({'outcome': receipt.get('outcome', '')}, ensure_ascii=False),
              'origin': 'receipt'})
     verified = {}
+    deadline = time.monotonic() + budget_seconds
+    def within_budget():
+        return check() and time.monotonic() < deadline
     for row in rows.values():
         identity = (row.get('output_path'), row.get('output_sha256'))
         if identity not in verified:
-            verified[identity] = bool(verify_output(*identity).get('verified'))
+            verified[identity] = bool(verify_output(*identity, check=within_budget).get('verified')) if verify_outputs else False
         row['output_verified'] = verified[identity]
     return sorted(rows.values(), key=lambda row: (row.get('completed_at') or row.get('started_at') or '',
                                                    row.get('id', '')), reverse=True)

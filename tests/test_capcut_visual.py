@@ -19,6 +19,9 @@ from automation.input import InputRefused
     {'action': 'type', 'text': 'hello\nworld', 'reason': 'bad'},
     {'action': 'click', 'x': 1, 'y': 2, 'reason': 'bad', 'script': 'bad'},
     {'action': 'shell', 'reason': 'bad'},
+    {'action': 'scroll', 'x': 900, 'y': 400, 'amount': 6, 'reason': 'bad'},
+    {'action': 'scroll', 'x': 900, 'y': 400, 'amount': True, 'reason': 'bad'},
+    {'action': 'scroll', 'x': 900, 'y': 400, 'amount': 0, 'reason': 'bad'},
 ])
 def test_model_output_cannot_escape_bounded_input(action):
     with pytest.raises(InputRefused):
@@ -37,6 +40,22 @@ def session():
     value.check = Mock(return_value=42)
     value.geometry = Mock(return_value=(10, 10, 1000, 800))
     return value
+
+
+@pytest.mark.parametrize('authorized', [False, True])
+def test_only_reviewed_episode_can_activate_from_another_app(monkeypatch, authorized):
+    value = session()
+    value.checkpoint = Mock()
+    value.ui = SimpleNamespace(user=SimpleNamespace(ShowWindow=Mock(), SetForegroundWindow=Mock()))
+    monkeypatch.setattr(visual.win_controls, 'foreground_window', Mock(side_effect=[99, 24] if authorized else [99]))
+    monkeypatch.setattr(visual.win_controls, 'foreground_process', lambda: 9999)
+    if authorized:
+        value.activate(authorized=True)
+        value.ui.user.SetForegroundWindow.assert_called_once_with(24)
+    else:
+        with pytest.raises(InputRefused, match='Another application'):
+            value.activate()
+        value.ui.user.SetForegroundWindow.assert_not_called()
 
 
 def test_stale_or_moved_frames_cannot_send_a_key(monkeypatch):
@@ -89,7 +108,7 @@ def test_worker_observes_again_after_input_and_respects_input_settings(monkeypat
     monkeypatch.setattr(desktop, 'CapCutSession', lambda *a: native)
     answers = iter([dict(action='key', key='space', reason='Play preview'),
                     dict(action='done', verified=True, reason='Preview is playing')])
-    def model(provider, model, key, messages, check, emit):
+    def model(provider, model, key, messages, check, emit, **kwargs):
         check()
         assert messages[-1]['content'][1]['type'] == 'image_url'
         emit(json.dumps(next(answers)))

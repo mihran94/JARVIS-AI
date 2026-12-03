@@ -24,8 +24,11 @@ def run_worker(monkeypatch, answers, *, check=lambda: None, after_reply=None,
     monkeypatch.setattr(desktop.time, 'sleep', lambda _: None)
     replies = iter(answers)
 
-    def model(provider, model, key, messages, checkpoint, emit):
-        emit(json.dumps(next(replies)))
+    def model(provider, model, key, messages, checkpoint, emit, **kwargs):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        emit(json.dumps(reply))
         if after_reply is not None:
             after_reply()
 
@@ -86,6 +89,24 @@ def test_invalid_frame_is_not_sent_to_provider(monkeypatch):
     native.apply.assert_not_called()
 
 
+@pytest.mark.parametrize('bad_replies', [1, 2])
+def test_invalid_model_action_can_repair_once_without_any_input(monkeypatch, bad_replies):
+    invalid = {'action': 'click', 'x': -1, 'y': 5, 'reason': 'Invalid location'}
+    results, native, capture, provider = run_worker(monkeypatch, [*([invalid] * bad_replies), done()])
+    assert results[0][0] == ('completed' if bad_replies == 1 else 'failed')
+    native.apply.assert_not_called()
+    assert provider.call_count == capture.frame.call_count == 2
+
+
+@pytest.mark.parametrize('bad_replies', [1, 2])
+def test_incomplete_answer_repair_is_read_only_and_bounded(monkeypatch, bad_replies):
+    error = desktop.IncompleteProviderResponse('Incomplete answer')
+    results, native, capture, provider = run_worker(monkeypatch, [*([error] * bad_replies), done()])
+    assert results[0][0] == ('completed' if bad_replies == 1 else 'failed')
+    native.apply.assert_not_called()
+    assert capture.frame.call_count == provider.call_count == 2
+
+
 def test_twelfth_action_gets_a_final_observation(monkeypatch):
     actions = [{'action': 'key', 'key': 'right', 'reason': 'Move to the requested frame.'}] * 12
     results, native, capture, provider = run_worker(monkeypatch, [*actions, done()])
@@ -103,16 +124,11 @@ def test_final_observation_cannot_send_a_thirteenth_action(monkeypatch):
     assert capture.frame.call_count == provider.call_count == 13
 
 
-def test_frame_keeps_capture_time_when_gui_delivery_is_delayed():
-    captured = time.monotonic() - 31
-
-    def deliver(request):
-        request.update(image='AA==', captured=captured)
-        request['event'].set()
-
-    capture = SimpleNamespace(requested=SimpleNamespace(emit=deliver))
-    session = SimpleNamespace(hwnd=24, check=Mock(),
-                              geometry=Mock(return_value=(0, 0, 100, 100)))
-    frame = desktop.CapCutCapture.frame(capture, session)
-    assert frame.captured == captured
-    assert time.monotonic() - frame.captured > 30
+def test_frame_rechecks_geometry_after_capture(monkeypatch):
+    monkeypatch.setattr(desktop, 'visible_pixels', lambda _: bytes(100 * 100 * 4))
+    session = SimpleNamespace(check=Mock(), geometry=Mock(side_effect=[
+        (0, 0, 100, 100), (1, 0, 100, 100)]))
+    capture = desktop.CapCutCapture()
+    with pytest.raises(RuntimeError, match='window moved'):
+        capture.frame(session)
+    capture.deleteLater()

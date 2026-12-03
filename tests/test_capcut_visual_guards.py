@@ -150,6 +150,8 @@ def _native_session():
                  'click_at', 'mouse', id='click'),
     pytest.param(dict(action='drag', x=800, y=700, to_x=500, to_y=700, reason='Trim'),
                  'drag_between', 'mouse', id='drag'),
+    pytest.param(dict(action='scroll', x=800, y=400, amount=-2, reason='Reveal text styles'),
+                 'scroll', 'mouse', id='scroll'),
 ])
 @pytest.mark.parametrize('revoke_at', ['before_apply', 'native_dispatch'])
 def test_revoked_input_never_dispatches_after_visual_planning(
@@ -185,7 +187,7 @@ def test_revoked_input_never_dispatches_after_visual_planning(
         session.geometry(), time.monotonic(), 'AA==')))
     answers = iter([action, dict(action='done', verified=True, reason='Observed result')])
 
-    def model(provider, model, key, messages, check, emit):
+    def model(provider, model, key, messages, check, emit, **kwargs):
         check()
         emit(json.dumps(next(answers)))
 

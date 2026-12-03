@@ -276,7 +276,7 @@ class ActionHistoryTests(unittest.TestCase):
         self.assertFalse(verify_output(str(target))['verified'])
         self.assertFalse(verify_output(str(Path(self.folder.name) / 'missing.txt'), digest)['verified'])
 
-    def test_a_recorded_receipt_verifies_its_output_path(self):
+    def test_a_recorded_receipt_defers_output_io_until_verification(self):
         target = Path(self.folder.name) / 'out.bin'
         target.write_bytes(b'payload')
         digest = hashlib.sha256(b'payload').hexdigest()
@@ -285,8 +285,9 @@ class ActionHistoryTests(unittest.TestCase):
                                  'source_link': 'file', 'at': 1767225600.0,
                                  'details': {'path': str(target), 'sha256': digest}})
         row = history.entries()[0]
-        self.assertTrue(row['output_verified'])
+        self.assertFalse(row['output_verified'])
         self.assertEqual(row['output_sha256'], digest)
+        self.assertTrue(unified_rows(self.store)[0]['output_verified'])
 
     def test_the_day_is_not_made_up_of_actions_that_never_finished(self):
         now = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)

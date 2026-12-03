@@ -694,6 +694,19 @@ class VoicePanel(QWidget):
             self.worker.requestInterruption()
             self.refresh()
 
+    def interrupt_speech(self):
+        """Stop the current/queued reply only, leaving mic consent and tasks alone."""
+        active = bool(self.pending_speech or self.playback_busy)
+        self.pending_speech = ''
+        self.pending_sample = None
+        self.pending_local_only = False
+        self.pending_language = None
+        if self.playback_busy:
+            self.speaker_worker.requestInterruption()
+        if active:
+            self.refresh()
+        return active
+
     def cancel_cloud_speech(self):
         self.pending_speech = ''
         self.pending_sample = None

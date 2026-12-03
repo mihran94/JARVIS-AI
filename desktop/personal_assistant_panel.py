@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QVBoxLayout, QListWidget, QListWidgetItem, QPlainTextEdit, QWidget,
@@ -36,6 +36,9 @@ class PersonalAssistantPanel(QWidget):
         super().__init__(parent)
         self.window_ref = window_ref
         self._refresh_worker = None
+        self._verification_worker = None
+        self._verification_generation = 0
+        self._verification_cache = {}
         self._wizard = None
         self.setAccessibleName('Personal Assistant')
         layout = QVBoxLayout(self)
@@ -259,28 +262,55 @@ class PersonalAssistantPanel(QWidget):
 
     def refresh_activity(self, *_):
         import json
-        from core.action_history import unified_rows
+        import time
+        from core.action_history import unified_rows, output_identity
         rows = self.window_ref.queue.rows()
         seen={row['id'] for row in rows}
         rows += [dict(row,app=row.get('kind','Task')) for row in self.window_ref.store.tasks() if row['id'] not in seen]
         # One history for every agent: the completion time, the output path
         # and whether that path was verified are read the same way.
-        unified={row['id']:row for row in unified_rows(self.window_ref.store)}
+        unified={row['id']:row for row in unified_rows(self.window_ref.store, verify_outputs=False)}
         for row in rows:
             extra=unified.get(row['id'])
             if extra:
                 row.setdefault('completed_at',extra.get('completed_at',''))
                 row.setdefault('output_path',extra.get('output_path',''))
-                row.setdefault('output_verified',bool(extra.get('output_verified')))
+                row.setdefault('output_sha256',extra.get('output_sha256',''))
+            row['output_verified'] = False
         for ident,extra in unified.items():
             if ident not in seen and ident not in {row['id'] for row in rows}:
                 rows.append(dict(extra,app=extra.get('agent') or 'Action'))
         receipts = self.window_ref.personal_assistant.receipts()
         suggestions=self.window_ref.store.get('personal:email_suggestions',[]) or []
-        signature = json.dumps([rows, receipts, suggestions, self.activity_filter.currentText()], sort_keys=True)
-        if self._activity_signature == signature:
+        outputs = {(row.get('output_path'), row.get('output_sha256')) for row in rows
+                   if row.get('output_path') and row.get('output_sha256')}
+        fingerprints = {key: output_identity(key[0]) for key in outputs}
+        self._verification_cache = {key: value for key, value in self._verification_cache.items() if key in outputs}
+        def cached(key, identities, now):
+            value = self._verification_cache.get(key, {})
+            return value if (value.get('fingerprint') == identities.get(key)
+                             and now - value.get('checked_at', float('-inf')) < 30) else {}
+        now = time.monotonic()
+        needed = {key for key in outputs if not cached(key, fingerprints, now)}
+        def apply(row, identities, now):
+            key = (row.get('output_path'), row.get('output_sha256'))
+            row['output_verified'] = bool(cached(key, identities, now).get('verified'))
+        signature = json.dumps([rows, receipts, suggestions, self.activity_filter.currentText(),
+                                sorted(fingerprints.items())], sort_keys=True)
+        if self._activity_signature == signature and (not needed or self._verification_worker is not None):
+            for index in range(self.activity_list.count()):
+                item = self.activity_list.item(index)
+                row = item.data(Qt.ItemDataRole.UserRole)
+                apply(row, fingerprints, now)
+                item.setData(Qt.ItemDataRole.UserRole, row)
+            self.show_activity_detail(self.activity_list.currentItem())
             return
         self._activity_signature = signature
+        self._verification_generation += 1
+        generation = self._verification_generation
+        if self._verification_worker is not None:
+            self._verification_worker.cancel()
+        self._verification_worker = None
         selected = self.activity_list.currentItem()
         selected_id = selected.data(Qt.ItemDataRole.UserRole)['id'] if selected else None
         self.email_suggestions.setPlainText('Email suggestions — untrusted data; nothing executed\n'+json.dumps(suggestions[:10],ensure_ascii=False,indent=2))
@@ -292,6 +322,7 @@ class PersonalAssistantPanel(QWidget):
         for row in rows:
             if wanted != 'all' and row['status'] not in groups.get(wanted,(wanted,)):
                 continue
+            apply(row, fingerprints, now)
             item = QListWidgetItem(f'{row["id"]} · {row["status"]} · {row["app"]}')
             item.setData(Qt.ItemDataRole.UserRole, row)
             self.activity_list.addItem(item)
@@ -299,6 +330,40 @@ class PersonalAssistantPanel(QWidget):
                 self.activity_list.setCurrentItem(item)
         self.receipts_label.setPlainText('Verified action receipts\n' + '\n'.join(
             f'{r["action"]} · {r["outcome"]} · {r["source"]} · {r["source_link"]}' for r in receipts[:15]))
+
+        if needed:
+            def verify():
+                import time
+                from core.action_history import verify_output
+                deadline = time.monotonic() + 3.0
+                def check():
+                    return not QThread.currentThread().isInterruptionRequested() and time.monotonic() < deadline
+                return {identity: verify_output(*identity, check=check) for identity in needed if check()}
+            def finished(results, error):
+                if generation != self._verification_generation:
+                    return
+                self._verification_worker = None
+                observed_at = time.monotonic()
+                for key, result in (results or {}).items():
+                    self._verification_cache[key] = dict(result, checked_at=observed_at,
+                        fingerprint=result.get('identity', fingerprints[key]))
+                current = {key: output_identity(key[0]) for key in outputs}
+                for index in range(self.activity_list.count()):
+                    item = self.activity_list.item(index)
+                    row = item.data(Qt.ItemDataRole.UserRole)
+                    apply(row, current, observed_at)
+                    item.setData(Qt.ItemDataRole.UserRole, row)
+                self.show_activity_detail(self.activity_list.currentItem())
+            self._verification_worker = self.window_ref.start_personal_assistant_work(verify, finished)
+            self._verification_worker.finished.connect(self._verification_finished)
+
+    def cancel_connection(self):
+        if self._wizard is not None:
+            self._wizard.cancel_connection()
+
+    def _verification_finished(self):
+        if self.sender() is self._verification_worker:
+            self._verification_worker = None
 
     def show_activity_detail(self, item, *_):
         if item is not None:

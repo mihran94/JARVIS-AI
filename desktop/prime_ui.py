@@ -1926,19 +1926,26 @@ class PrimeShell(QWidget):
         not the same thing as the Emergency stop, which cancels further
         work through the existing policy boundary.
         """
-        interrupt = getattr(self.window_ref, 'interrupt_live_voice', None)
-        if interrupt is not None:
-            interrupt()
+        if self.live_speech_is_playing():
+            interrupt = getattr(self.window_ref, 'interrupt_live_voice', None)
+            if interrupt is not None:
+                interrupt()
+        voice = getattr(self.window_ref, 'voice_panel', None)
+        if voice is not None and (voice.pending_speech or voice.playback_busy):
+            voice.interrupt_speech()
         self.refresh_controls()
 
-    def speech_is_playing(self):
-        """Whether speech playback is really running right now."""
+    def live_speech_is_playing(self):
         live = getattr(self.window_ref, 'live_voice', None)
-        if live is None:
-            return False
-        if getattr(live, 'state', '') == 'speaking':
-            return True
-        return bool(getattr(live, 'pending', b''))
+        return live is not None and (
+            getattr(live, 'state', '') == 'speaking'
+            or bool(getattr(live, 'pending', b'')))
+
+    def speech_is_playing(self):
+        """Whether Live or local/queued reply playback can be interrupted."""
+        voice = getattr(self.window_ref, 'voice_panel', None)
+        return self.live_speech_is_playing() or (
+            voice is not None and bool(voice.pending_speech or voice.playback_busy))
 
     def refresh_controls(self):
         """Match every enabled control to what the runtime can actually do.

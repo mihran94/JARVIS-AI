@@ -530,7 +530,8 @@ def restore_backup(archive, destination, *, passphrase: str = '',
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     previous = None
-    with tempfile.TemporaryDirectory(prefix='jarvis-restore-') as work:
+    # Atomic replace requires source and destination on the same filesystem.
+    with tempfile.TemporaryDirectory(prefix='jarvis-restore-', dir=destination.parent) as work:
         staged = Path(work) / 'history.sqlite3'
         staged.write_bytes(plain)
         version, tables, notes, messages = _database_summary(staged)

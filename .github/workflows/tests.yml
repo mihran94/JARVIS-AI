@@ -25,7 +25,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - name: Verify personal runtime and preserved HUD integration
         timeout-minutes: 5
-        run: python -m pytest -v --capture=tee-sys tests/test_personal_runtime_window.py tests/test_mcore_hud.py tests/test_settings_views.py tests/test_phase1_gap_fixes.py::test_the_video_tool_handoff_is_preserved
+        run: python -m pytest -v --capture=tee-sys tests/test_personal_runtime_window.py tests/test_mcore_hud.py tests/test_settings_views.py tests/test_phase1_gap_fixes.py::test_the_video_tool_handoff_is_preserved tests/test_master_security.py tests/test_master_oauth_races.py tests/test_master_output_verification.py tests/test_master_document_fidelity.py tests/test_master_cmd_exit.py tests/test_final_engineering.py::EvidenceTests::test_all_history_origins_rehash_outputs_after_modification_and_deletion
       # Keep Qt native diagnostics visible on full-suite failures.
       - run: python -m pytest -q --capture=tee-sys
       - name: Smoke-test the Windows CMD source launcher
