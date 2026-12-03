@@ -25,6 +25,6 @@ def test_native_cmd_preserves_success_and_failure(tmp_path):
     env=dict(os.environ,CI='1')
     for succeeds,expected in [(True,0),(False,1)]:
         case=checkout/'test_result.py';case.write_text(f'def test_result():\n    assert {succeeds}\n')
-        completed=subprocess.run(['cmd.exe','/d','/c',f'call "{wrapper}" "{case}"'],
+        completed=subprocess.run(['cmd.exe','/d','/c','call',str(wrapper),str(case)],
             cwd=checkout,env=env,capture_output=True,text=True,timeout=60)
         assert completed.returncode==expected,completed.stdout+completed.stderr
