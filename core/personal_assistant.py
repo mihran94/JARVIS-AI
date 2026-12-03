@@ -35,6 +35,7 @@ from core.google.accounts import GoogleService
 from core.google.services import GoogleServices, Receipt, redact
 from core.reminders import Reminders
 from core import email_understanding
+from core.action_history import ActionHistory
 
 #: The key the receipts are kept under.
 RECEIPTS_KEY = 'assistant:receipts'
@@ -129,6 +130,14 @@ class PersonalAssistant:
         stored = self.receipts()
         stored.insert(0, entry)
         self.store.set(RECEIPTS_KEY, stored[:MAX_RECEIPTS])
+        # The same receipt lands in the one history, so every agent is read
+        # with the same completion time and the same verified output path.
+        try:
+            ActionHistory(self.store).record_receipt(entry)
+        except Exception:
+            # The receipt is already kept. A history row that cannot be
+            # written must not lose it.
+            pass
         return receipt
 
     # -- the day ------------------------------------------------------------

@@ -329,10 +329,15 @@ class PersonalAssistantPanel(QWidget):
         except ValueError as error:
             self.schedule_status.setText(str(error))
 
+    def reconciler(self):
+        """The owner's way to settle an action whose outcome is unknown."""
+        from core.reconciliation import Reconciler
+        return Reconciler(self.window_ref.store)
+
     def refresh_reconciliation(self):
         """The actions that are waiting for the owner to say what happened."""
         try:
-            pending = self.window_ref.reconciler.pending()
+            pending = self.reconciler().pending()
         except Exception as error:
             self.reconcile_note.setText(str(error))
             return
@@ -352,7 +357,7 @@ class PersonalAssistantPanel(QWidget):
             return
         row = item.data(Qt.ItemDataRole.UserRole)
         try:
-            result = self.window_ref.reconciler.resolve(row['id'], determination)
+            result = self.reconciler().resolve(row['id'], determination)
         except ValueError as error:
             self.reconcile_note.setText(str(error))
             return

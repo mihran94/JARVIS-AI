@@ -150,7 +150,7 @@ class ActionHistory:
         path, digest = _output_of(data)
         check = verify_output(path, digest) if path else {'verified': False}
         at = _iso_at(data.get('at'))
-        return self.record(ident=ident or f'{agent}:{data.get("action","")}:{at}',
+        return self.record(ident=ident or f'receipt:{data.get("action","")}:{at}',
                            agent=agent, action=data.get('action', ''),
                            status='completed', completed_at=at,
                            source=data.get('source', ''), source_link=str(data.get('source_link', '')),
