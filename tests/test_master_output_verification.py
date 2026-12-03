@@ -97,3 +97,34 @@ def test_emergency_stop_cancels_pending_google_sign_in(window):
     assert request.state not in accounts.pending
     assert wizard._request is None
     wizard.close()
+
+
+def test_unchanged_files_are_not_rehashed_on_every_refresh_but_changes_and_expiry_are(window, tmp_path):
+    panel=window.personal_assistant_panel
+    path=tmp_path/'cache-output.txt';path.write_bytes(b'original')
+    digest=hashlib.sha256(b'original').hexdigest()
+    ActionHistory(window.store).record(ident='cache-output', status='completed',
+        output_path=str(path),output_sha256=digest)
+    def row():
+        return next(panel.activity_list.item(i).data(256) for i in range(panel.activity_list.count())
+                    if panel.activity_list.item(i).data(256)['id']=='cache-output')
+    with patch('core.action_history.verify_output', wraps=verify_output) as hashing:
+        panel.refresh_activity();spin(lambda:panel._verification_worker is None)
+        assert row()['output_verified']
+        assert hashing.call_count==1
+        for _ in range(10):panel.refresh_activity()
+        assert hashing.call_count==1
+        assert row()['output_verified']
+        path.write_bytes(b'changed')
+        panel.refresh_activity()
+        assert not row()['output_verified']
+        spin(lambda:panel._verification_worker is None)
+        assert hashing.call_count==2
+        assert not row()['output_verified']
+        panel._verification_cache[(str(path),digest)]['checked_at']-=31
+        panel.refresh_activity();spin(lambda:panel._verification_worker is None)
+        assert hashing.call_count==3
+        assert not row()['output_verified']
+        path.unlink()
+        panel.refresh_activity();spin(lambda:panel._verification_worker is None)
+        assert not row()['output_verified']

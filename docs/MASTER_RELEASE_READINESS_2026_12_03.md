@@ -40,8 +40,10 @@ claim of formal verification or certification of every line in every module.
   non-regular files, direct symlinks, network/device paths, missing hashes,
   changed files, cancellations and limits cannot produce a verified flag.
   Handle/path identity is checked before and after hashing and again before
-  GUI publication. Refresh invalidates old display flags instead of trusting
-  persisted success. Synchronous non-UI history reads also have a batch budget.
+  GUI publication. Refresh compares the local file identity and invalidates
+  changed/missing outputs immediately. An in-memory 30-second bounded cache
+  avoids hashing unchanged files on every one-second history refresh; expiry
+  requires a fresh check. Persisted success flags are never trusted. Synchronous non-UI history reads also have a batch budget.
 - Docs replacement accepts an exact selected `tab_ids` list, retains all other
   tabs in readback, and binds requiredRevisionId. Existing all-reviewed-tabs
   behavior remains when selection is omitted. Supported `format_document`
