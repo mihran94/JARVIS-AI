@@ -34,7 +34,8 @@ import hashlib
 import json
 import secrets
 import time
-from threading import RLock
+from threading import RLock, local
+from contextlib import contextmanager
 from urllib.parse import urlencode
 
 #: Where Google sends the authorization code back. The loopback address
@@ -229,6 +230,22 @@ class GoogleAccounts:
         self._now = now or time.time
         self.pending: dict = {}
         self._consent_lock = RLock()
+        self._operation_context = local()
+
+    @contextmanager
+    def operation_context(self, check):
+        """Apply this worker's cancellation boundary to credential requests too."""
+        previous = getattr(self._operation_context, 'check', None)
+        self._operation_context.check = check
+        try:
+            yield
+        finally:
+            self._operation_context.check = previous
+
+    def check_operation(self):
+        check = getattr(self._operation_context, 'check', None)
+        if check is not None:
+            check()
 
     def _stored_client_id(self) -> str:
         from core.google.client_setup import client_id as stored_client_id
@@ -359,6 +376,7 @@ class GoogleAccounts:
         owner revokes the app's access. When that happens the grant is
         forgotten, and the owner is told to connect the service again.
         """
+        self.check_operation()
         stored = self.stored_token(service)
         refresh_token = stored.get('refresh_token', '')
         if not refresh_token:
@@ -394,6 +412,7 @@ class GoogleAccounts:
 
     def _refresh_at_google(self, refresh_token: str) -> dict:
         """Trade a refresh token for a new access token, at Google."""
+        self.check_operation()
         import httpx
 
         secret = self.stored_secret()
@@ -633,6 +652,7 @@ class GoogleAccounts:
 
     def exchange_code(self, request: Authorization, code: str) -> dict:
         """Trade the authorization code for the token, at Google."""
+        self.check_operation()
         import httpx
 
         secret = self.stored_secret()
@@ -647,6 +667,7 @@ class GoogleAccounts:
             data['client_secret'] = secret
         with httpx.Client(timeout=30, trust_env=False,
                           transport=as_transport(self.transport)) as client:
+            self.check_operation()
             response = client.post(TOKEN_URL, data=data,
                                    headers={'Content-Type': 'application/x-www-form-urlencoded'})
         if response.status_code != 200:
@@ -665,6 +686,7 @@ class GoogleAccounts:
         Nothing runs against a service the owner has not connected, and
         nothing writes with a read-only connection.
         """
+        self.check_operation()
         account = self.account()
         if not account.has(service, write=write):
             if write and account.has(service):

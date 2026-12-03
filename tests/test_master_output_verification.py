@@ -128,3 +128,30 @@ def test_unchanged_files_are_not_rehashed_on_every_refresh_but_changes_and_expir
         path.unlink()
         panel.refresh_activity();spin(lambda:panel._verification_worker is None)
         assert not row()['output_verified']
+
+
+def test_stop_blocks_followup_google_requests_from_a_background_read(window):
+    from types import SimpleNamespace
+    import httpx
+    from core.google.services import GoogleServices
+    from core.google.accounts import GoogleService
+    entered,release=Event(),Event();calls=[];done=[]
+    accounts=window.google_accounts
+    accounts.client_id='synthetic-client'
+    # Use the real account operation context, without reading any credential store.
+    accounts.token=lambda _: {'access_token':'synthetic','consent_id':'fixture'}
+    accounts.account=lambda:SimpleNamespace(services={GoogleService.CALENDAR.value:{'consent_id':'fixture'}})
+    def respond(request):
+        calls.append(request.url.path);entered.set();assert release.wait(5)
+        return httpx.Response(200,json={})
+    services=GoogleServices(accounts,transport=respond);window.google_services=services
+    def read():
+        services._request('GET','https://www.googleapis.com/calendar/v3/first',token='synthetic',service=GoogleService.CALENDAR)
+        accounts.require(GoogleService.CALENDAR)  # Must stop before another token/network subrequest.
+        services._request('GET','https://www.googleapis.com/calendar/v3/second',token='synthetic',service=GoogleService.CALENDAR)
+    window.start_personal_assistant_work(read,lambda *_:done.append(True))
+    spin(entered.is_set)
+    window.stop();release.set()
+    spin(lambda:not window._assistant_workers)
+    assert calls==['/calendar/v3/first']
+    assert done==[]

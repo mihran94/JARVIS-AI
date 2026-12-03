@@ -6578,9 +6578,25 @@ class Window(QMainWindow):
         return panel
 
     def start_personal_assistant_work(self, operation, done):
+        from contextlib import nullcontext
         from desktop.personal_assistant_worker import AssistantWorker
 
-        worker = AssistantWorker(operation, done, self)
+        try:
+            ticket = self.policy.ticket()
+        except Stopped:
+            ticket = None
+        def check():
+            if ticket is None or QThread.currentThread().isInterruptionRequested():
+                raise Stopped('Personal Assistant work was cancelled.')
+            self.policy.check(ticket)
+        def guarded_operation():
+            check()
+            context = getattr(self.google_services, 'reviewed_action', None)
+            with context(check) if context is not None else nullcontext():
+                return operation()
+        worker = AssistantWorker(guarded_operation, done, self)
+        if ticket is None:
+            worker.cancel()
         self._assistant_workers.add(worker)
         worker.finished.connect(self.finish_personal_assistant_work)
         worker.start()

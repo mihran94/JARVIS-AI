@@ -32,7 +32,10 @@ claim of formal verification or certification of every line in every module.
   refresh cannot overwrite or delete a reconnected grant. Disconnect removes
   local authority before best-effort remote revocation, and invalidates pending
   authorization for that service. Emergency Stop and final window close cancel
-  an open sign-in flow. The OS vault remains the credential boundary.
+  an open sign-in flow. All owned AssistantWorker operations now carry a
+  worker/policy checkpoint into Google transport and credential refresh; Stop
+  prevents the next request, including refresh after a rejected response. The
+  OS vault remains the credential boundary.
 - History metadata/receipt recording does no output hashing. The existing
   window-owned AssistantWorker hashes in the background; Stop and close cancel
   it. Default verification caps each file at 128 MiB / two seconds and a UI
@@ -146,7 +149,15 @@ import in a new regression) were corrected; they are not reported as passes.
 No test assertion was removed to accommodate a source failure. The receipt test
 now checks the changed contract: record metadata without disk I/O, then verify.
 The new CMD native regression is platform-gated to Windows; it is not a skipped
-failure. The full exact-head suite/CI results are attached to #152 after running.
+failure. The later Stop/credential-context focused suite passed 76 tests.
+
+An additional optional sounddevice 0.5.3 experiment produced 9 passes / 1 failure:
+its Python wrapper was installed but could not load the absent native PortAudio
+library. The traceback and native-library inventory establish this environment
+blocker; no test/skip was changed. The extra wrapper was removed to restore the
+canonical requirements-dev environment. That optional real-library path remains
+BLOCKED here, independently of the pinned pywebrtc synthetic AEC test and of
+owner Windows audio acceptance. The full exact-head suite/CI results are attached to #152 after running.
 
 The cloud venv contains the owner's approved pinned test dependencies and the
 HTTPX SOCKS extra needed by this cloud proxy configuration. Nothing is installed

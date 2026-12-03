@@ -18,7 +18,7 @@ WHAT COMES FROM A MESSAGE
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from urllib.parse import urlparse, quote
 import re
@@ -168,8 +168,10 @@ class GoogleServices:
         """Keep a Stop checkpoint for every subrequest on this worker only."""
         previous = getattr(self._review_context, 'check', None)
         self._review_context.check = check
+        context = getattr(self.accounts, 'operation_context', None)
         try:
-            yield
+            with context(check) if context is not None else nullcontext():
+                yield
         finally:
             self._review_context.check = previous
 
@@ -227,6 +229,8 @@ class GoogleServices:
                 raise GoogleServiceError(f'Google could not be reached: {message}') from None
             if response.status_code != 401 or attempt == 1:
                 break
+            if checkpoint is not None:
+                checkpoint()
             renewed, _reason = self._renew(service)
             if not renewed:
                 break

@@ -73,3 +73,37 @@ def test_revocation_removes_local_authority_before_network_request(accounts):
     observed=[]
     accounts.revoke(SERVICE,token_request=lambda *_:observed.append(accounts.connected(SERVICE)))
     assert observed==[False]
+
+
+def test_stop_after_rejected_response_prevents_even_credential_refresh(accounts):
+    import httpx
+    from core.google.services import GoogleServices
+    from security.policy import Policy, Stopped
+    from unittest.mock import Mock
+    policy=Policy();ticket=policy.ticket()
+    refresh=Mock(side_effect=AssertionError('Refresh must not start after Stop'))
+    accounts.handle_unauthorized=refresh
+    def respond(request):
+        policy.stop()
+        return httpx.Response(401)
+    services=GoogleServices(accounts,transport=respond)
+    with services.reviewed_action(lambda:policy.check(ticket)):
+        with pytest.raises(Stopped):
+            services._request('GET','https://www.googleapis.com/calendar/v3/users/me/calendarList',
+                              token='synthetic-initial',service=SERVICE)
+    refresh.assert_not_called()
+
+
+def test_stopped_request_context_prevents_refresh_and_restores_thread_context(accounts):
+    from security.policy import Policy, Stopped
+    from core.google.services import GoogleServices
+    from unittest.mock import Mock
+    connect(accounts)
+    policy=Policy();ticket=policy.ticket();policy.stop()
+    accounts._refresh_at_google=Mock(side_effect=AssertionError('No credential HTTP after Stop'))
+    services=GoogleServices(accounts)
+    with services.reviewed_action(lambda:policy.check(ticket)):
+        with pytest.raises(Stopped):accounts.refresh(SERVICE)
+        with pytest.raises(Stopped):accounts.require(SERVICE)
+    accounts._refresh_at_google.assert_not_called()
+    assert accounts.require(SERVICE)=='old'
