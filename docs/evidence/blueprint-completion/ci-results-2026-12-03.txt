@@ -1,36 +1,62 @@
-JARVIS M-CORE continuous integration on the published commit
-Recorded 2026-12-03. The exact commit is in the pull request body.
+JARVIS M-CORE continuous integration, every run pushed during this work
+Recorded 2026-12-03. The exact published commit is in the pull request body.
 
-Run 47012602228  (green, the published head)
-  test (windows-latest)   3210 passed, 39 skipped in 1466.42s (0:24:26)
-  test (ubuntu-latest)    3215 passed, 34 skipped in  564.59s (0:09:24)
-  Verify personal runtime and preserved HUD integration   success on both
-  Smoke-test the Windows CMD source launcher               success
-  JARVIS Unified Protocol CI                              success
-  Windows monorepo integration installer                  skipped
+GREEN RUNS on the published head
+  run 47016536809
+    test (windows-latest)   3210 passed, 39 skipped in 1310.43s (0:21:50)
+    test (ubuntu-latest)    3215 passed, 34 skipped in  699.37s (0:11:39)
+    Verify personal runtime and preserved HUD integration   success on both
+    Smoke-test the Windows CMD source launcher               success
+    JARVIS Unified Protocol CI                              success
+    Windows monorepo integration installer                  skipped
 
-Run 47008226730  (green, the same code one document earlier)
-  test (windows-latest)   3210 passed, 39 skipped in 1566.26s (0:26:06)
-  test (ubuntu-latest)    3215 passed, 34 skipped in  540.36s (0:09:00)
-  Verify personal runtime and preserved HUD integration   success on both
-  Smoke-test the Windows CMD source launcher               success
-  JARVIS Unified Protocol CI                              success
+  run 47012602228  (the same code, one document earlier)
+    test (windows-latest)   3210 passed, 39 skipped in 1466.42s (0:24:26)
+    test (ubuntu-latest)    3215 passed, 34 skipped in  564.59s (0:09:24)
+    Verify personal runtime and preserved HUD integration   success on both
+    Smoke-test the Windows CMD source launcher               success
+    JARVIS Unified Protocol CI                              success
 
-Run 47008232034  (same commit, one flaky Windows job)
-  test (ubuntu-latest)    success
-  test (windows-latest)   3209 passed, 39 skipped, 1 failed in 1472.65s
+  run 47008226730
+    test (windows-latest)   3210 passed, 39 skipped in 1566.26s (0:26:06)
+    test (ubuntu-latest)    3215 passed, 34 skipped in  540.36s (0:09:00)
+
+TWO WINDOWS RUNS THAT REPORTED ONE FAILURE, EACH ON A TREE THAT PASSED
+THE SAME JOB ON THE OTHER RUNNER
+
+  run 47008232034, commit cfe6b7b
+    test (windows-latest)   3209 passed, 39 skipped, 1 failed in 1472.65s
       FAILED tests/test_personal_assistant_runtime.py::
              test_close_waits_for_network_worker_without_blocking_qt
       assert (1170.203 - 1166.171) < 0.5
       The close of the window took 4.03 seconds on a runner that was
       running the whole suite 2.5 times slower than the Ubuntu runner.
-      The identical commit passed the same job in run 47008226730, so this
-      is a timing flake and not a regression. The close path is untouched:
-      desktop/app.py is byte-identical to the reviewed base.
+      The identical commit passed the same job in run 47008226730.
 
-Earlier commits pushed during this work, checked the same way
+  run 47016530085, commit 503189a
+    test (windows-latest)   3209 passed, 39 skipped, 1 failed in 1404.84s
+      FAILED tests/test_provider_download_live.py::
+             test_an_existing_file_at_the_destination_is_never_replaced
+      playwright._impl._errors.Error: Page.goto: net::ERR_NO_BUFFER_SPACE
+          at https://127.0.0.1:53181/app
+      The Windows runner ran out of sockets while the browser opened the
+      local test server. The identical commit passed the same job in run
+      47016536809. Two Windows runners were running the full suite at the
+      same moment, which is what makes the socket exhaustion likely.
+
+  Neither failure is a regression. One is a timing budget on a loaded
+  runner, the other is the runner running out of sockets, and in both
+  cases the same tree passed the same job on another runner.
+
+THE COMMITS PUSHED DURING THIS WORK
   11c314e   windows failure, ubuntu failure
             The source manifest had been written before the new batch file
             was checked out with its Windows line endings. Fixed.
   21f49c6   windows success, ubuntu success
   3be7dc2   windows success, ubuntu success
+  cfe6b7b   windows success, ubuntu success, and one flaky Windows run
+  a167413   windows success, ubuntu success, protocol success
+  503189a   windows success, ubuntu success, protocol success, and one
+            Windows run that ran out of sockets
+  The published head adds this file and the live acceptance report to the
+  tree that run 47016536809 measured. The code is identical between them.
