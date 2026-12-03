@@ -1,12 +1,20 @@
 JARVIS M-CORE continuous integration on the published commit
 Recorded 2026-12-03. The exact commit is in the pull request body.
 
-Run 47008226730  (green)
+Run 47012602228  (green, the published head)
+  test (windows-latest)   3210 passed, 39 skipped in 1466.42s (0:24:26)
+  test (ubuntu-latest)    3215 passed, 34 skipped in  564.59s (0:09:24)
+  Verify personal runtime and preserved HUD integration   success on both
+  Smoke-test the Windows CMD source launcher               success
+  JARVIS Unified Protocol CI                              success
+  Windows monorepo integration installer                  skipped
+
+Run 47008226730  (green, the same code one document earlier)
   test (windows-latest)   3210 passed, 39 skipped in 1566.26s (0:26:06)
   test (ubuntu-latest)    3215 passed, 34 skipped in  540.36s (0:09:00)
   Verify personal runtime and preserved HUD integration   success on both
+  Smoke-test the Windows CMD source launcher               success
   JARVIS Unified Protocol CI                              success
-  Windows monorepo integration installer                  skipped
 
 Run 47008232034  (same commit, one flaky Windows job)
   test (ubuntu-latest)    success

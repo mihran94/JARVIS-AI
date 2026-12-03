@@ -82,11 +82,16 @@ docs/evidence/blueprint-completion/local-tests-2026-12-03.txt.
 
 | Check | Run | Result |
 | --- | --- | --- |
-| Desktop and core tests, Windows | 47008226730 | **3210 passed, 39 skipped** in 26:06 |
-| Desktop and core tests, Ubuntu | 47008226730 | **3215 passed, 34 skipped** in 9:00 |
-| JARVIS Unified Protocol CI | 47008231987 | success |
-| Windows monorepo integration installer | 47008231969 | skipped, as it is for every source change; no installer is built |
+| Desktop and core tests, Windows | 47012602228 | **3210 passed, 39 skipped** in 24:26 |
+| Desktop and core tests, Ubuntu | 47012602228 | **3215 passed, 34 skipped** in 9:24 |
+| JARVIS Unified Protocol CI | 47012602147 | success |
+| Smoke-test the Windows CMD source launcher | 47012602228 | success: START_JARVIS_M.cmd --dev-data --smoke-test |
 | Verify personal runtime and preserved HUD integration | both OS jobs | success on both |
+| Windows monorepo integration installer | 47012602179 | skipped, as it is for every source change; no installer is built |
+
+The published head adds this document and the CI results file to the tree that
+run 47008226730 measured on commit cfe6b7b, which is green on both operating
+systems with the same numbers. The code is identical between them.
 
 A second run of the same commit, 47008232034, reported the same Ubuntu and
 protocol results and one Windows failure:
