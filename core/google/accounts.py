@@ -379,6 +379,9 @@ class GoogleAccounts:
         stored['access_token'] = token
         stored['expires_at'] = self._now() + expires_in
         if payload.get('scope'):
+            if not set(str(stored.get('scope', '')).split()).issubset(str(payload['scope']).split()):
+                self.forget(service)
+                raise GoogleGrantEnded('Google reduced the granted permissions. Connect the service again.')
             stored['scope'] = payload['scope']
         self._write_token(service.value, stored)
         return stored
@@ -585,6 +588,10 @@ class GoogleAccounts:
         token = payload.get('access_token', '')
         if not token:
             raise GoogleAccountError('Google did not return an access token.')
+        granted_scopes = str(payload.get('scope', ' '.join(request.scopes))).split()
+        if not set(request.scopes).issubset(granted_scopes):
+            self.pending.pop(state, None)
+            raise GoogleAccountError('Google did not grant every requested permission. Connect the service again.')
         consent_id = secrets.token_hex(16)
         self._write_token(request.service.value, {
             'access_token': token,

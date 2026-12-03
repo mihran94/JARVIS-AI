@@ -4,6 +4,7 @@ Only read-only sync is automatic. This module never calls Maps or writes to
 Google. A notification receipt proves presentation requested/rendered, not
 that a person heard it. Interrupted presentations require explicit retry.
 """
+from core.task_priority import label as task_label
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -262,6 +263,9 @@ class PersonalRuntime:
         for source,(service,read) in reads.items():
             try:
                 result[source]={'items':read(),'ok':True} if accounts.connected(service) else {'ok':False,'error':'Not connected'}
+                if source == 'Google Tasks' and result[source]['ok']:
+                    from core.task_priority import priority
+                    result[source]['items'].sort(key=lambda task: priority(self.store, task.identifier), reverse=True)
             except Exception as error:
                 result[source]={'ok':False,'error':redact(str(error))}
         return result
@@ -306,7 +310,7 @@ class PersonalRuntime:
                     except ValueError:continue
                     if day<=today and settings['tasks_enabled']:
                         add(personal_language.notification('overdue' if day<today else 'deadline',
-                            settings['language'], title=task.title),
+                            settings['language'], title=task_label(self.store, task, settings['language'])),
                             wall(today,settings['deadline_time'],settings['timezone']),
                             f'task:{task.identifier}:{today}', 'deadline', task.identifier)
             else:

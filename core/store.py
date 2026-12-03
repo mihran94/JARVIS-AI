@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import uuid
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -134,6 +135,14 @@ class Store:
                 db.execute('UPDATE tasks SET status=? WHERE id=?', (status, ident))
             else:
                 db.execute('UPDATE tasks SET status=?,detail=? WHERE id=?', (status, detail, ident))
+            row = db.execute('SELECT kind,created FROM tasks WHERE id=?', (ident,)).fetchone()
+            if row:
+                # Record the observed finish now; never retrofit a timestamp on old rows.
+                stamp = datetime.now(timezone.utc).isoformat() if status in ('completed', 'succeeded') else ''
+                db.execute("INSERT INTO actions(id,agent,action,status,started_at,completed_at) "
+                           "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                           "status=excluded.status,completed_at=excluded.completed_at",
+                           (ident, row['kind'], row['kind'], status, row['created'], stamp))
 
     def tasks(self):
         with self.connect() as db:

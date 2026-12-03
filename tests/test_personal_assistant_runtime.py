@@ -166,3 +166,36 @@ def test_real_loopback_is_polled_after_a_slow_token_exchange(tmp_path,monkeypatc
         release.set()
         if wizard._thread: wizard._thread.join(2)
         wizard.close()
+
+
+def test_close_retains_provider_worker_until_it_exits_without_blocking_qt(window):
+    """A blocked browser teardown must not freeze Qt or destroy its thread."""
+    import threading
+    entered, release = Event(), Event()
+    class BrowserWorker(QThread):
+        def __init__(self):
+            super().__init__(window)
+            self.halt = threading.Event()
+        def run(self):
+            entered.set()
+            release.wait(5)
+    worker = BrowserWorker()
+    window.browser_provider.workers['fixture'] = worker
+    worker.start()
+    assert entered.wait(1)
+    try:
+        window.exit_requested = True
+        window.close()
+        assert window.close_when_done
+        assert worker.halt.is_set()
+        assert window.browser_provider.workers['fixture'] is worker
+        tick = []
+        QTimer.singleShot(0, lambda: tick.append(True))
+        QApplication.processEvents()
+        assert tick
+    finally:
+        release.set()
+        assert worker.wait(5000)
+    spin(lambda: not window.browser_provider.has_running_workers())
+    window.close()
+    assert not window.browser_provider.workers

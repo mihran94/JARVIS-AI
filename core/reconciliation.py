@@ -98,13 +98,15 @@ class Reconciler:
         arguments = plan.get('arguments') or {}
         self.history.record(ident=ident, agent='Personal Assistant',
                             action=plan.get('kind', ''), status=status,
-                            completed_at=stamp,
+                            completed_at='',
                             source='Reconciliation',
                             source_link=str(arguments.get('id', '') or arguments.get('source_link', '')),
                             detail=json.dumps({'determination': determination,
+                                               'reconciled_at': stamp,
                                                'message': MESSAGE[determination],
                                                'note': str(note)[:500]}, ensure_ascii=False))
         return {'id': ident, 'status': status, 'determination': determination,
+                                               'reconciled_at': stamp,
                 'at': stamp, 'message': MESSAGE[determination]}
 
 

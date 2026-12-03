@@ -42,6 +42,10 @@ def verify_output(path, expected_sha256='') -> dict:
     result = {'path': str(path or ''), 'exists': False, 'sha256': '', 'verified': False}
     if not path:
         return result
+    # Never initiate SMB authentication or read a Windows device from history.
+    if str(path).startswith(('\\\\', '//')):
+        result['note'] = 'Network and device paths are not verified automatically.'
+        return result
     try:
         target = Path(path)
         if not target.is_file():
@@ -224,9 +228,15 @@ def unified_rows(store, *, limit=300):
              'status': 'completed', 'started_at': at, 'completed_at': at, 'completed_at_exact': bool(at),
              'source': receipt.get('source', ''), 'source_link': str(receipt.get('source_link', '')),
              'output_path': path, 'output_sha256': digest,
-             'output_verified': bool(digest) and bool(verify_output(path, digest).get('verified')),
+             'output_verified': False,
              'detail': json.dumps({'outcome': receipt.get('outcome', '')}, ensure_ascii=False),
              'origin': 'receipt'})
+    verified = {}
+    for row in rows.values():
+        identity = (row.get('output_path'), row.get('output_sha256'))
+        if identity not in verified:
+            verified[identity] = bool(verify_output(*identity).get('verified'))
+        row['output_verified'] = verified[identity]
     return sorted(rows.values(), key=lambda row: (row.get('completed_at') or row.get('started_at') or '',
                                                    row.get('id', '')), reverse=True)
 
@@ -247,6 +257,8 @@ def completed_today(rows, *, zone='system', now=None):
     today = local.date()
     counted = []
     for row in rows:
+        if row.get('status') not in FINISHED:
+            continue
         at = row.get('completed_at')
         if not at:
             continue

@@ -60,13 +60,15 @@ def effective_range(area, values):
     second column, so the range that is written and read back is the
     range the values cover, starting at the approved cell.
     """
-    start = re.split(r'[:!]', (area or 'A1').strip())[0]
+    qualified = (area or 'A1').strip().rsplit('!', 1)
+    sheet = qualified[0] + '!' if len(qualified) == 2 else ''
+    start = qualified[-1].split(':', 1)[0]
     column, row = cell_position(start)
     rows = len(values or [])
     columns = max((len(line) for line in (values or [])), default=0)
     if rows < 1 or columns < 1:
         raise ValueError('Provide the exact values to write.')
-    return f'{column_name(column)}{row}:{column_name(column + columns - 1)}{row + rows - 1}'
+    return f'{sheet}{column_name(column)}{row}:{column_name(column + columns - 1)}{row + rows - 1}'
 
 
 #: The plan keys that do not change what an action does.
@@ -159,10 +161,19 @@ class GoogleOperations:
             before=self.task(args['id'],args.get('task_list','@default'))
             if not before.get('etag'):raise GoogleServiceError('Tasks supplied no version for a safe review.')
         elif kind=='update_document':
+            if not isinstance(args.get('old'), str) or not args['old'] or not isinstance(args.get('new'), str):
+                raise ValueError('Provide nonempty exact old text and the replacement text.')
             before=self.services.read_document(args['id'])
             version=self.request(GoogleService.DOCS,'GET',f'{DOCS_URL}/documents/{segment(args["id"])}')
+            if before.get('revision_id') and before['revision_id'] != version.get('revisionId'):
+                raise GoogleServiceError('The document changed while preparing the review.')
             before['revision_id']=version.get('revisionId','')
+            if before.get('tabs') and any(not tab.get('id') for tab in before['tabs']):
+                raise GoogleServiceError('Docs supplied no tab identity for a safe update.')
             if not before['revision_id']:raise GoogleServiceError('Docs supplied no revision for a safe update.')
+            texts = [tab['text'] for tab in before.get('tabs', [])] or [before.get('text', '')]
+            if not any(args['old'] in text for text in texts):
+                raise GoogleServiceError('The exact old text was not found inside a document tab.')
         elif kind=='update_sheet':
             if not args.get('values'):
                 raise ValueError('Provide the exact values to write.')
@@ -211,6 +222,15 @@ class GoogleOperations:
     def enqueue(self,plan):
         encoded=canonical(plan)
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            for row in db.execute("SELECT detail FROM jobs WHERE app='Personal Assistant' AND status IN ('queued','running','outcome unknown','interrupted','reconciled')"):
+                try:
+                    previous=json.loads(row['detail'])
+                except (TypeError, ValueError):
+                    raise GoogleServiceError('An unfinished Google review is unreadable. Inspect its history first.')
+                if (isinstance(previous,dict) and previous.get('kind') == plan['kind']
+                        and _comparable(previous.get('arguments')) == _comparable(plan['arguments'])):
+                    raise GoogleServiceError('A matching Google action already exists. Inspect its history before requesting it again.')
             db.execute("INSERT INTO jobs(id,app,status,detail) VALUES (?,'Personal Assistant','queued',?)",(plan['id'],encoded))
             db.execute("INSERT INTO tasks(id,kind,status,detail) VALUES (?,'personal_action','pending',?)",(plan['id'],encoded))
         return plan['id']
@@ -338,11 +358,19 @@ class GoogleOperations:
                 if a.get('values') and result.get('values')!=a['values']:raise GoogleServiceError('Sheet save could not be verified.')
         elif kind=='update_document':
             source='Google Docs'
-            if s.read_document(identifier)!={k:v for k,v in before.items() if k!='revision_id'}:raise GoogleServiceError('The document changed. Request a new review.')
+            current=s.read_document(identifier)
+            if {k:v for k,v in current.items() if k!='revision_id'}!={k:v for k,v in before.items() if k!='revision_id'}:
+                raise GoogleServiceError('The document changed. Request a new review.')
+            replacement={'containsText':{'text':a['old'],'matchCase':True},'replaceText':a['new']}
+            if before.get('tabs'):
+                replacement['tabsCriteria']={'tabIds':[tab['id'] for tab in before['tabs']]}
             check();self.request(GoogleService.DOCS,'POST',f'{DOCS_URL}/documents/{segment(identifier)}:batchUpdate',write=True,
-                body={'writeControl':{'requiredRevisionId':before['revision_id']},'requests':[{'replaceAllText':{'containsText':{'text':a['old'],'matchCase':True},'replaceText':a['new']}}]})
+                body={'writeControl':{'requiredRevisionId':before['revision_id']},'requests':[{'replaceAllText':replacement}]})
             result=s.read_document(identifier)
-            if result['text']!=before['text'].replace(a['old'],a['new']):raise GoogleServiceError('Document update readback differs.')
+            expected_tabs=[dict(tab,text=tab['text'].replace(a['old'],a['new'])) for tab in before.get('tabs',[])]
+            expected_text=''.join(tab['text'] for tab in expected_tabs) if expected_tabs else before['text'].replace(a['old'],a['new'])
+            if result['text']!=expected_text or (expected_tabs and result.get('tabs')!=expected_tabs):
+                raise GoogleServiceError('Document update readback differs.')
         elif kind=='update_sheet':
             source='Google Sheets';area=a.get('effective_range') or a.get('range','A1:B2')
             # Sheets has no compare-and-swap, so the range is read again

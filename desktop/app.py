@@ -6887,7 +6887,7 @@ class Window(QMainWindow):
             tasks = assistant.tasks()
             if not tasks:
                 return 'பணிகள் இல்லை.' if language=='ta' else 'Tasks illai.' if language=='tanglish' else 'There are no tasks.'
-            return '; '.join(task.title for task in tasks[:10])
+            return '; '.join(assistant.task_label(task, language) for task in tasks[:10])
         if action == CALENDAR:
             if not self.google_accounts.connected(GoogleService.CALENDAR):
                 return 'Google Calendar is not connected. Connect it in the Personal Assistant panel first.'
@@ -10115,7 +10115,8 @@ class Window(QMainWindow):
         voice_running = any(worker is not None and worker.isRunning()
                             for worker in (self.voice_panel.worker,
                                            self.voice_panel.speaker_worker))
-        work_running = (bool(self._assistant_workers)
+        provider_running = self.browser_provider.has_running_workers()
+        work_running = (provider_running or bool(self._assistant_workers)
                 or self.worker is not None or self.coding_worker is not None
                 or self.coding_mission_worker is not None
                 or self.browser.worker is not None
@@ -10137,7 +10138,7 @@ class Window(QMainWindow):
                     self.policy.stop()
                     self.voice_panel.stop_voice()
             self.statusBar().showMessage('Waiting for the current task to exit safely…')
-            if voice_running:
+            if voice_running or provider_running:
                 # Native audio adapters can outlive a bounded wait. Keep the
                 # window and its threads alive, without blocking the UI loop.
                 # The window closes, and the voice thread is joined, when the

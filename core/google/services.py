@@ -560,18 +560,42 @@ class GoogleServices:
                        details={'identifier': identifier, 'title': title})
 
     def read_document(self, identifier: str) -> dict:
-        """Read a document back, read only."""
+        """Read every tab (including child tabs), retaining its identity.
+
+        This is a text projection, not a rich-document export. Reading all tabs
+        also prevents replaceAllText from changing unreviewed, hidden tabs.
+        """
+        from urllib.parse import quote
         token = self.accounts.require(GoogleService.DOCS)
-        payload = self._request('GET', f'{DOCS_URL}/documents/{identifier}', token=token, service=GoogleService.DOCS)
+        payload = self._request('GET', f'{DOCS_URL}/documents/{quote(identifier, safe="")}',
+                                token=token, service=GoogleService.DOCS,
+                                params={'includeTabsContent': 'true'})
         def text_runs(node):
-            if isinstance(node,dict):
-                if 'textRun' in node:return node['textRun'].get('content','')
+            if isinstance(node, dict):
+                if 'textRun' in node:
+                    return node['textRun'].get('content', '')
                 return ''.join(text_runs(value) for value in node.values())
-            if isinstance(node,list):return ''.join(text_runs(value) for value in node)
+            if isinstance(node, list):
+                return ''.join(text_runs(value) for value in node)
             return ''
-        text=text_runs(payload.get('body',{}))
-        return {'identifier': identifier, 'title': payload.get('title', ''),
-                'text': redact(text), 'source': 'Google Docs', 'source_link': identifier}
+        tabs = []
+        def visit(nodes):
+            for tab in nodes:
+                properties = tab.get('tabProperties', {})
+                document = tab.get('documentTab', {})
+                tabs.append({'id': properties.get('tabId', ''),
+                             'title': redact(properties.get('title', '')),
+                             'text': redact(text_runs(document))})
+                visit(tab.get('childTabs', []))
+        visit(payload.get('tabs', []))
+        text = ''.join(tab['text'] for tab in tabs) if tabs else text_runs(payload.get('body', {}))
+        result = {'identifier': identifier, 'title': payload.get('title', ''),
+                  'text': redact(text), 'source': 'Google Docs', 'source_link': identifier}
+        if tabs:
+            result['tabs'] = tabs
+        if payload.get('revisionId'):
+            result['revision_id'] = payload['revisionId']
+        return result
 
     def read_spreadsheet(self, identifier: str, *, range: str = 'A1:B2', unformatted: bool = False) -> dict:
         """Read a few cells of a sheet, read only."""

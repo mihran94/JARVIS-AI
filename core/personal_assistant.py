@@ -162,7 +162,12 @@ class PersonalAssistant:
 
     def task_priority(self, identifier):
         """Owner's local priority; never invent a Google Tasks priority field."""
-        return int(self.store.get('personal:priority:' + identifier, 0) or 0)
+        from core.task_priority import priority
+        return priority(self.store, identifier)
+
+    def task_label(self, task, language='en'):
+        from core.task_priority import label
+        return label(self.store, task, language)
 
     def overdue_tasks(self, *, now=None) -> list:
         """The tasks that are past their date."""
@@ -198,7 +203,7 @@ class PersonalAssistant:
         late = self.overdue_tasks(now=moment)
         if late:
             lines.append(f'{len(late)} task(s) are past their date: '
-                         + ', '.join(task.title for task in late[:5]) + '.')
+                         + ', '.join(self.task_label(task) for task in late[:5]) + '.')
         else:
             lines.append('No task is past its date.')
         due = [item for item in self.reminders.items()

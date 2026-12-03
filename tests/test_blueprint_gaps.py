@@ -290,7 +290,7 @@ class ActionHistoryTests(unittest.TestCase):
 
     def test_the_day_is_not_made_up_of_actions_that_never_finished(self):
         now = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
-        rows = [{'id': 'a', 'completed_at': ''}, {'id': 'b', 'completed_at': now.isoformat()}]
+        rows = [{'id': 'a', 'completed_at': ''}, {'id': 'b', 'status': 'completed', 'completed_at': now.isoformat()}]
         self.assertEqual([row['id'] for row in completed_today(rows, zone='UTC', now=now)], ['b'])
 
 

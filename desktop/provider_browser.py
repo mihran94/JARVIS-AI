@@ -389,21 +389,19 @@ class ProviderControl(QObject):
             worker.halt.set()
         self.review = None
 
-    def shutdown(self):
-        """Stop the workers when the window closes.
+    def has_running_workers(self):
+        return any(worker.isRunning() for worker in self.workers.values())
 
-        The worker thread has to be finished before Qt destroys it, or the
-        thread is torn down while it is still running. A thread that will
-        not stop is left alone rather than destroyed.
+    def shutdown(self):
+        """Request cancellation without blocking Qt or dropping live QThreads.
+
+        Window's close timer keeps the parent alive until all workers exit.
+        A finished thread can then be removed safely on a later close tick.
         """
         self.stop()
         for provider, worker in list(self.workers.items()):
-            worker.halt.set()
-            if worker.wait(3000):
+            if not worker.isRunning():
                 worker.deleteLater()
-            else:
-                # Still running: it is not destroyed here.
                 self.workers.pop(provider, None)
-        self.workers.clear()
         self.busy = False
         self.workflow = None

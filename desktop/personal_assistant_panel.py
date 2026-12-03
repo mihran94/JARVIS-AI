@@ -465,7 +465,7 @@ class PersonalAssistantPanel(QWidget):
             else 'No appointment is on the calendar.'))
         self.tasks_label.setText(tasks_error or (
             (f'{len(late)} task(s) are past their date: '
-             + ', '.join(task.title for task in late[:3])) if late
+             + ', '.join(self.assistant().task_label(task) for task in late[:3])) if late
             else 'No task is past their date.'))
 
     def refresh_account_note(self):
