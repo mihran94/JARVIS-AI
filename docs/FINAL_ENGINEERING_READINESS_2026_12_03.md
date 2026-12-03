@@ -24,7 +24,10 @@ so evidence can be attached without changing the commit being tested.
 - Pytest failed/error/skip summaries and process failures propagate to collector
   exit status; the CMD wrapper preserves it across echo/pause. The source suite
   receives disposable app data, a development credential namespace and pytest
-  temporary directory, separate from the metadata being inspected.
+  temporary directory, separate from the metadata being inspected. Inherited
+  JARVIS live-PC/audio/browser/container and external measurement flags are
+  removed from the child, along with GITHUB_ACTIONS; Qt is forced offscreen.
+  A previous live test cannot silently opt this diagnostic run into hardware.
 - FFmpeg/ffprobe/Tesseract executable/version results are included alongside
   Python dependency detection (including native AEC) and the existing named-zone
   capability inventory. Tesseract detection shares the application fallback for
@@ -90,7 +93,7 @@ functional acceptance. The full suite must be evaluated on the exact candidate.
 
 ## Actual local validation
 
-- 170 available unittest cases passed, zero skipped: protocol/read-only security,
+- 171 available unittest cases passed, zero skipped: protocol/read-only security,
   Google reviewed operations/readback, scheduler, language parsing, history,
   collector metadata privacy, duplicate admission, source import and metrics.
   Raw log: `docs/evidence/final-engineering/available-source-tests.txt`.

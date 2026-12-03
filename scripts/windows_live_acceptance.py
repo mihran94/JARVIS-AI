@@ -31,7 +31,7 @@ from pathlib import Path
 
 # The Qt platform is chosen before Qt is loaded, so the sweep never puts a
 # window on the owner's screen while the collector runs.
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -143,8 +143,13 @@ def source_suite(enabled, timeout):
     try:
         with tempfile.TemporaryDirectory(prefix='jarvis-acceptance-suite-') as scratch:
             from uuid import uuid4
-            environment = dict(os.environ, LOCALAPPDATA=str(Path(scratch) / 'app-data'),
-                               JARVIS_DEVELOPMENT_PROFILE=uuid4().hex[:24])
+            # An earlier live test must not silently grant this collector
+            # native PC/audio/container execution or an external evidence path.
+            environment = {key: value for key, value in os.environ.items()
+                           if not key.startswith('JARVIS_') and key != 'GITHUB_ACTIONS'}
+            environment.update(LOCALAPPDATA=str(Path(scratch) / 'app-data'),
+                               JARVIS_DEVELOPMENT_PROFILE=uuid4().hex[:24],
+                               QT_QPA_PLATFORM='offscreen')
             result = subprocess.run([sys.executable, '-m', 'pytest', '-q',
                                      '--basetemp', str(Path(scratch) / 'pytest')],
                                     cwd=str(ROOT), env=environment, capture_output=True, text=True,

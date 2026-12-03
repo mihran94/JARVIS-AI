@@ -313,3 +313,21 @@ class IntegrationSafetyTests(unittest.TestCase):
         self.assertTrue(facts['tesseract']['available'])
         self.assertEqual(facts['tesseract']['path'], 'fixture-tesseract')
         self.assertFalse(facts['ffmpeg']['available'])
+
+
+    def test_collector_suite_cannot_inherit_live_pc_audio_or_external_output_flags(self):
+        inherited = {'JARVIS_WINDOWS_PC_LIVE': '1', 'JARVIS_AZURE_LIVE_AUDIO': '1',
+                     'JARVIS_BROWSER_ACCEPTANCE': '1', 'JARVIS_CONTAINER_TESTS': '1',
+                     'JARVIS_STOP_MEASUREMENT': 'private-output.json',
+                     'JARVIS_DEVELOPMENT_PROFILE': 'a' * 24, 'GITHUB_ACTIONS': 'true',
+                     'QT_QPA_PLATFORM': 'windows'}
+        with patch.dict(collector.os.environ, inherited), patch.object(collector.subprocess, 'run',
+                return_value=subprocess.CompletedProcess([], 0, '1 passed in 0.1s', '')) as run:
+            self.assertEqual(collector.source_suite(True, 10)['status'], 'PASS')
+        environment = run.call_args.kwargs['env']
+        for name in inherited:
+            if name not in ('JARVIS_DEVELOPMENT_PROFILE', 'QT_QPA_PLATFORM'):
+                self.assertNotIn(name, environment)
+        self.assertNotEqual(environment['JARVIS_DEVELOPMENT_PROFILE'], 'a' * 24)
+        self.assertEqual(environment['QT_QPA_PLATFORM'], 'offscreen')
+        self.assertIn('--basetemp', run.call_args.args[0])

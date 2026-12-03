@@ -63,6 +63,7 @@ test_reads_real_metadata_without_restart_recovery_or_credential_access (test_fin
 test_code_reads_are_bounded_before_allocating_the_entire_file (test_final_engineering.IntegrationSafetyTests.test_code_reads_are_bounded_before_allocating_the_entire_file) ... ok
 test_code_search_cannot_follow_a_file_symlink_outside_the_workspace (test_final_engineering.IntegrationSafetyTests.test_code_search_cannot_follow_a_file_symlink_outside_the_workspace) ... ok
 test_code_search_rechecks_boundary_after_enumeration (test_final_engineering.IntegrationSafetyTests.test_code_search_rechecks_boundary_after_enumeration) ... ok
+test_collector_suite_cannot_inherit_live_pc_audio_or_external_output_flags (test_final_engineering.IntegrationSafetyTests.test_collector_suite_cannot_inherit_live_pc_audio_or_external_output_flags) ... ok
 test_document_replacements_scope_reviewed_tabs_and_require_each_readback (test_final_engineering.IntegrationSafetyTests.test_document_replacements_scope_reviewed_tabs_and_require_each_readback) ... ok
 test_identical_plans_prepared_before_enqueue_cannot_both_be_admitted (test_final_engineering.IntegrationSafetyTests.test_identical_plans_prepared_before_enqueue_cannot_both_be_admitted) ... ok
 test_native_preflight_uses_the_same_tesseract_fallback_as_the_application (test_final_engineering.IntegrationSafetyTests.test_native_preflight_uses_the_same_tesseract_fallback_as_the_application) ... ok
@@ -176,7 +177,7 @@ test_rejects_tamil_extra_instructions (test_voice_commands.VoiceCommandTests.tes
 test_tamil_exact_commands (test_voice_commands.VoiceCommandTests.test_tamil_exact_commands) ... ok
 
 ----------------------------------------------------------------------
-Ran 170 tests in 0.354s
+Ran 171 tests in 0.315s
 
 OK
 DRY RUN: no files changed. Add --apply after reviewing sources and licenses.
