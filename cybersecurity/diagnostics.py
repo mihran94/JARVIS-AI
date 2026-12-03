@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import os
+import ipaddress
 from pathlib import Path
 import platform
 import subprocess
@@ -72,13 +73,19 @@ def check_listeners() -> list:
         return [Finding('info', 'Network', 'No listening TCP sockets were found',
                         'Nothing on this computer is accepting a TCP connection.',
                         source='local TCP table')]
-    outside = [row for row in rows if row[0] not in ('127.0.0.1', '::1', '0.0.0.0', '::')]
+    def loopback(address):
+        try:
+            return ipaddress.ip_address(address).is_loopback
+        except ValueError:
+            return False
+    outside = [row for row in rows if not loopback(row[0])]
     findings = [Finding(
         'low' if outside else 'info',
         'Network',
         f'{len(rows)} listening TCP socket(s)',
         'Every one of them is reachable from this machine only.' if not outside else
-        f'{len(outside)} of them are bound to an address that is not this machine alone.',
+        f'{len(outside)} are bound beyond loopback (including all-interface addresses); '
+        'external reachability depends on the network and firewall.',
         evidence='; '.join(f'{address}:{port} {name} (PID {pid})'
                             for address, port, name, pid in rows[:ROW_LIMIT]),
         recommendation='Check the firewall rule for anything you do not recognise.'

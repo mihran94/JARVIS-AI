@@ -332,6 +332,7 @@ class PersonalRuntime:
                     time=in_zone(datetime.fromisoformat(e.start.replace("Z","+00:00")),settings['timezone']).strftime('%H:%M'))
                     for e in selected[:8]]
                 lines += [personal_language.notification('pending', settings['language'], count=len(tasks["items"]))]
+                lines += [task_label(self.store, task, settings['language']) for task in tasks['items'][:5]]
                 if kind=='evening':
                     receipts=self.store.get('assistant:receipts',[]) or []
                     completed=sum(in_zone(datetime.fromtimestamp(r.get('at',0),timezone.utc),settings['timezone']).date()==today for r in receipts)

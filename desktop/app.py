@@ -9870,6 +9870,8 @@ class Window(QMainWindow):
         self.after_effects_timeline_button.setEnabled(ready and self.video_plan is not None)
 
     def stop(self):
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.cancel_connection()
         for worker in self._assistant_workers:
             worker.cancel()
         self.clear_voice_desktop_approval()
@@ -10157,6 +10159,8 @@ class Window(QMainWindow):
     def finish_close(self, event):
         """The last of the close: everything is stopped, the window goes."""
         self.voice_exit_timer.stop()
+        if self.personal_assistant_panel is not None:
+            self.personal_assistant_panel.cancel_connection()
         self.prime_chat.web_panel.close()
         self.prime_shell.close_drawer()
         self.prime_shell.clock_timer.stop()

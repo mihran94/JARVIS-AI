@@ -46,6 +46,7 @@ from remote.listener import BridgeListener, ListenerConfig, ListenerError
 from remote.pairing import PairingStore
 from remote.protocol import KEY_ID
 from remote.secrets import VaultSecrets
+from remote.replay import ReplayGuard
 from remote.server import BridgeServer
 from security.policy import Action, Stopped
 
@@ -86,7 +87,7 @@ class BridgePanel(QWidget):
         self.pairing = pairing if pairing is not None else PairingStore(
             VaultSecrets(vault), metadata_store=store)
         self.bridge = bridge if bridge is not None else BridgeServer(
-            self.pairing, peer_id=platform.node() or 'windows',
+            self.pairing, replay=ReplayGuard(store=store), peer_id=platform.node() or 'windows',
             agent_version='0.3.0', allowed_hosts=('127.0.0.1', '::1'),
             status_provider=PlatformMetrics().snapshot)
         self.screen = PhoneScreen(policy, self)

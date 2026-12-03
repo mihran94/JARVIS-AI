@@ -559,11 +559,12 @@ class GoogleServices:
                        source='Google Docs', source_link=identifier, at=self._now(),
                        details={'identifier': identifier, 'title': title})
 
-    def read_document(self, identifier: str) -> dict:
+    def read_document(self, identifier: str, *, include_formatting: bool = False) -> dict:
         """Read every tab (including child tabs), retaining its identity.
 
-        This is a text projection, not a rich-document export. Reading all tabs
-        also prevents replaceAllText from changing unreviewed, hidden tabs.
+        This is a text projection with optional indexed boolean text styles,
+        not a rich-document export. Reading all tabs also prevents
+        replaceAllText from changing unreviewed, hidden tabs.
         """
         from urllib.parse import quote
         token = self.accounts.require(GoogleService.DOCS)
@@ -578,6 +579,23 @@ class GoogleServices:
             if isinstance(node, list):
                 return ''.join(text_runs(value) for value in node)
             return ''
+        def formatting(node):
+            runs = []
+            if isinstance(node, dict):
+                if 'textRun' in node:
+                    run = node['textRun']
+                    content = run.get('content', '')
+                    runs.append({'start': node.get('startIndex'), 'end': node.get('endIndex'),
+                                 'text': redact(content), 'redacted': content != redact(content),
+                                 'style': {key: bool(run.get('textStyle', {}).get(key, False))
+                                           for key in ('bold','italic','underline','strikethrough')}})
+                else:
+                    for value in node.values():
+                        runs.extend(formatting(value))
+            elif isinstance(node, list):
+                for value in node:
+                    runs.extend(formatting(value))
+            return runs
         tabs = []
         def visit(nodes):
             for tab in nodes:
@@ -586,6 +604,8 @@ class GoogleServices:
                 tabs.append({'id': properties.get('tabId', ''),
                              'title': redact(properties.get('title', '')),
                              'text': redact(text_runs(document))})
+                if include_formatting:
+                    tabs[-1]['formatting'] = formatting(document.get('body', {}))
                 visit(tab.get('childTabs', []))
         visit(payload.get('tabs', []))
         text = ''.join(tab['text'] for tab in tabs) if tabs else text_runs(payload.get('body', {}))

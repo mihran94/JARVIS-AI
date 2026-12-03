@@ -16,6 +16,7 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -174,3 +175,21 @@ def test_a_backup_of_an_empty_database_still_works(tmp_path):
     create_backup(empty, target, passphrase='a passphrase')
     header = inspect_backup(target)
     assert header.message_count == 0
+
+
+def test_restore_stages_on_destination_filesystem(history, tmp_path, monkeypatch):
+    import os
+    import errno
+    target = tmp_path / 'sealed.jarvisbak'
+    create_backup(history, target, passphrase='a passphrase')
+    destination = tmp_path / 'another-volume' / 'history.sqlite3'
+    real_replace = os.replace
+    def cross_device_guard(source, dest):
+        # Emulate EXDEV even on runners whose /tmp and checkout share a mount.
+        if Path(dest).parent not in Path(source).parents:
+            raise OSError(errno.EXDEV, 'Invalid cross-device link')
+        return real_replace(source, dest)
+    monkeypatch.setattr(os, 'replace', cross_device_guard)
+    assert restore_backup(target, destination, passphrase='a passphrase').replaced
+    assert destination.is_file()
+    assert not list(destination.parent.glob('jarvis-restore-*'))

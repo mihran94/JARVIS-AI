@@ -1,0 +1,99 @@
+"""Output integrity bounds, cancellation, and off-UI hashing."""
+import hashlib
+from threading import Event
+from unittest.mock import patch
+
+from PySide6.QtCore import QThread
+from core.action_history import ActionHistory, verify_output, unified_rows
+from core.store import Store
+from test_personal_panel_gaps import window, spin
+
+
+def test_limits_cancel_and_mid_read_changes_never_verify(tmp_path):
+    path = tmp_path / 'output.bin'
+    data = b'a' * 200000
+    path.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    assert verify_output(path, digest)['verified']
+    assert not verify_output(path, digest, max_bytes=10)['verified']
+    assert not verify_output(path, digest, timeout=0)['verified']
+    assert not verify_output(path, digest, check=lambda: False)['verified']
+    calls = [0]
+    def change():
+        calls[0] += 1
+        if calls[0] == 3:
+            path.write_bytes(b'b' * len(data))
+        return True
+    assert not verify_output(path, digest, check=change)['verified']
+    path.unlink()
+    assert not verify_output(path, digest)['verified']
+
+
+def test_recording_and_metadata_reads_do_not_hash(tmp_path):
+    store = Store(tmp_path / 'history.sqlite3')
+    with patch('core.action_history.verify_output', side_effect=AssertionError('unexpected disk IO')):
+        ActionHistory(store).record_receipt({'action': 'saved', 'at': 1000,
+            'details': {'path': str(tmp_path / 'output'), 'sha256': 'fixture'}})
+        assert not unified_rows(store, verify_outputs=False)[0]['output_verified']
+
+
+def test_history_hashes_off_ui_and_rejects_changed_publication(window, tmp_path):
+    panel = window.personal_assistant_panel
+    path = tmp_path / 'export.txt'
+    path.write_bytes(b'original')
+    digest = hashlib.sha256(b'original').hexdigest()
+    ActionHistory(window.store).record(ident='background-output', status='completed',
+        output_path=str(path), output_sha256=digest, output_verified=True)
+    entered, release = Event(), Event()
+    main_thread = QThread.currentThread()
+    real = verify_output
+    def delayed(*args, **kwargs):
+        assert QThread.currentThread() is not main_thread
+        result = real(*args, **kwargs)
+        entered.set()
+        assert release.wait(5)
+        return result
+    with patch('core.action_history.verify_output', side_effect=delayed):
+        panel.refresh_activity()
+        spin(entered.is_set)
+        path.write_bytes(b'changed after worker hashed')
+        release.set()
+        spin(lambda: panel._verification_worker is None)
+    rows = [panel.activity_list.item(i).data(256) for i in range(panel.activity_list.count())]
+    assert not next(r for r in rows if r['id'] == 'background-output')['output_verified']
+
+
+def test_emergency_stop_cancels_hash_worker_and_allows_later_refresh(window, tmp_path):
+    panel = window.personal_assistant_panel
+    path = tmp_path / 'export.txt'
+    path.write_bytes(b'payload')
+    ActionHistory(window.store).record(ident='cancel-output', status='completed',
+        output_path=str(path), output_sha256=hashlib.sha256(b'payload').hexdigest())
+    entered, release = Event(), Event()
+    def delayed(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return {'verified': False}
+    with patch('core.action_history.verify_output', side_effect=delayed):
+        panel.refresh_activity()
+        spin(entered.is_set)
+        window.stop()
+        release.set()
+        spin(lambda: panel._verification_worker is None)
+    panel.refresh_activity()
+    spin(lambda: panel._verification_worker is None)
+
+
+def test_emergency_stop_cancels_pending_google_sign_in(window):
+    panel=window.personal_assistant_panel
+    panel.connect_service()
+    wizard=panel._wizard
+    from core.google.accounts import GoogleService
+    accounts=window.google_accounts
+    accounts.client_id='synthetic-client'
+    request=accounts.begin(GoogleService.CALENDAR)
+    wizard._request=request
+    window.stop()
+    assert request.state not in accounts.pending
+    assert wizard._request is None
+    wizard.close()

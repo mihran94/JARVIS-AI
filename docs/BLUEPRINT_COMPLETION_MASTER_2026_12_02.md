@@ -1,5 +1,7 @@
 # JARVIS M-CORE master blueprint — implemented runtime and acceptance matrix
 
+> Current master PR #152 audit and requirement status: [3 December master release record](MASTER_RELEASE_READINESS_2026_12_03.md). Historical rows below retain their original evidence context.
+
 Baseline inspected: main `d8473d726080e35c02ae7e525711774227b5ebe6`, integration
 `f41438e4b7ea4cd9c27332a69dcbbf35f196bd4b`, PR #150. No newer baseline commit
 was present. Baseline Windows, Ubuntu and Protocol CI were independently

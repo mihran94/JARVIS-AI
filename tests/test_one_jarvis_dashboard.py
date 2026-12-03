@@ -146,7 +146,7 @@ def test_the_hud_says_listening_while_the_microphone_is_listening(tmp_path, monk
         # The voice thread is joined before the window is destroyed: a
         # QThread that is destroyed while it is still running aborts the
         # whole process.
-        window.shutdown_voice_workers()
+        assert window.shutdown_voice_workers()
         window.deleteLater()
         app.processEvents()
 
@@ -202,6 +202,7 @@ def test_the_voice_panel_refreshes_when_the_worker_thread_really_starts(tmp_path
         release.set()
         window.stop()
         window.close()
+        assert window.shutdown_voice_workers()
         window.deleteLater()
         app.processEvents()
 
@@ -303,5 +304,6 @@ def test_hud_continuous_voice_waits_for_playback_before_listening_again(tmp_path
         release_input.set()
         release_audio.set()
         window.close()
+        assert window.shutdown_voice_workers()
         window.deleteLater()
         app.processEvents()

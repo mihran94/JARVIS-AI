@@ -1,7 +1,8 @@
 """Local task priority shared by spoken replies, summaries and reminders."""
 def priority(store, identifier):
     try:
-        return max(0, min(9, int(store.get('personal:priority:' + identifier, 0) or 0)))
+        value = store.get('personal:priority:' + identifier, 0)
+        return 0 if isinstance(value, bool) else max(0, min(9, int(value or 0)))
     except (TypeError, ValueError, OverflowError):
         return 0
 

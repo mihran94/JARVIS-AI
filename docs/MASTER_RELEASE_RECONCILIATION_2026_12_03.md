@@ -37,3 +37,6 @@ Run from the approved clean checkout through CMD: `git rev-parse HEAD`, `VERIFY_
 
 ## Evidence limitations
 The review uses the GitHub connector, current source files, exact PR diffs/metadata and existing coverage. A local Git clone was unavailable in this session, so no complete patch-equivalence scan or full suite was executed here. The draft's new tests must run in CI. The older heads are preserved for follow-up if an uncovered requirement is found. All release hardening and physical acceptance remain on this same master review.
+
+## Master implementation follow-through
+Durable replay, off-UI bounded verification, supported Docs styles/tab selection, OAuth race protection, CMD exit status and current source gates are recorded in [the master readiness record](MASTER_RELEASE_READINESS_2026_12_03.md). All subsequent work stays in #152. Historical limitations above describe the initial consolidation session.

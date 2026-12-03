@@ -134,7 +134,7 @@ class GoogleOperations:
         """Resolve identity/version and conflicts before the exact review."""
         allowed = {'create_event','update_event','delete_event','create_task','update_task',
                    'complete_task','prioritize_task','create_draft','draft_reply','create_document',
-                   'create_sheet','update_document','update_sheet','route'}
+                   'create_sheet','update_document','format_document','update_sheet','route'}
         if kind not in allowed:raise ValueError('That Google operation is not supported.')
         connection=self.connection(kind)
         args=json.loads(canonical(arguments));before=None
@@ -142,7 +142,7 @@ class GoogleOperations:
             raise ValueError('Provide the exact task fields to review.')
         if kind=='create_task' and not args['values'].get('title','').strip():
             raise ValueError('Provide the task title.')
-        if kind=='prioritize_task' and (not isinstance(args.get('priority'),int) or not 0<=args['priority']<=9):
+        if kind=='prioritize_task' and (type(args.get('priority')) is not int or not 0<=args['priority']<=9):
             raise ValueError('Choose a local task priority from 0 to 9; larger numbers are more important.')
         if kind in ('create_event','update_event') and not args.get('values'):
             raise ValueError('Provide the exact appointment fields to review.')
@@ -171,9 +171,44 @@ class GoogleOperations:
             if before.get('tabs') and any(not tab.get('id') for tab in before['tabs']):
                 raise GoogleServiceError('Docs supplied no tab identity for a safe update.')
             if not before['revision_id']:raise GoogleServiceError('Docs supplied no revision for a safe update.')
-            texts = [tab['text'] for tab in before.get('tabs', [])] or [before.get('text', '')]
+            if 'tab_ids' in args:
+                selected = args['tab_ids']
+                available = {tab['id'] for tab in before.get('tabs', [])}
+                if (not isinstance(selected, list) or not selected or
+                        any(not isinstance(tab, str) or tab not in available for tab in selected) or
+                        len(set(selected)) != len(selected)):
+                    raise ValueError('Choose distinct tab IDs from the reviewed document.')
+            texts = [tab['text'] for tab in before.get('tabs', [])
+                     if 'tab_ids' not in args or tab['id'] in args['tab_ids']] or [before.get('text', '')]
             if not any(args['old'] in text for text in texts):
                 raise GoogleServiceError('The exact old text was not found inside a document tab.')
+        elif kind=='format_document':
+            style = args.get('style')
+            if (not isinstance(style, dict) or not style or
+                    set(style) - {'bold','italic','underline','strikethrough'} or
+                    any(type(value) is not bool for value in style.values())):
+                raise ValueError('Review exact boolean bold, italic, underline or strikethrough fields.')
+            if not isinstance(args.get('text'), str) or not args['text'] or not args.get('tab_id'):
+                raise ValueError('Specify exact text and a document tab ID to format.')
+            before = self.services.read_document(args['id'], include_formatting=True)
+            if not before.get('revision_id'):
+                raise GoogleServiceError('Docs supplied no revision for a safe format review.')
+            selected = [tab for tab in before.get('tabs', []) if tab['id'] == args['tab_id']]
+            matches = []
+            for tab in selected:
+                for run in tab.get('formatting', []):
+                    if run.get('redacted') or type(run.get('start')) is not int:
+                        continue
+                    offset = run['text'].find(args['text'])
+                    if offset >= 0:
+                        if run['text'].find(args['text'], offset + 1) >= 0:
+                            raise ValueError('The text is ambiguous; choose a unique literal text run.')
+                        start = run['start'] + len(run['text'][:offset].encode('utf-16-le')) // 2
+                        matches.append({'tabId': args['tab_id'], 'startIndex': start,
+                                        'endIndex': start + len(args['text'].encode('utf-16-le')) // 2})
+            if len(matches) != 1:
+                raise ValueError('Choose unique exact text inside one supported body text run in the selected tab.')
+            args['resolved_range'] = matches[0]
         elif kind=='update_sheet':
             if not args.get('values'):
                 raise ValueError('Provide the exact values to write.')
@@ -363,14 +398,41 @@ class GoogleOperations:
                 raise GoogleServiceError('The document changed. Request a new review.')
             replacement={'containsText':{'text':a['old'],'matchCase':True},'replaceText':a['new']}
             if before.get('tabs'):
-                replacement['tabsCriteria']={'tabIds':[tab['id'] for tab in before['tabs']]}
+                replacement['tabsCriteria']={'tabIds':a.get('tab_ids') or [tab['id'] for tab in before['tabs']]}
             check();self.request(GoogleService.DOCS,'POST',f'{DOCS_URL}/documents/{segment(identifier)}:batchUpdate',write=True,
                 body={'writeControl':{'requiredRevisionId':before['revision_id']},'requests':[{'replaceAllText':replacement}]})
             result=s.read_document(identifier)
-            expected_tabs=[dict(tab,text=tab['text'].replace(a['old'],a['new'])) for tab in before.get('tabs',[])]
+            expected_tabs=[dict(tab,text=tab['text'].replace(a['old'],a['new'])
+                                if 'tab_ids' not in a or tab['id'] in a['tab_ids'] else tab['text'])
+                           for tab in before.get('tabs',[])]
             expected_text=''.join(tab['text'] for tab in expected_tabs) if expected_tabs else before['text'].replace(a['old'],a['new'])
             if result['text']!=expected_text or (expected_tabs and result.get('tabs')!=expected_tabs):
                 raise GoogleServiceError('Document update readback differs.')
+        elif kind=='format_document':
+            source='Google Docs'
+            current=s.read_document(identifier, include_formatting=True)
+            if current != before:
+                raise GoogleServiceError('The document changed. Request a new exact format review.')
+            check()
+            self.request(GoogleService.DOCS,'POST',f'{DOCS_URL}/documents/{segment(identifier)}:batchUpdate',write=True,
+                body={'writeControl':{'requiredRevisionId':before['revision_id']},'requests':[{'updateTextStyle':{
+                    'range':a['resolved_range'],'textStyle':a['style'],'fields':','.join(sorted(a['style']))}}]})
+            result=s.read_document(identifier, include_formatting=True)
+            def text_projection(document):
+                return [(tab['id'],tab['title'],tab['text']) for tab in document.get('tabs', [])]
+            if text_projection(result) != text_projection(before) or result.get('text') != before.get('text'):
+                raise GoogleServiceError('Document text or tab identity changed during formatting; inspect the document.')
+            target=a['resolved_range'];start=target['startIndex'];end=target['endIndex'];covered=start
+            runs=[run for tab in result.get('tabs', []) if tab['id']==target['tabId']
+                  for run in tab.get('formatting', [])
+                  if type(run.get('start')) is int and type(run.get('end')) is int
+                  and run['end']>start and run['start']<end]
+            for run in sorted(runs,key=lambda run:run['start']):
+                if run['start']>covered or any(run['style'].get(key,False)!=value for key,value in a['style'].items()):
+                    raise GoogleServiceError('Document formatting readback differs; inspect before retrying.')
+                covered=max(covered,run['end'])
+            if covered<end:
+                raise GoogleServiceError('Document formatting readback is incomplete; inspect before retrying.')
         elif kind=='update_sheet':
             source='Google Sheets';area=a.get('effective_range') or a.get('range','A1:B2')
             # Sheets has no compare-and-swap, so the range is read again

@@ -34,6 +34,7 @@ import hashlib
 import json
 import secrets
 import time
+from threading import RLock
 from urllib.parse import urlencode
 
 #: Where Google sends the authorization code back. The loopback address
@@ -227,6 +228,7 @@ class GoogleAccounts:
         self.client_secret = (client_secret or '').strip()
         self._now = now or time.time
         self.pending: dict = {}
+        self._consent_lock = RLock()
 
     def _stored_client_id(self) -> str:
         from core.google.client_setup import client_id as stored_client_id
@@ -360,14 +362,14 @@ class GoogleAccounts:
         stored = self.stored_token(service)
         refresh_token = stored.get('refresh_token', '')
         if not refresh_token:
-            self.forget(service)
+            self._forget_revision(service, stored.get('consent_id'))
             raise GoogleGrantEnded(RECONNECT.format(service=service.label()))
         try:
             payload = self._refresh_at_google(refresh_token)
         except GoogleGrantEnded:
             # The grant is over: the token is thrown away, so that the tree
             # does not keep using a token that Google will not take.
-            self.forget(service)
+            self._forget_revision(service, stored.get('consent_id'))
             raise
         token = payload.get('access_token', '')
         if not token:
@@ -380,10 +382,14 @@ class GoogleAccounts:
         stored['expires_at'] = self._now() + expires_in
         if payload.get('scope'):
             if not set(str(stored.get('scope', '')).split()).issubset(str(payload['scope']).split()):
-                self.forget(service)
+                self._forget_revision(service, stored.get('consent_id'))
                 raise GoogleGrantEnded('Google reduced the granted permissions. Connect the service again.')
             stored['scope'] = payload['scope']
-        self._write_token(service.value, stored)
+        with self._consent_lock:
+            current = self.account().services.get(service.value, {})
+            if not current or current.get('consent_id') != stored.get('consent_id'):
+                raise GoogleAccountError('The Google connection changed during refresh. Request a fresh review.')
+            self._write_token(service.value, stored)
         return stored
 
     def _refresh_at_google(self, refresh_token: str) -> dict:
@@ -425,12 +431,21 @@ class GoogleAccounts:
         keep a token that no longer works, and the owner is asked to
         connect the service again.
         """
-        self._delete_token(service.value)
-        account = self.account()
-        if service.value in account.services:
-            account.services.pop(service.value, None)
-            self.store.set(self.ACCOUNT_KEY, account.as_dict())
-        return True
+        with self._consent_lock:
+            for state, request in list(self.pending.items()):
+                if request.service == service:
+                    self.pending.pop(state, None)
+            self._delete_token(service.value)
+            account = self.account()
+            if service.value in account.services:
+                account.services.pop(service.value, None)
+                self.store.set(self.ACCOUNT_KEY, account.as_dict())
+            return True
+
+    def _forget_revision(self, service, consent_id):
+        with self._consent_lock:
+            if self.account().services.get(service.value, {}).get('consent_id') == consent_id:
+                self.forget(service)
 
     def handle_unauthorized(self, service: GoogleService) -> tuple:
         """What to do when Google rejects a token.
@@ -482,31 +497,32 @@ class GoogleAccounts:
         Only one service is asked for at a time, and only the scope that
         service needs is asked for.
         """
-        # An authorization that is too old to be finished is not
-             # waited for any more: it is dropped, so that the owner can
-             # start again.
-        self.drop_expired()
-        if not self.client_id:
-            raise GoogleAccountError(
-                'The Google client id is not configured. The owner has to put '
-                'their own OAuth client id in the settings first.')
-        if self.pending:
-            waiting = next(iter(self.pending.values()))
-            raise GoogleAccountError(
-                f'{waiting.service.label()} is already waiting for the owner to sign in. '
-                'Finish that one first.')
-        scopes = self.scopes_for(service, write=write)
-        if not scopes:
-            raise GoogleAccountError(f'{service.label()} needs no permission.')
-        verifier, challenge = self._verifier()
-        port = port or (49152 + secrets.randbelow(16000))
-        redirect = LOOPBACK_REDIRECT.format(port=port)
-        state = secrets.token_urlsafe(24)
-        request = Authorization(service=service, state=state, verifier=verifier,
-                                redirect_uri=redirect, port=port,
-                                created_at=self._now(), scopes=scopes, write=write)
-        self.pending[state] = request
-        return request
+        with self._consent_lock:
+            # An authorization that is too old to be finished is not
+                 # waited for any more: it is dropped, so that the owner can
+                 # start again.
+            self.drop_expired()
+            if not self.client_id:
+                raise GoogleAccountError(
+                    'The Google client id is not configured. The owner has to put '
+                    'their own OAuth client id in the settings first.')
+            if self.pending:
+                waiting = next(iter(self.pending.values()))
+                raise GoogleAccountError(
+                    f'{waiting.service.label()} is already waiting for the owner to sign in. '
+                    'Finish that one first.')
+            scopes = self.scopes_for(service, write=write)
+            if not scopes:
+                raise GoogleAccountError(f'{service.label()} needs no permission.')
+            verifier, challenge = self._verifier()
+            port = port or (49152 + secrets.randbelow(16000))
+            redirect = LOOPBACK_REDIRECT.format(port=port)
+            state = secrets.token_urlsafe(24)
+            request = Authorization(service=service, state=state, verifier=verifier,
+                                    redirect_uri=redirect, port=port,
+                                    created_at=self._now(), scopes=scopes, write=write)
+            self.pending[state] = request
+            return request
 
     def authorization_url(self, request: Authorization) -> str:
         """The Google page where the owner signs in and says yes."""
@@ -539,12 +555,13 @@ class GoogleAccounts:
         would be refused anyway, so it is dropped, and another one may
         be started straight away.
         """
-        now = self._now()
-        expired = [state for state, request in self.pending.items()
-                   if now - request.created_at > STATE_SECONDS]
-        for state in expired:
-            self.pending.pop(state, None)
-        return len(expired)
+        with self._consent_lock:
+            now = self._now()
+            expired = [state for state, request in self.pending.items()
+                       if now - request.created_at > STATE_SECONDS]
+            for state in expired:
+                self.pending.pop(state, None)
+            return len(expired)
 
     def cancel(self, state: str) -> bool:
         """Give up on one authorization.
@@ -553,7 +570,8 @@ class GoogleAccounts:
         callback arrives. After this, another service may be connected
         straight away.
         """
-        return self.pending.pop(state or '', None) is not None
+        with self._consent_lock:
+            return self.pending.pop(state or '', None) is not None
 
     def take_state(self, state: str) -> Authorization:
         """The authorization a callback belongs to.
@@ -562,13 +580,14 @@ class GoogleAccounts:
         waiting: a callback that arrives late, or that was never asked
         for, is refused.
         """
-        request = self.pending.get(state or '')
-        if request is None:
-            raise GoogleAccountError('That Google sign-in does not match a waiting request.')
-        if self._now() - request.created_at > STATE_SECONDS:
-            self.pending.pop(state, None)
-            raise GoogleAccountError('That Google sign-in took too long. Start it again.')
-        return request
+        with self._consent_lock:
+            request = self.pending.get(state or '')
+            if request is None:
+                raise GoogleAccountError('That Google sign-in does not match a waiting request.')
+            if self._now() - request.created_at > STATE_SECONDS:
+                self.pending.pop(state, None)
+                raise GoogleAccountError('That Google sign-in took too long. Start it again.')
+            return request
 
     def finish(self, state: str, code: str, *, token_exchange=None) -> GoogleAccount:
         """Complete an authorization and keep the token.
@@ -583,33 +602,34 @@ class GoogleAccounts:
             raise GoogleAccountError('Google did not return an authorization code.')
         exchange = token_exchange or self.exchange_code
         payload = exchange(request, code)
-        if self.pending.get(state) is not request:
-            raise GoogleAccountError('That Google connection was cancelled.')
-        token = payload.get('access_token', '')
-        if not token:
-            raise GoogleAccountError('Google did not return an access token.')
-        granted_scopes = str(payload.get('scope', ' '.join(request.scopes))).split()
-        if not set(request.scopes).issubset(granted_scopes):
+        with self._consent_lock:
+            if self.pending.get(state) is not request:
+                raise GoogleAccountError('That Google connection was cancelled.')
+            token = payload.get('access_token', '')
+            if not token:
+                raise GoogleAccountError('Google did not return an access token.')
+            granted_scopes = str(payload.get('scope', ' '.join(request.scopes))).split()
+            if not set(request.scopes).issubset(granted_scopes):
+                self.pending.pop(state, None)
+                raise GoogleAccountError('Google did not grant every requested permission. Connect the service again.')
+            consent_id = secrets.token_hex(16)
+            self._write_token(request.service.value, {
+                'access_token': token,
+                'refresh_token': payload.get('refresh_token', ''),
+                'scope': payload.get('scope', ' '.join(request.scopes)),
+                'expires_at': self._now() + float(payload.get('expires_in', 3600) or 3600),
+                'write': request.write,
+                'consent_id': consent_id,
+            })
+            account = self.account()
+            entry = account.services.get(request.service.value, {})
+            entry.update({'write': request.write, 'granted_at': self._now(),
+                          'scopes': list(request.scopes), 'consent_id': consent_id})
+            account.services[request.service.value] = entry
+            account.granted_at = account.granted_at or self._now()
+            self.store.set(self.ACCOUNT_KEY, account.as_dict())
             self.pending.pop(state, None)
-            raise GoogleAccountError('Google did not grant every requested permission. Connect the service again.')
-        consent_id = secrets.token_hex(16)
-        self._write_token(request.service.value, {
-            'access_token': token,
-            'refresh_token': payload.get('refresh_token', ''),
-            'scope': payload.get('scope', ' '.join(request.scopes)),
-            'expires_at': self._now() + float(payload.get('expires_in', 3600) or 3600),
-            'write': request.write,
-            'consent_id': consent_id,
-        })
-        account = self.account()
-        entry = account.services.get(request.service.value, {})
-        entry.update({'write': request.write, 'granted_at': self._now(),
-                      'scopes': list(request.scopes), 'consent_id': consent_id})
-        account.services[request.service.value] = entry
-        account.granted_at = account.granted_at or self._now()
-        self.store.set(self.ACCOUNT_KEY, account.as_dict())
-        self.pending.pop(state, None)
-        return account
+            return account
 
     def exchange_code(self, request: Authorization, code: str) -> dict:
         """Trade the authorization code for the token, at Google."""
@@ -673,6 +693,7 @@ class GoogleAccounts:
         from this machine.
         """
         token = self.stored_token(service).get('access_token', '')
+        self.forget(service)
         if token:
             request = token_request or self._revoke_at_google
             try:
@@ -682,10 +703,6 @@ class GoogleAccounts:
                 # reachable: a service that cannot be reached is not
                 # connected on this machine either.
                 pass
-        self._delete_token(service.value)
-        account = self.account()
-        account.services.pop(service.value, None)
-        self.store.set(self.ACCOUNT_KEY, account.as_dict())
         return True
 
     def _revoke_at_google(self, service: GoogleService, token: str) -> None:
