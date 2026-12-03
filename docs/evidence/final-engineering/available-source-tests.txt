@@ -71,6 +71,7 @@ test_partial_google_consent_does_not_store_tokens_or_grants (test_final_engineer
 test_priority_is_bounded_and_shared_by_translated_labels (test_final_engineering.IntegrationSafetyTests.test_priority_is_bounded_and_shared_by_translated_labels) ... ok
 test_qualified_sheet_range_preserves_the_reviewed_sheet (test_final_engineering.IntegrationSafetyTests.test_qualified_sheet_range_preserves_the_reviewed_sheet) ... ok
 test_reads_all_document_tabs_including_children_without_duplicating_legacy_body (test_final_engineering.IntegrationSafetyTests.test_reads_all_document_tabs_including_children_without_duplicating_legacy_body) ... ok
+test_restart_recovery_updates_unified_history_as_well_as_task_and_job_rows (test_final_engineering.IntegrationSafetyTests.test_restart_recovery_updates_unified_history_as_well_as_task_and_job_rows) ... ok
 test_verified_browser_or_pc_task_records_completion_time (test_final_engineering.IntegrationSafetyTests.test_verified_browser_or_pc_task_records_completion_time) ... ok
 test_ambiguous_network_write_is_not_retryable (test_google_reviewed_operations.ReviewedOperationsTests.test_ambiguous_network_write_is_not_retryable) ... ok
 test_calendar_cancel_has_etag_and_observable_cancelled_state (test_google_reviewed_operations.ReviewedOperationsTests.test_calendar_cancel_has_etag_and_observable_cancelled_state) ... ok
@@ -174,7 +175,7 @@ test_rejects_tamil_extra_instructions (test_voice_commands.VoiceCommandTests.tes
 test_tamil_exact_commands (test_voice_commands.VoiceCommandTests.test_tamil_exact_commands) ... ok
 
 ----------------------------------------------------------------------
-Ran 168 tests in 0.268s
+Ran 169 tests in 0.308s
 
 OK
 DRY RUN: no files changed. Add --apply after reviewing sources and licenses.

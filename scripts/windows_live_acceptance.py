@@ -187,31 +187,40 @@ def agent_sweep():
     except Exception as error:
         return [{'name': 'desktop', 'status': 'FAIL', 'detail': f'{type(error).__name__}: {error}'}]
     application = QApplication.instance() or QApplication([])
-    from core.local_model import LocalModelStatus, LocalModelSupervisor
-    original = LocalModelSupervisor.status
-    LocalModelSupervisor.status = lambda self: LocalModelStatus()
-    window = None
-    try:
-        from desktop.app import Window
-        window = Window(Path(tempfile.mkdtemp()))
-        for name, index in sorted(window.page_indices.items(), key=lambda pair: pair[1]):
-            widget = window.pages.widget(index)
-            module = type(widget).__module__ if widget is not None else ''
-            detail = f'{type(widget).__name__} from {module}' if widget is not None else 'no widget'
-            results.append({'name': name, 'status': 'PASS' if widget is not None else 'FAIL',
-                            'detail': detail})
-        application.processEvents()
-    except Exception as error:
-        results.append({'name': 'desktop', 'status': 'FAIL',
-                        'detail': f'{type(error).__name__}: {error}'})
-    finally:
-        LocalModelSupervisor.status = original
-        if window is not None:
-            window.exit_requested = True
-            window.close()
+    from contextlib import ExitStack
+    from unittest.mock import patch
+    from security.vault import Vault
+    # Window construction normally checks provider keys. A read-only collector
+    # must not open the owner's credential backend even for that status check.
+    with ExitStack() as boundary:
+        boundary.enter_context(patch.object(Vault, 'get', return_value=''))
+        boundary.enter_context(patch.object(Vault, 'put', side_effect=RuntimeError('Collector vault writes are disabled.')))
+        boundary.enter_context(patch.object(Vault, 'delete', side_effect=RuntimeError('Collector vault writes are disabled.')))
+        from core.local_model import LocalModelStatus, LocalModelSupervisor
+        original = LocalModelSupervisor.status
+        LocalModelSupervisor.status = lambda self: LocalModelStatus()
+        window = None
+        try:
+            from desktop.app import Window
+            window = Window(Path(tempfile.mkdtemp()))
+            for name, index in sorted(window.page_indices.items(), key=lambda pair: pair[1]):
+                widget = window.pages.widget(index)
+                module = type(widget).__module__ if widget is not None else ''
+                detail = f'{type(widget).__name__} from {module}' if widget is not None else 'no widget'
+                results.append({'name': name, 'status': 'PASS' if widget is not None else 'FAIL',
+                                'detail': detail})
             application.processEvents()
-            window.deleteLater()
-            application.processEvents()
+        except Exception as error:
+            results.append({'name': 'desktop', 'status': 'FAIL',
+                            'detail': f'{type(error).__name__}: {error}'})
+        finally:
+            LocalModelSupervisor.status = original
+            if window is not None:
+                window.exit_requested = True
+                window.close()
+                application.processEvents()
+                window.deleteLater()
+                application.processEvents()
     return results
 
 

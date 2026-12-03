@@ -14,7 +14,9 @@ so evidence can be attached without changing the commit being tested.
   It never constructs Store on the owner's database: Store performs startup
   recovery writes. Missing/unreadable metadata is UNKNOWN, not disconnected.
   Only allowlisted service names leave the metadata boundary; no vault access,
-  account identifiers, tokens or consent identifiers. Metadata is explicitly
+  account identifiers, tokens or consent identifiers. The offscreen page sweep
+  substitutes an inert vault: normal Window construction checks provider keys,
+  which must not reach the owner credential backend during collection. Metadata is explicitly
   distinguished from valid credentials and successful live service access.
 - All 30 acceptance targets have stable IDs, explicit reasons and no live PASS.
   Synthetic smoke facts are separately labelled. Actual output checks are
@@ -33,7 +35,9 @@ so evidence can be attached without changing the commit being tested.
   timestamps transactionally. Failed/running/cancelled rows do not count as
   completed today. Reconciliation records its own decision timestamp without
   pretending it knows when the original external action completed. Old records
-  without a completion time remain unknown.
+  without a completion time remain unknown. Startup recovery also changes linked
+  running action-history rows to interrupted, so history cannot hide recovery
+  behind its previous status.
 - Partial OAuth consent is refused before storing a token or connection.
   Explicit scope reduction on refresh invalidates the grant. An atomic enqueue
   guard prevents two identical reviews prepared concurrently from admitting
@@ -84,7 +88,7 @@ functional acceptance. The full suite must be evaluated on the exact candidate.
 
 ## Actual local validation
 
-- 168 available unittest cases passed, zero skipped: protocol/read-only security,
+- 169 available unittest cases passed, zero skipped: protocol/read-only security,
   Google reviewed operations/readback, scheduler, language parsing, history,
   collector metadata privacy, duplicate admission, source import and metrics.
   Raw log: `docs/evidence/final-engineering/available-source-tests.txt`.

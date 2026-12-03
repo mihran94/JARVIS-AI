@@ -233,3 +233,16 @@ def test_retired_provider_worker_remains_owned_until_it_really_stops(window):
     control.shutdown()
     assert not control.retired_workers
     assert not control.has_running_workers()
+
+
+def test_acceptance_page_sweep_never_opens_the_credential_backend(monkeypatch):
+    from security.vault import Vault
+    from scripts.windows_live_acceptance import agent_sweep
+    accessed = []
+    def forbidden(*args):
+        accessed.append(True)
+        raise AssertionError('The collector must not open the real credential backend')
+    monkeypatch.setattr(Vault, '_backend', forbidden)
+    results = agent_sweep()
+    assert results and all(row['status'] == 'PASS' for row in results)
+    assert accessed == []

@@ -73,6 +73,12 @@ class Store:
                        "WHERE status IN ('reviewing','running')")
             db.execute("UPDATE jobs SET status='cancelled' "
                        "WHERE app='Personal Assistant' AND status='queued'")
+            # History mirrors queue recovery; an action row must not hide an
+            # interrupted task behind its previous running status.
+            db.execute("UPDATE actions SET status='interrupted',completed_at='' "
+                       "WHERE status IN ('running','pending','reviewing') AND "
+                       "(id IN (SELECT id FROM tasks WHERE status='interrupted') OR "
+                       "id IN (SELECT id FROM jobs WHERE status='interrupted'))")
             db.execute("UPDATE workflows SET status='interrupted', "
                        "detail='Interrupted; workflow will not be replayed' "
                        "WHERE status IN ('reviewing','running')")

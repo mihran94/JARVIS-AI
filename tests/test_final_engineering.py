@@ -286,3 +286,17 @@ class IntegrationSafetyTests(unittest.TestCase):
                 else:
                     self.assertEqual(operations.execute(plan, lambda: None).outcome, 'Readback verified')
                 self.assertEqual(posted, [True])
+
+
+    def test_restart_recovery_updates_unified_history_as_well_as_task_and_job_rows(self):
+        path = self.store.path
+        ident = self.store.task('fixture', 'safe')
+        self.store.finish(ident, 'running')
+        with self.store.connect() as db:
+            db.execute("INSERT INTO jobs(id,app,status) VALUES ('job-running','Fixture','running')")
+        ActionHistory(self.store).record(ident='job-running', status='running')
+        reopened = Store(path)
+        rows = {r['id']: r for r in unified_rows(reopened)}
+        for key in (ident, 'job-running'):
+            self.assertEqual(rows[key]['status'], 'interrupted')
+            self.assertEqual(rows[key]['completed_at'], '')
