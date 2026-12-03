@@ -5,11 +5,11 @@ import math
 import time
 
 from automation import win_controls
-from automation.input import InputRefused, InputTarget, click_at, drag_between, press_key, type_text
+from automation.input import InputRefused, InputTarget, click_at, drag_between, press_key, type_text, scroll
 from security.policy import Stopped
 
-KEYS = {'space', 'left', 'right', 'home', 'end', 'ctrl+b', 'ctrl+z', 'ctrl+y', 'escape'}
-KINDS = {'click', 'drag', 'key', 'type', 'done'}
+KEYS = {'space', 'left', 'right', 'home', 'end', 'ctrl+a', 'enter', 'ctrl+b', 'ctrl+z', 'ctrl+y', 'escape'}
+KINDS = {'click', 'drag', 'scroll', 'key', 'type', 'done'}
 
 
 def decision(text):
@@ -23,7 +23,7 @@ def decision(text):
     if not isinstance(value, dict) or value.get('action') not in KINDS:
         raise InputRefused('The visual editor requested an unsupported action.')
     fields = {'click': {'x', 'y'}, 'drag': {'x', 'y', 'to_x', 'to_y'},
-              'key': {'key'}, 'type': {'text'}, 'done': {'verified'}}[value['action']]
+              'scroll': {'x', 'y', 'amount'}, 'key': {'key'}, 'type': {'text'}, 'done': {'verified'}}[value['action']]
     if set(value) != fields | {'action', 'reason'}:
         raise InputRefused('The visual action has missing or unexpected fields.')
     if not isinstance(value['reason'], str) or not 1 <= len(value['reason']) <= 400:
@@ -35,6 +35,8 @@ def decision(text):
             raise InputRefused('The visual target is outside the captured CapCut window.')
     if value['action'] == 'key' and value['key'] not in KEYS:
         raise InputRefused('That shortcut is unavailable for visual editing.')
+    if value['action'] == 'scroll' and (type(value['amount']) is not int or not 1 <= abs(value['amount']) <= 5):
+        raise InputRefused('Visual scrolling requires one to five steps up or down.')
     if value['action'] == 'type' and (not isinstance(value['text'], str)
             or not 1 <= len(value['text']) <= 240 or any(ord(c) < 32 for c in value['text'])):
         raise InputRefused('Enter a short, single-line caption without control characters.')
@@ -63,12 +65,12 @@ class CapCutSession:
         self.executable = process.exe()
         self.target = InputTarget(self.pid, 'CapCut')
 
-    def activate(self):
+    def activate(self, *, authorized=False):
         import os
         self.checkpoint()
         if win_controls.foreground_window() == self.hwnd:
             return
-        if win_controls.foreground_process() not in (None, os.getpid()):
+        if not authorized and win_controls.foreground_process() not in (None, os.getpid()):
             raise InputRefused('Another application took focus before CapCut editing started.')
         self.ui.user.ShowWindow(self.hwnd, 9)
         self.ui.user.SetForegroundWindow(self.hwnd)
@@ -77,7 +79,7 @@ class CapCutSession:
             self.checkpoint()
             if time.monotonic() >= deadline:
                 raise InputRefused('Windows did not activate the approved CapCut editor.')
-            if win_controls.foreground_process() not in (None, os.getpid()):
+            if not authorized and win_controls.foreground_process() not in (None, os.getpid()):
                 raise InputRefused('Another application took focus before CapCut editing started.')
             self.ui.user.SetForegroundWindow(self.hwnd)
             time.sleep(0.01)
@@ -134,11 +136,15 @@ class CapCutSession:
         def guard_at(x, y):
             guard()
             hit = self.ui.user.WindowFromPoint(wintypes.POINT(x, y))
-            if self.ui.user.GetAncestor(hit, 2) != self.hwnd:
-                raise InputRefused('The visual target is covered by another window.')
+            root = self.ui.user.GetAncestor(hit, 2)
+            if root != self.hwnd:
+                owner = self.ui.user.GetAncestor(hit, 3)
+                raise InputRefused(f'The visual target at {x},{y} is covered by another window '
+                                   f'(root {root}, owner {owner}, process {win_controls.window_process(hit)}; '
+                                   f'approved {self.hwnd}, process {self.pid}).')
             return self.pid
 
-        if kind in {'click', 'drag'}:
+        if kind in {'click', 'drag', 'scroll'}:
             start = point(action['x'], action['y'])
             guard_at(*start)
             if kind == 'drag':
@@ -156,7 +162,10 @@ class CapCutSession:
                         raise InputRefused('The cursor moved before the click.')
                     return self.pid
 
-                click_at(*start, self.target, foreground=on_target)
+                if kind == 'scroll':
+                    scroll(action['amount'], self.target, foreground=on_target)
+                else:
+                    click_at(*start, self.target, foreground=on_target)
         elif kind == 'key':
             press_key(action['key'], self.target, foreground=guard)
         elif kind == 'type':

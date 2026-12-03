@@ -145,6 +145,38 @@ def test_provider_stream_contract(provider):
     body = json.loads(requests[0].content)
     assert body['stream'] is True and body['model'] == 'test-model'
     assert 'tools' not in body
+    assert 'response_format' not in body
+
+
+def test_visual_json_output_is_explicit_and_finish_reason_is_redacted():
+    requests = []
+    def handler(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, text=stream_data('{"action":"done"}'))
+    stream_chat('Gemini', 'selected-model', 'secret', [], lambda: None, lambda _: None,
+                httpx.MockTransport(handler), json_object=True)
+    assert requests[0]['response_format'] == {'type': 'json_object'}
+    assert requests[0]['model'] == 'selected-model'
+    for reason, expected in [('length', 'length'), ('content_filter', 'content_filter'),
+                             ('secret-provider-body', 'unsupported finish reason')]:
+        with pytest.raises(ProviderError) as error:
+            stream_chat('Gemini', 'model', 'secret', [], lambda: None, lambda _: None,
+                httpx.MockTransport(lambda _: httpx.Response(200, text=stream_data('partial', reason))))
+        assert expected in str(error.value)
+        assert 'secret' not in str(error.value)
+
+
+def test_visual_image_budget_is_bounded_and_general_chat_limit_is_unchanged():
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, text=stream_data('ok')))
+    messages = [{'role': 'user', 'content': 'A' * 110_000}]
+    with pytest.raises(ProviderError, match='100,000'):
+        stream_chat('Gemini', 'model', 'key', messages, lambda: None, lambda _: None, transport)
+    assert stream_chat('Gemini', 'model', 'key', messages, lambda: None, lambda _: None,
+                       transport, max_message_chars=300_000) == 'ok'
+    for limit in (300_001, 99_999, True):
+        with pytest.raises(ProviderError, match='Invalid local conversation limit'):
+            stream_chat('Gemini', 'model', 'key', [], lambda: None, lambda _: None,
+                        transport, max_message_chars=limit)
 
 
 @pytest.mark.parametrize('status', [301, 401, 403, 429, 500])

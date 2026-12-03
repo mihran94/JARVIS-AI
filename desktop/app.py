@@ -1818,6 +1818,9 @@ class Window(QMainWindow):
         return False
 
     def route_video_brief(self, text):
+        if text.casefold().strip(' .!?') in ('episode projects', 'manage episodes', 'episode control', 'episode project', 'episode manage pannu', 'எபிசோட் ப்ராஜெக்ட்'):
+            self.open_episode_projects()
+            return True
         command = text.casefold().strip(' .!?')
         if command in ('edit in capcut', 'capcut edit pannu', 'capcut-ல் edit பண்ணு'):
             self.open_section('Video Editor')
@@ -4142,12 +4145,17 @@ class Window(QMainWindow):
         self.organise_plan = None
         self.refresh_safety_report()
 
+    def open_episode_projects(self):
+        from desktop.episode_projects import open_episode_projects
+        self.notify(lambda: open_episode_projects(self))
+
     def video_page(self):
         page, layout = self.page(
             'Video Editor',
             'Plan a 30-second vertical reel for Google Flow or Higgsfield. Say “Hey Jarvis, '
             'Video editor” followed by your brief, or type it below. '
             'Generate sends the displayed brief to Gemini and may incur API charges.')
+        self.button(layout, 'Episode projects · ChatGPT / Flow / CapCut', self.open_episode_projects)
         self.video_brief = QPlainTextEdit()
         self.video_brief.setPlaceholderText(
             'AI Mystery World episode, topic, opening shot, look, music, logo…')
@@ -10100,6 +10108,13 @@ class Window(QMainWindow):
         return self.voice_panel.shutdown(milliseconds)
 
     def closeEvent(self, event):
+        episode_worker = getattr(self, 'episode_worker', None)
+        if episode_worker is not None and episode_worker.isRunning():
+            self.episode_close_pending = True
+            episode_worker.requestInterruption()
+            self.statusBar().showMessage('Waiting for episode automation to stop safely…')
+            event.ignore()
+            return
         self.cancel_voice_desktop_approval('The JARVIS window was closed.')
         self.browser_provider.shutdown()
         self.selected_app_window = None

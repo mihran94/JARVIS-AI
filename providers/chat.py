@@ -31,6 +31,10 @@ class ProviderError(RuntimeError):
     pass
 
 
+class IncompleteProviderResponse(ProviderError):
+    """No complete text answer arrived; no model action should be dispatched."""
+
+
 class ProviderFailure(ProviderError):
     """A provider failure that carries a classified diagnosis.
 
@@ -83,16 +87,20 @@ def _transport_failure(provider, error, model):
     return ProviderFailure(diagnosis)
 
 
-def stream_chat(provider, model, key, messages, check, emit, transport=None, metrics=None):
+def stream_chat(provider, model, key, messages, check, emit, transport=None, metrics=None, *, json_object=False, max_message_chars=100_000):
     """Fixed trusted endpoints; no redirects, retry, or silent provider fallback."""
     if provider not in PROVIDERS:
         raise ProviderError('Unknown provider.')
     if not key or not model.strip():
         raise ProviderError('Configure an API key and model first.')
-    if len(json.dumps(messages, ensure_ascii=False)) > 100_000:
-        raise ProviderError('Conversation exceeds the 100,000-character limit. Start a new chat.')
+    if type(max_message_chars) is not int or not 100_000 <= max_message_chars <= 300_000:
+        raise ProviderError('Invalid local conversation limit.')
+    if len(json.dumps(messages, ensure_ascii=False)) > max_message_chars:
+        raise ProviderError(f'Conversation exceeds the {max_message_chars:,}-character limit. Start a new chat.')
     payload = {'model': model.strip(), 'messages': messages, 'stream': True,
                'stream_options': {'include_usage': True}}
+    if json_object:
+        payload['response_format'] = {'type': 'json_object'}
     started = time.monotonic()
     total = 0
     finished = False
@@ -132,7 +140,8 @@ def stream_chat(provider, model, key, messages, check, emit, transport=None, met
                     reason = choices[0].get('finish_reason')
                     if reason:
                         if reason != 'stop':
-                            raise ProviderError('Provider ended without a complete answer (limit, filter or unsupported tool).')
+                            label = reason if reason in ('length', 'content_filter', 'tool_calls', 'function_call') else 'unsupported finish reason'
+                            raise ProviderError('Provider ended without a complete answer: ' + label + '.')
                         finished = True
                     content = choices[0].get('delta', {}).get('content') or ''
                     if not isinstance(content, str):
@@ -145,7 +154,7 @@ def stream_chat(provider, model, key, messages, check, emit, transport=None, met
                         emit(content)
                 check()
                 if not finished or not parts:
-                    raise ProviderError('Provider stream ended without a complete text answer.')
+                    raise IncompleteProviderResponse('Provider stream ended without a complete text answer.')
         return ''.join(parts)
     except (Stopped, ProviderError):
         raise
