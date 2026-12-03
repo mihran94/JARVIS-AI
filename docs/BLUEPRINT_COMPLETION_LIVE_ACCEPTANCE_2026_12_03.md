@@ -80,17 +80,37 @@ docs/evidence/blueprint-completion/local-tests-2026-12-03.txt.
 
 ## The continuous integration on the published commit
 
-| Check | Result |
-| --- | --- |
-| Desktop and core tests, Windows | recorded in the pull request body |
-| Desktop and core tests, Ubuntu | recorded in the pull request body |
-| JARVIS Unified Protocol CI | recorded in the pull request body |
-| Windows monorepo integration installer | skipped, as it is for every source change; no installer is built |
+| Check | Run | Result |
+| --- | --- | --- |
+| Desktop and core tests, Windows | 47008226730 | **3210 passed, 39 skipped** in 26:06 |
+| Desktop and core tests, Ubuntu | 47008226730 | **3215 passed, 34 skipped** in 9:00 |
+| JARVIS Unified Protocol CI | 47008231987 | success |
+| Windows monorepo integration installer | 47008231969 | skipped, as it is for every source change; no installer is built |
+| Verify personal runtime and preserved HUD integration | both OS jobs | success on both |
+
+A second run of the same commit, 47008232034, reported the same Ubuntu and
+protocol results and one Windows failure:
+tests/test_personal_assistant_runtime.py::test_close_waits_for_network_worker_without_blocking_qt,
+which asserts that closing the window returns in under half a second while a
+network worker is still running. On that runner the close took 4.03 seconds,
+on a runner that was running the whole suite 2.5 times slower than the Ubuntu
+one.
+
+**This is a flake and not a regression, and the evidence is the run itself:
+the identical commit 47008226730 passed the same Windows job with the same
+tree.** The failure was not reproduced on the other runner. The test passes
+five times out of five on the development machine. The close path itself is
+untouched: desktop/app.py is byte-identical to the reviewed base, and the
+close sequence never reaches the panel refresh or the history.
+
+The other commits pushed during this work were checked the same way. The
+first one, 11c314e, failed on both operating systems because the source
+manifest had been written before the new batch file was checked out with its
+Windows line endings; the manifest was regenerated and every commit after it
+is green on both.
 
 The protocol run and the source runs are separate jobs, and each OS job is
-bounded, so one failing OS cannot cancel the other. The exact result for the
-published commit is recorded in the pull request body, because the pull
-request body is what the owner reads first.
+bounded, so one failing OS cannot cancel the other.
 
 ## The 30 acceptance targets, row by row
 
