@@ -1,0 +1,33 @@
+Observed failed candidate: 90345e3cc0164cd8770e9deffe42876cc28a0bce
+Public Ubuntu CI job: https://github.com/mihran94/JARVIS-AI/actions/runs/46926024000/job/143621001317
+
+2026-12-02T16:38:45.4462583Z >       values = window_ref.personal_runtime.settings()
+2026-12-02T16:38:45.4463095Z E       AttributeError: 'Window' object has no attribute 'personal_runtime'
+2026-12-02T16:38:46.0255195Z 312 failed, 2558 passed, 34 skipped, 279 errors in 502.04s (0:08:22)
+
+Cause: new scheduling widgets were constructed by chat_page before the late Google runtime setup.
+Correction: initialize the local PersonalRuntime immediately after the existing reminder and task queue, before building any views. Google setup remains late as before.
+This failed candidate is not final-head evidence. The focused real-Qt constructor/routing tests and full exact-head checks must pass on the corrected candidate; see PR #150.
+
+Second observed candidate: 547e476abc59a3b8ce8bf4a84d47716cc34fb721
+Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46929809183/job/143634932967
+Focused real-Qt integration step passed on both OS runners.
+2026-12-02T17:05:34.0460100Z E       sqlite3.OperationalError: Error calling Python override of QMainWindow::changeEvent(): unable to open database file
+2026-12-02T17:05:34.0462581Z 1 failed, 3157 passed, 34 skipped in 588.52s (0:09:48)
+
+Correction: new unittest Qt teardown drains DeferredDelete and asserts native destruction before its TemporaryDirectory cleanup. The same existing video-handoff case is included in focused CI, and no product test is disabled. Both OS matrix jobs now finish independently, with a 45-minute overall bound.
+Corrected exact-head full suites remain the readiness gate.
+
+Third observed candidate: 6b744886c0a0752d1815e29b7cadca4ba9faff0b
+Focused Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46932257568/job/143643887440
+2026-12-02T17:11:53.3234545Z E       RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted.
+2026-12-02T17:11:53.3249074Z 5 failed, 12 passed in 12.70s
+
+The strict teardown exposed unowned QTimer.singleShot startup callbacks. Maintenance/model/first-run callbacks now use the window QObject context, so QObject destruction cancels them. Existing tests remain enabled.
+
+Fourth observed candidate: 342a7e7738db38cf8f7455f8332eb2a6d2ad9884
+Ubuntu CI: https://github.com/mihran94/JARVIS-AI/actions/runs/46932809896/job/143646148496
+2026-12-02T17:29:06.1370492Z AssertionError: github-actions-green.patch is neither cleanly applicable nor fully applied.
+2026-12-02T17:29:06.1432079Z 3 failed, 3150 passed, 34 skipped, 8 errors in 532.43s (0:08:52)
+
+All remaining failures/setup errors were repair-patch applicability: the matrix flag is already integrated, so its archival patch context became stale. The patch now documents the existing flag without adding a duplicate key. All five patches pass individual forward checks and ordered-set application on a disposable copy; see patch-checks.txt. Actual Android/installer workflows are not changed or applied by this check.

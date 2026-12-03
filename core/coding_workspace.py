@@ -157,7 +157,8 @@ class CodingWorkspace:
         if not resolved.is_file():
             raise WorkspaceRefused(f'{relative} is not a file in the project.')
         try:
-            content = resolved.read_text('utf-8', errors='replace')
+            with resolved.open('r', encoding='utf-8', errors='replace') as handle:
+                content = handle.read(MAX_READ_CHARACTERS + 1)
         except OSError as error:
             raise WorkspaceRefused(f'{relative} could not be read: {error}') from None
         if len(content) > MAX_READ_CHARACTERS:
@@ -187,7 +188,9 @@ class CodingWorkspace:
                     relative = path.relative_to(self.root).as_posix()
                 except ValueError:
                     continue
-                if self.is_protected(relative):
+                try:
+                    self._guard(relative)
+                except WorkspaceRefused:
                     continue
                 found.append(relative)
                 if len(found) >= MAX_LIST_ENTRIES:
@@ -205,8 +208,8 @@ class CodingWorkspace:
         results = []
         for relative in self.list_files(subpath):
             try:
-                content = (self.root / relative).read_text('utf-8', errors='replace')
-            except OSError:
+                content = self.read_text(relative)
+            except (OSError, WorkspaceRefused):
                 continue
             for number, line in enumerate(content.splitlines(), 1):
                 if expression.search(line):

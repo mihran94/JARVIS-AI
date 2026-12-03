@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import uuid
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -43,6 +44,19 @@ class Store:
                 CREATE TABLE IF NOT EXISTS workflows(
                     id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
                     status TEXT NOT NULL, summary TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+                -- One row per action, across every agent. This is a new
+                -- table and not a change to an existing one, so the schema
+                -- version stays where it is and an old history file still
+                -- opens without a migration.
+                CREATE TABLE IF NOT EXISTS actions(
+                    id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
+                    agent TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL DEFAULT '',
+                    completed_at TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
+                    source_link TEXT NOT NULL DEFAULT '', output_path TEXT NOT NULL DEFAULT '',
+                    output_sha256 TEXT NOT NULL DEFAULT '',
+                    output_verified INTEGER NOT NULL DEFAULT 0,
+                    detail TEXT NOT NULL DEFAULT '');
                 CREATE TABLE IF NOT EXISTS workflow_steps(
                     workflow_id TEXT NOT NULL REFERENCES workflows(id),
                     position INTEGER NOT NULL, app TEXT NOT NULL, status TEXT NOT NULL,
@@ -51,8 +65,20 @@ class Store:
                 PRAGMA user_version=3;
             ''')
             db.execute("UPDATE tasks SET status='interrupted' WHERE status IN ('running','pending')")
-            db.execute("UPDATE jobs SET status='interrupted', detail='Interrupted; not replayed automatically' "
+            # Retain exact reviewed cloud identities for ambiguous-outcome
+            # reconciliation. Replacing the plan would lose duplicate guards.
+            db.execute("UPDATE jobs SET status='interrupted', "
+                       "detail=CASE WHEN app='Personal Assistant' THEN detail "
+                       "ELSE 'Interrupted; not replayed automatically' END "
                        "WHERE status IN ('reviewing','running')")
+            db.execute("UPDATE jobs SET status='cancelled' "
+                       "WHERE app='Personal Assistant' AND status='queued'")
+            # History mirrors queue recovery; an action row must not hide an
+            # interrupted task behind its previous running status.
+            db.execute("UPDATE actions SET status='interrupted',completed_at='' "
+                       "WHERE status IN ('running','pending','reviewing') AND "
+                       "(id IN (SELECT id FROM tasks WHERE status='interrupted') OR "
+                       "id IN (SELECT id FROM jobs WHERE status='interrupted'))")
             db.execute("UPDATE workflows SET status='interrupted', "
                        "detail='Interrupted; workflow will not be replayed' "
                        "WHERE status IN ('reviewing','running')")
@@ -115,6 +141,14 @@ class Store:
                 db.execute('UPDATE tasks SET status=? WHERE id=?', (status, ident))
             else:
                 db.execute('UPDATE tasks SET status=?,detail=? WHERE id=?', (status, detail, ident))
+            row = db.execute('SELECT kind,created FROM tasks WHERE id=?', (ident,)).fetchone()
+            if row:
+                # Record the observed finish now; never retrofit a timestamp on old rows.
+                stamp = datetime.now(timezone.utc).isoformat() if status in ('completed', 'succeeded', 'verified') else ''
+                db.execute("INSERT INTO actions(id,agent,action,status,started_at,completed_at) "
+                           "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                           "status=excluded.status,completed_at=excluded.completed_at",
+                           (ident, row['kind'], row['kind'], status, row['created'], stamp))
 
     def tasks(self):
         with self.connect() as db:

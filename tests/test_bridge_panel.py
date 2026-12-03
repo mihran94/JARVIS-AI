@@ -231,7 +231,7 @@ def test_the_page_can_make_a_private_certificate_and_show_its_fingerprint(tmp_pa
     """The owner must be able to get a working certificate without a CA."""
     from remote import certificate
 
-    if not certificate.shutil.which('openssl'):
+    if not certificate.find_openssl():
         pytest.skip('OpenSSL is not available on this machine')
     app, panel = make_panel(tmp_path)
     panel.create_certificate()
@@ -269,7 +269,7 @@ def test_the_pairing_code_carries_the_certificate_fingerprint(tmp_path):
     """The phone has to know which certificate to trust."""
     from remote import certificate
 
-    if not certificate.shutil.which('openssl'):
+    if not certificate.find_openssl():
         pytest.skip('OpenSSL is not available on this machine')
     app, panel = make_panel(tmp_path)
     panel.create_certificate()

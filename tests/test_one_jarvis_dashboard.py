@@ -143,6 +143,10 @@ def test_the_hud_says_listening_while_the_microphone_is_listening(tmp_path, monk
         release.set()
         window.stop()
         window.close()
+        # The voice thread is joined before the window is destroyed: a
+        # QThread that is destroyed while it is still running aborts the
+        # whole process.
+        window.shutdown_voice_workers()
         window.deleteLater()
         app.processEvents()
 

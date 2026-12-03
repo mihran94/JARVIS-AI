@@ -1,5 +1,6 @@
 """Durable manual queue. No approval survives restart; no automatic retries."""
 import uuid
+from datetime import datetime, timezone
 from automation.windows import APPS, launch_app
 from security.policy import Action, Denied, Stopped
 
@@ -34,8 +35,15 @@ class TaskQueue:
 
     def _finish(self, ident, status, detail):
         with self.store.connect() as db:
-            db.execute("UPDATE jobs SET status=?,detail=? WHERE id=? "
+            changed = db.execute("UPDATE jobs SET status=?,detail=? WHERE id=? "
                        "AND status IN ('reviewing','running')", (status, detail, ident))
+            if changed.rowcount:
+                row = db.execute('SELECT app,created FROM jobs WHERE id=?', (ident,)).fetchone()
+                stamp = datetime.now(timezone.utc).isoformat() if status == 'completed' else ''
+                db.execute('INSERT INTO actions(id,agent,action,status,started_at,completed_at) '
+                           'VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
+                           'status=excluded.status,completed_at=excluded.completed_at',
+                           (ident, row['app'], 'queued_launch', status, row['created'], stamp))
 
     def run(self, ident, confirm, launcher=launch_app):
         self.gateway.policy.ticket()

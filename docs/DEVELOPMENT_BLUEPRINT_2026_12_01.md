@@ -1,3 +1,8 @@
+> Current requirement-by-requirement implementation and evidence:
+> [Blueprint completion master](BLUEPRINT_COMPLETION_MASTER_2026_12_02.md).
+> The older test counts below are historical, not evidence for the new head.
+> The Mark LVII plugin is prohibited and is not a porting candidate.
+
 # JARVIS M-CORE — development blueprint, test matrix and blockers
 
 Author: M. Mihran (owner) · 1 December 2026
@@ -24,7 +29,7 @@ working unless a test ran and passed.
 | 8 | **Remaining capabilities** (research, PDF/DOCX, file and folder tools, conversation memory, saved projects, task queue, retry, communication, news) | **ON MAIN** | `core/knowledge.py`, `core/conversation.py`, `providers/router.py`, `core/store.py`, the task queue and the document readers are all present in the merged tree |
 | 9 | **Robotics** | **ARCHITECTURE AND SIMULATION ONLY** | `robotics/contracts.py`, `safety.py`, `gateway.py`, `simulation.py`. No hardware, no movement, no owner approval for hardware |
 | 10 | **M-CORE interface and performance** | **PRESERVED, NOT REDESIGNED** | The Sci-Fi HUD v2 (`desktop/mcore_design.py`, `mcore_contract.py`, `mcore_hud_state.py`, `mcore_binding.py`) is the current interface. CPU/RAM figures are in section 3 |
-| 11 | **Porting the remaining pull requests** | **NEXT** | #91 (Mark LVII bridge) is the only genuine gap; #108/#103/#100/#101 need their tests rewritten against HUD v2; the one route of #106 has no test in the merged tree |
+| 11 | **Porting the remaining pull requests** | **NEXT** | #91 is excluded; #149 covers current keyboard controls. This mission selectively ports #145 HUD v2/Settings and Phase 1 verifier coverage; see current master matrix |
 | 12 | **One-hour stability and restart test** | **NOT RUN** | Needs the approved Windows environment and an hour of runtime |
 
 ---
@@ -220,11 +225,9 @@ Nothing is merged, so `main` is untouched until the owner approves it.
    `docs/WINDOWS_ACCEPTANCE_HANDOFF_2026_12_01.md` on the approved
    Windows machine, with a microphone and a speaker, and reports the result
    of each line as PASS, FAIL, PARTIAL, NOT RUN or BLOCKED.
-2. Milestone 2 continues on its own branch: **#91** (the Mark LVII bridge,
-   with its licensing review), **#108** (the F4, Escape and F11 keyboard
-   coverage against HUD v2), and **#103, #100, #101** (the Phase 1 verifier,
-   the HUD tests and the Settings tests, rewritten against HUD v2). Each is
-   its own small draft pull request.
+2. Continue through consolidated PR #150. The Mark LVII plugin is excluded.
+   Keyboard guards are already merged as #149; missing HUD v2/Settings verifier
+   coverage is selectively ported from #145, without restoring an old interface.
 3. The owner deletes the stray branch and decides whether pull request #142
    may be merged.
 

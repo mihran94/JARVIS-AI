@@ -1,0 +1,12 @@
+Read-only checks on checkout; patch application only to a disposable copy. No builds or installation.
+PASS individual forward applicability: android-debug-apk.patch
+PASS individual forward applicability: ci-libegl-failfast.patch
+PASS individual forward applicability: ci-stack-verification.patch
+PASS individual forward applicability: github-actions-green.patch
+PASS individual forward applicability: windows-app-icon.patch
+PASS ordered set application: android-debug-apk.patch
+PASS ordered set application: ci-libegl-failfast.patch
+PASS ordered set application: ci-stack-verification.patch
+PASS ordered set application: github-actions-green.patch
+PASS ordered set application: windows-app-icon.patch
+PASS patched desktop matrix has exactly one fail-fast: false setting

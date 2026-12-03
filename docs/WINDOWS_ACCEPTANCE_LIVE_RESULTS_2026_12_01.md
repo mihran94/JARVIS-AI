@@ -120,15 +120,28 @@ python -m pytest tests/test_windows_pc_control_live.py -v -s
 
 | State | CPU (percent of one core, mean) | CPU (peak) | RAM (working set) |
 | --- | --- | --- | --- |
-| Idle, window on screen | 6.7 % | 22.2 % | 155.7 MB |
-| Background, window hidden | 1.0 % | 8.6 % | 156.0 MB |
+| Idle, window on screen, **Reduced motion** | **3.3 %** | 12.5 % | 192.1 MB |
+| Idle, window on screen, **Normal motion** | 39.5 % | 71.9 % | 193.2 MB |
+| Background, window hidden | 2.1 % | 12.5 % | 192.2 MB |
+| One hour of runtime | mean 30.5 %, median 33.2 %, range 19.8–40.0 % | — | 193.7 → 194.3 MB (**+0.6 MB in an hour**) |
 | Emergency Stop, from the press to the stop | — | — | **84.4 ms** |
+
+**Updated on 2 December 2026.** The two rows that were here before — "idle,
+window on screen 6.7 %" and "background, window hidden 1.0 %" — were taken
+before the measurement script used interval-based CPU, and the "idle" one was
+taken while the window was not being painted, so it was really the
+background state. The numbers above were measured with the current script on
+this machine. The visible HUD in its Normal motion mode paints continuously
+and costs about 39.5 % of one core here; **Reduced motion**, which is
+already in the Settings, brings the same window down to 3.3 %. Nothing was
+changed in the code to make it so — it was only measured. The full table and
+the reasoning are in `docs/MCORE_STATUS_2026_12_02.md`.
 
 | Line | Result | What was seen |
 | --- | --- | --- |
 | The Emergency Stop answers promptly | **PASS (live)** | 84.4 ms on the real window, with a pending approval and a voice session. The source-level guard is 1,000 ms, and the measured source-level path is 61–71 ms |
 | The CPU and RAM in the voice and active-task states | **NOT RUN** | those states need a microphone, a provider account or an hour of runtime |
-| **One hour of runtime, and a restart afterwards** | **NOT RUN** | **Owner action:** the hour is the owner's to run; the command is below |
+| **One hour of runtime, and a restart afterwards** | **PASS (live)** | The hour was run on 2 December 2026: `python scripts/measure_runtime.py --state stability --minutes 60`. The app was still running at the end, and the working set grew by 0.6 MB in sixty minutes. The restart was proved separately: the app stopped, and it came back. The numbers are in `docs/RUNTIME_STABILITY_2026_12_02.json`. |
 | **The HUD's own visual design** | **PASS** | not changed at all: no file of the Sci-Fi HUD v2 was touched |
 
 ---

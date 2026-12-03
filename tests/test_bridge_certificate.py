@@ -32,7 +32,7 @@ def make_certificate(tmp_path):
     return cert_path, key_path, pin
 
 
-@pytest.mark.skipif(not certificate.shutil.which('openssl'),
+@pytest.mark.skipif(not certificate.find_openssl(),
                     reason='OpenSSL is not available on this machine')
 def test_a_certificate_can_be_created_without_a_certificate_authority(tmp_path):
     cert_path, key_path, pin = make_certificate(tmp_path)
@@ -42,7 +42,7 @@ def test_a_certificate_can_be_created_without_a_certificate_authority(tmp_path):
     assert all(character in '0123456789abcdef' for character in pin)
 
 
-@pytest.mark.skipif(not certificate.shutil.which('openssl'),
+@pytest.mark.skipif(not certificate.find_openssl(),
                     reason='OpenSSL is not available on this machine')
 def test_the_key_is_only_readable_by_the_owner(tmp_path):
     """On a system with permission bits, the key belongs to the owner alone.
@@ -61,7 +61,7 @@ def test_the_key_is_only_readable_by_the_owner(tmp_path):
     assert mode & 0o077 == 0, 'the private key is readable by other users'
 
 
-@pytest.mark.skipif(not certificate.shutil.which('openssl'),
+@pytest.mark.skipif(not certificate.find_openssl(),
                     reason='OpenSSL is not available on this machine')
 def test_the_same_certificate_always_reads_as_the_same_fingerprint(tmp_path):
     cert_path, _, pin = make_certificate(tmp_path)
@@ -91,7 +91,7 @@ def test_a_certificate_that_is_there_is_not_replaced(tmp_path):
     assert again == pin
 
 
-@pytest.mark.skipif(not certificate.shutil.which('openssl'),
+@pytest.mark.skipif(not certificate.find_openssl(),
                     reason='OpenSSL is not available on this machine')
 def test_a_key_without_its_certificate_is_not_overwritten(tmp_path):
     key_path = tmp_path / 'bridge-key.pem'

@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-02T16:12:26.929951+00:00",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "dependencies": {
+    "pytest": false,
+    "PySide6": false,
+    "httpx": true,
+    "psutil": true,
+    "pypdf": true,
+    "playwright": true,
+    "keyring": false,
+    "tzdata": true
+  },
+  "tools": {
+    "ffmpeg": {
+      "available": true,
+      "path": "/usr/bin/ffmpeg",
+      "exit_code": 0,
+      "version": [
+        "ffmpeg version 7.1.5-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+      ]
+    },
+    "ffprobe": {
+      "available": true,
+      "path": "/usr/bin/ffprobe",
+      "exit_code": 0,
+      "version": [
+        "ffprobe version 7.1.5-0+deb13u1 Copyright (c) 2007-2026 the FFmpeg developers"
+      ]
+    },
+    "tesseract": {
+      "available": true,
+      "path": "/usr/bin/tesseract",
+      "exit_code": 0,
+      "version": [
+        "tesseract 5.5.0"
+      ]
+    }
+  },
+  "windows_live_acceptance": "NOT RUN",
+  "google_live_acceptance": "NOT RUN",
+  "installation_performed": false
+}

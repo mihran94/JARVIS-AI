@@ -1,0 +1,374 @@
+{
+ "results": [
+  {
+   "state": "stability",
+   "minutes": 60,
+   "intervals": 60,
+   "still_running": true,
+   "mean_cpu_percent": 30.5,
+   "peak_working_set_mb": 194.3
+  }
+ ],
+ "intervals": [
+  {
+   "at": 60.0,
+   "cpu_percent": 32.4,
+   "working_set_mb": 193.7,
+   "processes_alive": 2
+  },
+  {
+   "at": 120.0,
+   "cpu_percent": 34.3,
+   "working_set_mb": 193.7,
+   "processes_alive": 2
+  },
+  {
+   "at": 180.0,
+   "cpu_percent": 37.2,
+   "working_set_mb": 193.7,
+   "processes_alive": 2
+  },
+  {
+   "at": 240.0,
+   "cpu_percent": 31.8,
+   "working_set_mb": 193.7,
+   "processes_alive": 2
+  },
+  {
+   "at": 300.0,
+   "cpu_percent": 32.2,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 360.0,
+   "cpu_percent": 36.3,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 420.0,
+   "cpu_percent": 39.1,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 480.0,
+   "cpu_percent": 36.6,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 540.0,
+   "cpu_percent": 34.1,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 600.0,
+   "cpu_percent": 34.8,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 660.0,
+   "cpu_percent": 34.8,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 720.0,
+   "cpu_percent": 35.7,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 780.0,
+   "cpu_percent": 33.9,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 840.0,
+   "cpu_percent": 34.1,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 900.0,
+   "cpu_percent": 36.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 960.0,
+   "cpu_percent": 36.8,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1020.0,
+   "cpu_percent": 33.0,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1080.0,
+   "cpu_percent": 35.4,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1140.0,
+   "cpu_percent": 36.1,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 1200.0,
+   "cpu_percent": 38.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 1260.0,
+   "cpu_percent": 25.6,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1320.0,
+   "cpu_percent": 28.6,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1380.0,
+   "cpu_percent": 32.0,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1440.0,
+   "cpu_percent": 31.9,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1500.0,
+   "cpu_percent": 26.2,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1560.0,
+   "cpu_percent": 24.0,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1620.0,
+   "cpu_percent": 21.6,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1680.0,
+   "cpu_percent": 20.9,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1740.0,
+   "cpu_percent": 21.7,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 1800.0,
+   "cpu_percent": 22.1,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 1860.0,
+   "cpu_percent": 21.9,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 1920.0,
+   "cpu_percent": 23.5,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 1980.0,
+   "cpu_percent": 20.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2040.0,
+   "cpu_percent": 19.8,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2100.0,
+   "cpu_percent": 21.1,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2160.0,
+   "cpu_percent": 20.8,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2220.0,
+   "cpu_percent": 22.8,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2280.0,
+   "cpu_percent": 24.7,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2340.0,
+   "cpu_percent": 23.9,
+   "working_set_mb": 194.1,
+   "processes_alive": 2
+  },
+  {
+   "at": 2400.0,
+   "cpu_percent": 21.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2460.0,
+   "cpu_percent": 21.0,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2520.0,
+   "cpu_percent": 21.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2580.0,
+   "cpu_percent": 22.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2640.0,
+   "cpu_percent": 22.5,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2700.0,
+   "cpu_percent": 22.9,
+   "working_set_mb": 194.3,
+   "processes_alive": 2
+  },
+  {
+   "at": 2760.0,
+   "cpu_percent": 33.4,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2820.0,
+   "cpu_percent": 35.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2880.0,
+   "cpu_percent": 35.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 2940.0,
+   "cpu_percent": 36.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3000.0,
+   "cpu_percent": 36.1,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3060.0,
+   "cpu_percent": 36.5,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3120.0,
+   "cpu_percent": 34.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3180.0,
+   "cpu_percent": 37.7,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3240.0,
+   "cpu_percent": 39.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3300.0,
+   "cpu_percent": 36.0,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3360.0,
+   "cpu_percent": 31.6,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3420.0,
+   "cpu_percent": 36.3,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3480.0,
+   "cpu_percent": 35.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3540.0,
+   "cpu_percent": 37.2,
+   "working_set_mb": 194.2,
+   "processes_alive": 2
+  },
+  {
+   "at": 3600.0,
+   "cpu_percent": 40.0,
+   "working_set_mb": 194.3,
+   "processes_alive": 2
+  }
+ ]
+}

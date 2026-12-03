@@ -136,6 +136,7 @@ class ProviderControl(QObject):
         # belongs to a request that is no longer current is dropped.
         self.registry = provider_approval.RequestRegistry()
         self.workers = {}
+        self.retired_workers = []
         self.workflow = None
         self.plan = None
         self.request_id = ''
@@ -240,6 +241,10 @@ class ProviderControl(QObject):
         worker = self.workers.get(provider)
         if worker is not None and worker.halt.is_set():
             self.workers.pop(provider, None)
+            if worker.isRunning():
+                self.retired_workers.append(worker)
+            else:
+                worker.deleteLater()
             worker = None
         if worker is None:
             profile = provider_profile(self.window.root, provider)
@@ -385,25 +390,27 @@ class ProviderControl(QObject):
         """Stop a request that is running."""
         if self.workflow is not None:
             self.workflow.cancel('The request was cancelled.')
-        for worker in self.workers.values():
+        for worker in [*self.workers.values(), *self.retired_workers]:
             worker.halt.set()
         self.review = None
 
-    def shutdown(self):
-        """Stop the workers when the window closes.
+    def has_running_workers(self):
+        return any(worker.isRunning() for worker in [*self.workers.values(), *self.retired_workers])
 
-        The worker thread has to be finished before Qt destroys it, or the
-        thread is torn down while it is still running. A thread that will
-        not stop is left alone rather than destroyed.
+    def shutdown(self):
+        """Request cancellation without blocking Qt or dropping live QThreads.
+
+        Window's close timer keeps the parent alive until all workers exit.
+        A finished thread can then be removed safely on a later close tick.
         """
         self.stop()
         for provider, worker in list(self.workers.items()):
-            worker.halt.set()
-            if worker.wait(3000):
+            if not worker.isRunning():
                 worker.deleteLater()
-            else:
-                # Still running: it is not destroyed here.
                 self.workers.pop(provider, None)
-        self.workers.clear()
+        for worker in list(self.retired_workers):
+            if not worker.isRunning():
+                worker.deleteLater()
+                self.retired_workers.remove(worker)
         self.busy = False
         self.workflow = None

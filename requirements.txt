@@ -7,3 +7,6 @@ numpy==2.2.6
 pywebrtc-audio==0.2.0
 pypdf==6.10.2
 playwright==1.62.0
+# Named IANA time zones on Windows need the zone database. Approved by the
+# owner on 2026-12-03. System and UTC work without it.
+tzdata==2026.6

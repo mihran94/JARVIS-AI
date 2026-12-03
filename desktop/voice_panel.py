@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from core.voice_shutdown import SHUTDOWN_WAIT_MS, stop_workers
 from voice.consent import VoiceConsent
 from voice import azure_tts
 from voice.echo_guard import EchoGuard
@@ -713,12 +714,28 @@ class VoicePanel(QWidget):
             self.speaker_worker.requestInterruption()
         self.refresh()
 
-    def wait_for_workers(self, milliseconds=11000):
-        """On application exit, never destroy a QThread still running."""
-        for worker in (self.worker, self.speaker_worker):
-            if worker is not None and worker.isRunning():
-                worker.requestInterruption()
-                worker.wait(milliseconds)
+    def wait_for_workers(self, milliseconds=SHUTDOWN_WAIT_MS):
+        """On application exit, never destroy a QThread still running.
+
+        Asking a thread to stop is not enough: a QThread that is
+        destroyed while it is still running aborts the whole process.
+        The worker is therefore waited for, and the answer says whether
+        it is really gone.
+        """
+        return stop_workers((self.worker, self.speaker_worker), milliseconds)
+
+    def shutdown(self, milliseconds=None):
+        """Stop the voice threads and wait for them to be gone.
+
+        This is the one place that guarantees a voice thread is not
+        still running when the window that owns it is destroyed. It
+        returns False when a worker would not stop inside the bound, so
+        the caller can keep the window alive instead of aborting.
+        """
+        self.stop_voice()
+        if milliseconds is None:
+            return self.wait_for_workers()
+        return self.wait_for_workers(milliseconds)
 
     def resume_voice(self):
         """Allow the microphone to be opened again. The owner grants it again."""

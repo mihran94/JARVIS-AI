@@ -1,0 +1,9 @@
+PASS      the bridge created the location job (HTTP 200)
+PASS      the bridge accepted the answer (HTTP 200)
+PASS      the answer carries the position 9.925, 78.1198
+PASS      the source is named: your phone
+PASS      the accuracy is kept: about 25 m
+PASS      the time is kept: 2026-12-02T14:49:04.581601+00:00
+PASS      the Maps link carries no key: https://www.google.com/maps/search/?api=1&query=9.925%2C78.1198
+PASS      a position that is not on the map is refused
+The only thing this program cannot show is a real iPhone sending its own position.

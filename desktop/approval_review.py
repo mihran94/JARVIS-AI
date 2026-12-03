@@ -3,7 +3,7 @@ import math
 import re
 
 from PySide6.QtCore import QEvent, QTimer, Qt
-from PySide6.QtGui import QTextOption
+from PySide6.QtGui import QTextCursor, QTextOption
 from PySide6.QtWidgets import (
     QAbstractSlider, QFrame, QHBoxLayout, QLabel, QSizePolicy, QTextEdit,
     QVBoxLayout, QWidget,
@@ -88,6 +88,9 @@ class ApprovalReviewText(QWidget):
             raise TypeError('Action review text must be a string.')
         match = _VOICE_FOOTER.search(text)
         self.details.setPlainText(text[:match.start()] if match else text)
+        cursor = self.details.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        self.details.setTextCursor(cursor)
         self.footer.setText(match['footer'] if match else '')
         self.footer.setVisible(match is not None)
         self.details.verticalScrollBar().setValue(0)
