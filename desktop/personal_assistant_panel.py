@@ -384,6 +384,9 @@ class PersonalAssistantPanel(QWidget):
 
     def refresh(self):
         """Read the services and the place, and show what is there."""
+        # The time zone note is about this machine, not about the account,
+        # so it is filled whether or not the assistant is available yet.
+        self.refresh_timezone_note()
         assistant = self.assistant()
         if assistant is None:
             self.appointment_label.setText('The personal assistant is not available.')
@@ -412,7 +415,6 @@ class PersonalAssistantPanel(QWidget):
             self.location_link.setText(f'<a href="{url}">{label}</a>')
 
         self.briefing_label.setText('Said on request, or on the daily briefing.')
-        self.refresh_timezone_note()
         self.departure_label.setText('When the route time is known.')
 
         accounts = self.accounts()

@@ -1,0 +1,416 @@
+{
+  "at": "2026-12-03T00:51:34.091155+00:00",
+  "collected_by": "scripts/windows_live_acceptance.py",
+  "host": {
+    "platform": "Linux-5.10.134-18.0.12.lifsea8.x86_64-x86_64-with-glibc2.36",
+    "machine": "x86_64",
+    "processor": "",
+    "python": "3.11.2",
+    "python_executable": "/workspace/.venv/bin/python",
+    "commit": "d890efdc2018dd0671fa84b26b5fed7bffc255db",
+    "branch": "pr150",
+    "dirty_tree": true
+  },
+  "dependencies": {
+    "pytest": true,
+    "PySide6": true,
+    "httpx": true,
+    "psutil": true,
+    "pypdf": true,
+    "playwright": true,
+    "keyring": true,
+    "tzdata": true,
+    "numpy": true,
+    "qrcode": true
+  },
+  "timezones": {
+    "system_timezone": "UTC",
+    "system_utc_offset": "+0000",
+    "zone_database_available": true,
+    "tzdata_package_installed": true,
+    "named_zone_count": 599,
+    "always_available": [
+      "system",
+      "UTC"
+    ],
+    "probe_zones": {
+      "Asia/Kolkata": true,
+      "Europe/London": true,
+      "America/New_York": true
+    },
+    "install_command_for_owner": "python -m pip install tzdata",
+    "installation_performed_by_this_tool": false
+  },
+  "source_suite": {
+    "status": "NOT RUN",
+    "reason": "The owner asked for the suite not to be run."
+  },
+  "agents": [
+    {
+      "name": "JARVIS Chat",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Files & Folders",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "PC Control",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Coding Assistant",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Voice / Hey Jarvis",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Video Editor",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Business",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Mission Control",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Quantum Visual Player",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Command Center",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Task Queue",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Step Workflows",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Task History",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "AI Providers",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "System & Usage",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Review changes",
+      "status": "PASS",
+      "detail": "PrimeChat from desktop.prime_ui"
+    },
+    {
+      "name": "Phone Remote",
+      "status": "PASS",
+      "detail": "QWidget from PySide6.QtWidgets"
+    },
+    {
+      "name": "Memory",
+      "status": "PASS",
+      "detail": "QScrollArea from PySide6.QtWidgets"
+    },
+    {
+      "name": "Cybersecurity",
+      "status": "PASS",
+      "detail": "QScrollArea from PySide6.QtWidgets"
+    }
+  ],
+  "backends": [
+    {
+      "name": "core.mission",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.mission_tools",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.coding_mission",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.coding_agent",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.downloads",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.knowledge",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.local_model",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.store",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.personal_runtime",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.personal_language",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.time_words",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.timezones",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.natural_commands",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.email_understanding",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.action_history",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.reconciliation",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.google.operations",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "core.google.services",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "desktop.live_voice",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "desktop.browser_control",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "desktop.capcut_voice",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "desktop.player",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "desktop.documents",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "video_studio.capcut",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "automation.capcut_export",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "agents.gateway",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "agents.queue",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "agents.workflows",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "remote.server",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "remote.pairing",
+      "status": "PASS",
+      "detail": "imported"
+    },
+    {
+      "name": "security.policy",
+      "status": "PASS",
+      "detail": "imported"
+    }
+  ],
+  "features": {
+    "unified_history_rows": 0,
+    "reconciliation_pending": 0,
+    "languages": [
+      "en",
+      "ta",
+      "tanglish"
+    ],
+    "notification_sample": {
+      "en": "Leave for Clinic. Authorized journey estimate: 25 minutes.",
+      "ta": "Clinic க்கு புறக்கு. உரிய பயண நேரம்: 25 நிமிடங்கள்.",
+      "tanglish": "Clinic ku purrakku. Journey time: 25 minutes."
+    },
+    "voice_samples": {
+      "english": {
+        "day_offset": 1,
+        "clock": "09:00",
+        "part": null,
+        "date": null,
+        "weekday": null
+      },
+      "tamil": {
+        "day_offset": 1,
+        "clock": "09:00",
+        "part": "morning",
+        "date": null,
+        "weekday": null
+      },
+      "tanglish": {
+        "day_offset": 1,
+        "clock": "09:00",
+        "part": null,
+        "date": null,
+        "weekday": null
+      }
+    },
+    "html_email_readable": true,
+    "html_email_body": "<b<Meeting tomorrow at 9"
+  },
+  "google": {
+    "connected_services": [],
+    "note": "Read from the local grant metadata only.",
+    "available_services": [
+      "calendar",
+      "contacts",
+      "docs",
+      "drive",
+      "gmail",
+      "maps",
+      "meet",
+      "sheets",
+      "tasks"
+    ]
+  },
+  "live_rows": [
+    {
+      "target": "real phone location",
+      "status": "BLOCKED",
+      "reason": "A paired foreground iPhone and its permission."
+    },
+    {
+      "target": "voice approval, spoken",
+      "status": "BLOCKED",
+      "reason": "A working microphone and the spoken six-digit code."
+    },
+    {
+      "target": "speaker output",
+      "status": "BLOCKED",
+      "reason": "A working speaker to hear the spoken answer."
+    },
+    {
+      "target": "Gemini Live, spoken",
+      "status": "BLOCKED",
+      "reason": "A working microphone and speaker."
+    },
+    {
+      "target": "CapCut export with audio",
+      "status": "BLOCKED",
+      "reason": "CapCut installed and a disposable project."
+    },
+    {
+      "target": "Google account read (Calendar, Tasks, Gmail)",
+      "status": "NOT RUN",
+      "reason": "Consent happens in the owner browser. Run the application, connect the service, then record the result in the checklist."
+    },
+    {
+      "target": "Automatic scheduled reminder",
+      "status": "NOT RUN",
+      "reason": "Needs the application running and a real clock. Enable the wake and the morning briefing and wait past the clock."
+    },
+    {
+      "target": "Browser workflow, ChatGPT and Gemini",
+      "status": "NOT RUN",
+      "reason": "Needs a browser and a provider account."
+    },
+    {
+      "target": "AI Coding Agent",
+      "status": "NOT RUN",
+      "reason": "Needs a provider account and an isolated worktree."
+    },
+    {
+      "target": "One-hour stability",
+      "status": "NOT RUN",
+      "reason": "Run the existing process sampler for 3600 seconds."
+    },
+    {
+      "target": "Emergency Stop",
+      "status": "NOT RUN",
+      "reason": "Needs the running application."
+    }
+  ],
+  "installation_performed": false,
+  "credentials_read": false,
+  "note": "Read-only. A row is PASS only when this collector observed it. Every other row is BLOCKED or NOT RUN with its reason. This is not a physical acceptance of the microphone, the speaker or the phone."
+}

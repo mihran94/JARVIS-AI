@@ -48,6 +48,12 @@ def test_the_time_zone_note_says_what_this_machine_can_do(window):
     assert 'not installed' in note or 'present' in note
 
 
+def test_the_time_zone_note_is_filled_before_the_assistant_exists(window):
+    """The note is about this machine, so it is there either way."""
+    panel = window.personal_assistant_panel
+    assert panel.timezone_note.text()
+
+
 def test_an_action_with_an_unknown_outcome_waits_for_the_owner(window):
     panel = window.personal_assistant_panel
     with window.store.connect() as db:
