@@ -161,6 +161,12 @@ blocker; no test/skip was changed. The extra wrapper was removed to restore the
 canonical requirements-dev environment. That optional real-library path remains
 BLOCKED here, independently of the pinned pywebrtc synthetic AEC test and of
 owner Windows audio acceptance. The full exact-head suite/CI results are attached to #152 after running.
+An intermediate Windows job exposed the quoted-CMD test invocation (corrected)
+and one cross-origin history verification failure. The original assertion stays
+strict; verification reason/native identity/duration diagnostics and an early
+critical-regression CI gate were added to investigate it without retries or
+increasing the verification limits. Its final disposition belongs to the exact
+final-head evidence, not an earlier green Ubuntu run.
 
 The cloud venv contains the owner's approved pinned test dependencies and the
 HTTPX SOCKS extra needed by this cloud proxy configuration. Nothing is installed

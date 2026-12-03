@@ -87,7 +87,17 @@ class EvidenceTests(unittest.TestCase):
         self.store.set('assistant:receipts', [{'action': 'saved', 'at': 1234567890,
             'details': {'path': str(path), 'sha256': digest}}])
         self.assertEqual(len(unified_rows(self.store)), 4)
-        self.assertTrue(all(r['output_verified'] for r in unified_rows(self.store)))
+        from core.action_history import verify_output
+        import time
+        observed=[]
+        def traced(*args, **kwargs):
+            began=time.perf_counter()
+            result=verify_output(*args, **kwargs)
+            observed.append(dict(result, expected=args[1], elapsed_seconds=time.perf_counter()-began))
+            return result
+        with patch('core.action_history.verify_output', side_effect=traced):
+            checked=unified_rows(self.store)
+        self.assertTrue(all(r['output_verified'] for r in checked), observed)
         path.write_bytes(b'replaced')
         self.assertTrue(all(not r['output_verified'] for r in unified_rows(self.store)))
         path.unlink()
