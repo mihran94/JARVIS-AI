@@ -59,3 +59,24 @@ def test_a_requested_suite_is_not_skipped_when_pytest_is_missing(monkeypatch, ca
     assert 'FAIL' in capsys.readouterr().out
     assert module.run_checks() == 0
     assert 'SKIP' in capsys.readouterr().out
+
+def test_phase1_runs_diagnosis_startup_and_requested_suite_with_exit_status(monkeypatch):
+    module = load_verifier()
+    monkeypatch.setattr(module.importlib.util, 'find_spec', lambda name: object())
+    monkeypatch.setattr(module.sys, 'argv', ['verify_windows.py', '--phase1'])
+    for expected in (0, 5):
+        calls = []
+
+        def run(args, *, cwd, env):
+            calls.append(args[1:])
+            assert env['QT_QPA_PLATFORM'] == 'offscreen'
+            return expected if args[1:3] == ['-m', 'pytest'] else 0
+
+        monkeypatch.setattr(module.subprocess, 'call', run)
+        assert module.main() == expected
+        assert calls[:2] == [
+            ['scripts/diagnose.py'],
+            ['scripts/launch.py', '--dev-data', '--smoke-test'],
+        ]
+        assert calls[2][:4] == ['-m', 'pytest', '-q', '--basetemp']
+        assert tuple(calls[2][5:]) == module.PHASE1_TESTS

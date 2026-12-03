@@ -273,20 +273,53 @@ def test_open_file_and_folder_use_distinct_pickers_and_require_approval(tmp_path
     window = Window(tmp_path)
     file_path = tmp_path / 'example.txt'
     file_path.write_text('example', encoding='utf-8')
-    opened, approvals = [], []
-    monkeypatch.setattr('desktop.app.QFileDialog.getOpenFileName', lambda *_: (str(file_path), ''))
-    monkeypatch.setattr('desktop.app.QFileDialog.getExistingDirectory', lambda *_: str(tmp_path))
+    events = []
+
+    def pick_file(*_):
+        events.append(('picker', 'file'))
+        return str(file_path), ''
+
+    def pick_folder(*_):
+        events.append(('picker', 'folder'))
+        return str(tmp_path)
+
+    def confirm(action):
+        events.append(('approval', action))
+        return action.target == str(tmp_path)
+
+    def open_path(path):
+        events.append(('open', path))
+        return 'Opened'
+
+    monkeypatch.setattr('desktop.app.QFileDialog.getOpenFileName', pick_file)
+    monkeypatch.setattr('desktop.app.QFileDialog.getExistingDirectory', pick_folder)
     monkeypatch.setattr('desktop.app.QMessageBox.warning', lambda *_: None)
-    monkeypatch.setattr('desktop.app.open_path', lambda path: opened.append(path) or 'Opened')
-    window.confirm = lambda action: approvals.append(action) or action.target == str(tmp_path)
+    monkeypatch.setattr('desktop.app.open_path', open_path)
+    window.confirm = confirm
     try:
-        window.open_section('PC Control')
+        window.show()
+        app.processEvents()
+        shell = window.prime_shell
+        shell.show_drawer('menu')
+        app.processEvents()
+        entry = shell.menu_items['PC Control']
+        assert entry.text() == 'Automation' and entry.isEnabled()
+        entry.click()
+        app.processEvents()
+        assert window.pages.currentWidget() is window.prime_chat
+        assert window.prime_chat.task_area.currentIndex() == window.prime_chat.task_panels['PC Control']
         panel = window.prime_chat.task_area.currentWidget()
         buttons = {button.text(): button for button in panel.findChildren(QPushButton)}
-        buttons['Open file…'].click()
-        buttons['Open folder…'].click()
-        assert approvals == [Action('open_path', str(file_path)), Action('open_path', str(tmp_path))]
-        assert opened == [str(tmp_path)]
+        for label in ('Open file…', 'Open folder…'):
+            assert buttons[label].isEnabled()
+            buttons[label].click()
+        assert events == [
+            ('picker', 'file'),
+            ('approval', Action('open_path', str(file_path))),
+            ('picker', 'folder'),
+            ('approval', Action('open_path', str(tmp_path))),
+            ('open', str(tmp_path)),
+        ]
         assert {row['status'] for row in window.store.tasks()} == {'denied', 'completed'}
     finally:
         window.close()

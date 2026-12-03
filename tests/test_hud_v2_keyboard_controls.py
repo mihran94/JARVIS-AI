@@ -166,3 +166,77 @@ def test_escape_with_nothing_open_is_the_emergency_stop(tmp_path, monkeypatch):
         window.desktop_pending = None
         window.clear_voice_desktop_approval()
         window.close()
+
+def test_f4_invalidates_an_existing_spoken_review(tmp_path, monkeypatch):
+    app, window = make_window(tmp_path)
+    window.read_replies.setChecked(False)
+    window.voice_panel.allow.setChecked(True)
+    monkeypatch.setattr(window.desktop_task_timer, 'start', lambda *args: None)
+    try:
+        assert window.queue_desktop_task(
+            'review', DesktopTask('Calculator', '17 * 23', True), voice_review=True)
+        assert window.voice_desktop_approval is not None
+        window.activateWindow()
+        window.setFocus()
+        app.processEvents()
+        QTest.keyClick(window, Qt.Key.Key_F4)
+        app.processEvents()
+        assert window.voice_panel.microphone_muted
+        assert window.voice_desktop_approval is None
+        assert not window.policy.stopped
+    finally:
+        window.desktop_pending = None
+        window.clear_voice_desktop_approval()
+        window.close()
+
+
+def test_interrupt_clears_queued_local_speech_not_the_approval(tmp_path, monkeypatch):
+    app, window = make_window(tmp_path)
+    window.read_replies.setChecked(False)
+    window.voice_panel.allow.setChecked(True)
+    monkeypatch.setattr(window.desktop_task_timer, 'start', lambda *args: None)
+    try:
+        assert window.queue_desktop_task(
+            'review', DesktopTask('Calculator', '17 * 23', True), voice_review=True)
+        pending = window.voice_desktop_approval
+        assert pending is not None
+        voice = window.voice_panel
+        voice.pending_speech = 'A queued reply'
+        voice.pending_local_only = True
+        voice.pending_language = 'ta'
+        window.prime_shell.refresh_controls()
+        assert window.prime_shell.interrupt_button.isEnabled()
+        window.prime_shell.interrupt_button.click()
+        assert not voice.pending_speech
+        assert voice.pending_language is None
+        assert not voice.pending_local_only
+        assert voice.consent.granted
+        assert window.voice_desktop_approval is pending
+        assert not window.policy.stopped
+        assert not window.prime_shell.interrupt_button.isEnabled()
+    finally:
+        window.desktop_pending = None
+        window.clear_voice_desktop_approval()
+        window.close()
+
+
+def test_interrupt_live_playback_only(tmp_path):
+    from types import SimpleNamespace
+    app, window = make_window(tmp_path)
+    calls = []
+    try:
+        live = SimpleNamespace(state='speaking', pending=b'', active=True)
+        def interrupt():
+            calls.append('interrupt')
+            live.state = 'listening'
+        live.interrupt = interrupt
+        window.live_voice = live
+        window.prime_shell.refresh_controls()
+        assert window.prime_shell.interrupt_button.isEnabled()
+        window.prime_shell.interrupt_button.click()
+        assert calls == ['interrupt']
+        assert not window.policy.stopped
+        assert not window.prime_shell.interrupt_button.isEnabled()
+    finally:
+        window.live_voice = None
+        window.close()

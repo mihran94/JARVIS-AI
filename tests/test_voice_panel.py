@@ -568,3 +568,25 @@ def test_selected_microphone_capture_refuses_missing_endpoint_and_closes_exact_s
     with closing(mic.blocks(1, consent, lambda: False)) as capture:
         np.testing.assert_allclose(next(capture), np.full(800, 0.25))
     assert events == ['open', 'close']
+
+def test_interrupt_reply_requests_worker_stop_without_revoking_consent(panel, monkeypatch):
+    from types import SimpleNamespace
+    calls = []
+    panel.allow.setChecked(True)
+    panel.pending_speech = 'Queued'
+    panel.pending_sample = 'en'
+    panel.pending_local_only = True
+    panel.pending_language = 'ta'
+    worker = SimpleNamespace(
+        isRunning=lambda: True, requestInterruption=lambda: calls.append('stop'))
+    with monkeypatch.context() as patch:
+        patch.setattr(panel, 'speaker_worker', worker)
+        assert panel.interrupt_speech() is True
+        assert calls == ['stop']
+        assert panel.pending_speech == ''
+        assert panel.pending_sample is None
+        assert panel.pending_language is None
+        assert not panel.pending_local_only
+        assert panel.consent.granted and not panel.consent.stopped
+        assert not panel.muted
+    assert panel.interrupt_speech() is False
