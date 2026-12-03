@@ -165,8 +165,13 @@ An intermediate Windows job exposed the quoted-CMD test invocation (corrected)
 and one cross-origin history verification failure. The original assertion stays
 strict; verification reason/native identity/duration diagnostics and an early
 critical-regression CI gate were added to investigate it without retries or
-increasing the verification limits. Its final disposition belongs to the exact
-final-head evidence, not an earlier green Ubuntu run.
+increasing the verification limits. Windows cache diagnostics subsequently proved the rejection came from the
+path-versus-descriptor snapshot comparison while the path snapshot stayed
+unchanged. Cross-API comparison now uses file identity/size, with complete
+path and descriptor metadata each required to remain stable independently
+through the read. A differing-timestamp-view regression and a descriptor-only
+mutation regression preserve both portability and fail-closed change detection.
+Final disposition still requires exact-final Windows CI.
 
 The cloud venv contains the owner's approved pinned test dependencies and the
 HTTPX SOCKS extra needed by this cloud proxy configuration. Nothing is installed

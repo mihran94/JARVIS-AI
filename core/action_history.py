@@ -35,6 +35,10 @@ FINISHED = ('completed', 'succeeded', 'verified', 'reconciled')
 RECEIPTS_KEY = 'assistant:receipts'
 
 
+def _stat_identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def output_identity(path):
     """Cheap local regular-file identity; never open a network/device path."""
     if not path or str(path).startswith(('\\\\', '//')):
@@ -43,7 +47,7 @@ def output_identity(path):
         info = Path(path).lstat()
         if not stat.S_ISREG(info.st_mode):
             return None
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return _stat_identity(info)
     except (OSError, ValueError):
         return None
 
@@ -76,17 +80,26 @@ def verify_output(path, expected_sha256='', *, check=lambda: True,
         descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))
         with os.fdopen(descriptor, 'rb') as handle:
             info = os.fstat(handle.fileno())
-            opened = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-            if not stat.S_ISREG(info.st_mode) or opened != identity:
+            opened = _stat_identity(info)
+            # Path and descriptor timestamp representations need not agree on
+            # Windows. Compare object identity across APIs, then require each
+            # API's own full metadata snapshot to remain stable through the read.
+            if not stat.S_ISREG(info.st_mode) or opened[:3] != identity[:3]:
                 result.update(note='Output identity changed before hashing.',
-                              before_identity=identity, opened_identity=opened)
+                              before_identity={name: (identity[index], opened[index])
+                                  for index, name in enumerate(('device','inode','size','mtime_ns','ctime_ns'))
+                                  if identity[index] != opened[index]}, opened_identity=opened)
                 return result
             count = 0
             while allowed():
                 block = handle.read(65536)
                 if not block:
-                    if output_identity(path) != identity:
+                    if (_stat_identity(os.fstat(handle.fileno())) != opened
+                            or output_identity(path) != identity):
                         result['note'] = 'Output changed during verification.'
+                        return result
+                    if not allowed():
+                        result['note'] = 'Verification size, time or cancellation limit reached.'
                         return result
                     result.update(sha256=digest.hexdigest(), identity=identity)
                     result['verified'] = result['sha256'].lower() == str(expected_sha256).lower()

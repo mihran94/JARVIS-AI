@@ -159,3 +159,30 @@ def test_stop_blocks_followup_google_requests_from_a_background_read(window):
     assert calls==['/calendar/v3/first']
     assert 'cancelled' in worker.error.lower()
     assert done==[]
+
+
+def test_stable_path_and_descriptor_timestamp_views_can_differ(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    path=tmp_path/'native-views.bin';path.write_bytes(b'expected')
+    expected=hashlib.sha256(b'expected').hexdigest();real=os.fstat
+    def descriptor_view(fd):
+        info=real(fd)
+        return SimpleNamespace(st_mode=info.st_mode,st_dev=info.st_dev,st_ino=info.st_ino,
+            st_size=info.st_size,st_mtime_ns=info.st_mtime_ns+100,st_ctime_ns=info.st_ctime_ns+200)
+    monkeypatch.setattr(os,'fstat',descriptor_view)
+    assert verify_output(path,expected)['verified']
+
+
+def test_descriptor_metadata_change_is_rejected_even_with_unchanged_path_snapshot(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    path=tmp_path/'changed-descriptor.bin';path.write_bytes(b'expected')
+    expected=hashlib.sha256(b'expected').hexdigest();real=os.fstat;calls=[0]
+    def descriptor_view(fd):
+        info=real(fd);calls[0]+=1
+        return SimpleNamespace(st_mode=info.st_mode,st_dev=info.st_dev,st_ino=info.st_ino,
+            st_size=info.st_size,st_mtime_ns=info.st_mtime_ns+calls[0],st_ctime_ns=info.st_ctime_ns)
+    monkeypatch.setattr(os,'fstat',descriptor_view)
+    assert not verify_output(path,expected)['verified']
+    assert calls[0]>=2
