@@ -105,3 +105,15 @@ def test_formatting_voice_proposals_are_inert_in_three_languages():
         assert proposal['mode']=='write'
         assert proposal['kind']=='format_document'
         assert proposal['arguments']['style']=={'bold':True}
+
+
+def test_omitted_inherited_style_cannot_verify_a_requested_reset(document_api):
+    operations,state,posts,mode=document_api
+    plan=operations.prepare('format_document',{'id':'doc','tab_id':'child','text':'Heading','style':{'bold':False}})
+    operations.enqueue(plan);mode['drop_style']=True
+    # An omitted property may inherit True from a named style; it is not evidence of False.
+    with pytest.raises(GoogleServiceError,match='formatting readback differs'):
+        operations.execute(plan,lambda:None)
+    with operations.store.connect() as db:
+        assert db.execute('SELECT status FROM jobs WHERE id=?',(plan['id'],)).fetchone()[0]=='outcome unknown'
+    assert len(posts)==1

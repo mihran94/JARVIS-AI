@@ -592,7 +592,8 @@ class GoogleServices:
                     runs.append({'start': node.get('startIndex'), 'end': node.get('endIndex'),
                                  'text': redact(content), 'redacted': content != redact(content),
                                  'style': {key: bool(run.get('textStyle', {}).get(key, False))
-                                           for key in ('bold','italic','underline','strikethrough')}})
+                                           for key in ('bold','italic','underline','strikethrough')
+                                           if key in run.get('textStyle', {})}})
                 else:
                     for value in node.values():
                         runs.extend(formatting(value))

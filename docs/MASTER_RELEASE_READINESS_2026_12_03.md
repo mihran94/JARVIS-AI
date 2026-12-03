@@ -54,6 +54,9 @@ claim of formal verification or certification of every line in every module.
   indices correctly, and changes only explicit boolean bold/italic/underline/
   strikethrough fields. It binds consent, revision, exact range and one-use
   queue claim, checks text/tab identity and target style coverage after write.
+  Omitted/inherited style fields are not treated as false: verification requires
+  explicit readback of every requested field, or the outcome stays unknown.
+  A reset regression reproduced the prior false-success case and guards it.
   Ambiguous/redacted/multi-run targets and unsupported style fields are refused.
   Readback failure stays outcome unknown; it never becomes a retry permission.
 - Formatting can be proposed through the existing English/Tamil/Tanglish
@@ -234,4 +237,6 @@ repository; do not create another JARVIS development PR.
 
 API contract checked against the official [Docs request reference](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request):
 explicit tab criteria, updateTextStyle field masks and UTF-16 ranges. This is
-API contract research, not a live Google-account observation.
+API contract research, not a live Google-account observation. The official
+[TextStyle inheritance contract](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#TextStyle)
+explains why an omitted boolean cannot prove a requested reset.

@@ -428,7 +428,7 @@ class GoogleOperations:
                   if type(run.get('start')) is int and type(run.get('end')) is int
                   and run['end']>start and run['start']<end]
             for run in sorted(runs,key=lambda run:run['start']):
-                if run['start']>covered or any(run['style'].get(key,False)!=value for key,value in a['style'].items()):
+                if run['start']>covered or any(key not in run['style'] or run['style'][key]!=value for key,value in a['style'].items()):
                     raise GoogleServiceError('Document formatting readback differs; inspect before retrying.')
                 covered=max(covered,run['end'])
             if covered<end:
