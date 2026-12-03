@@ -136,6 +136,7 @@ class ProviderControl(QObject):
         # belongs to a request that is no longer current is dropped.
         self.registry = provider_approval.RequestRegistry()
         self.workers = {}
+        self.retired_workers = []
         self.workflow = None
         self.plan = None
         self.request_id = ''
@@ -240,6 +241,10 @@ class ProviderControl(QObject):
         worker = self.workers.get(provider)
         if worker is not None and worker.halt.is_set():
             self.workers.pop(provider, None)
+            if worker.isRunning():
+                self.retired_workers.append(worker)
+            else:
+                worker.deleteLater()
             worker = None
         if worker is None:
             profile = provider_profile(self.window.root, provider)
@@ -385,12 +390,12 @@ class ProviderControl(QObject):
         """Stop a request that is running."""
         if self.workflow is not None:
             self.workflow.cancel('The request was cancelled.')
-        for worker in self.workers.values():
+        for worker in [*self.workers.values(), *self.retired_workers]:
             worker.halt.set()
         self.review = None
 
     def has_running_workers(self):
-        return any(worker.isRunning() for worker in self.workers.values())
+        return any(worker.isRunning() for worker in [*self.workers.values(), *self.retired_workers])
 
     def shutdown(self):
         """Request cancellation without blocking Qt or dropping live QThreads.
@@ -403,5 +408,9 @@ class ProviderControl(QObject):
             if not worker.isRunning():
                 worker.deleteLater()
                 self.workers.pop(provider, None)
+        for worker in list(self.retired_workers):
+            if not worker.isRunning():
+                worker.deleteLater()
+                self.retired_workers.remove(worker)
         self.busy = False
         self.workflow = None

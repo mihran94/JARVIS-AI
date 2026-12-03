@@ -199,3 +199,37 @@ def test_close_retains_provider_worker_until_it_exits_without_blocking_qt(window
     spin(lambda: not window.browser_provider.has_running_workers())
     window.close()
     assert not window.browser_provider.workers
+
+
+def test_retired_provider_worker_remains_owned_until_it_really_stops(window):
+    import threading
+    from desktop.provider_browser import ProviderThread
+    entered, release = Event(), Event()
+    class Retired(QThread):
+        def __init__(self):
+            super().__init__(window.browser_provider)
+            self.halt = threading.Event()
+        def run(self):
+            entered.set()
+            release.wait(5)
+    retired = Retired()
+    retired.halt.set()
+    retired.start()
+    assert entered.wait(1)
+    control = window.browser_provider
+    control.workers['gemini'] = retired
+    replacement = control._worker_for('gemini')
+    try:
+        assert replacement is not retired
+        assert retired in control.retired_workers
+        control.shutdown()
+        assert retired in control.retired_workers
+        assert control.has_running_workers()
+    finally:
+        release.set()
+        assert retired.wait(5000)
+        replacement.halt.set()
+        assert replacement.wait(5000)
+    control.shutdown()
+    assert not control.retired_workers
+    assert not control.has_running_workers()

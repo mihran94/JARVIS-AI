@@ -47,9 +47,13 @@ so evidence can be attached without changing the commit being tested.
 - Local priority validation/labels are shared across task replies, overdue UI,
   briefing and scheduler reminders. Invalid stored priorities cannot crash reads.
   Google Tasks still has no invented cloud priority field.
+- Coding-agent enumeration and search now enforce the workspace guard on every
+  candidate and again when reading. A reproduced outside-file symlink leak is
+  blocked; the search remains bounded by the existing read limit.
 - Browser worker shutdown no longer waits up to three seconds per worker on Qt's
   thread or drops live worker references. Window close retains the parent and
-  polls until workers exit. A blocked-browser regression exercises that contract.
+  polls until workers exit. Replaced workers are retained in a retired registry
+  until they really finish, including Stop/resume/replacement sequences. A blocked-browser regression exercises that contract.
 - Action-review text explicitly positions its cursor before delayed Qt layout,
   addressing the reported small initial scroll offset while preserving voice
   paging and the always-visible approval code.
@@ -80,7 +84,7 @@ functional acceptance. The full suite must be evaluated on the exact candidate.
 
 ## Actual local validation
 
-- 163 available unittest cases passed, zero skipped: protocol/read-only security,
+- 165 available unittest cases passed, zero skipped: protocol/read-only security,
   Google reviewed operations/readback, scheduler, language parsing, history,
   collector metadata privacy, duplicate admission, source import and metrics.
   Raw log: `docs/evidence/final-engineering/available-source-tests.txt`.

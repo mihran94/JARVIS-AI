@@ -195,3 +195,28 @@ class IntegrationSafetyTests(unittest.TestCase):
         row = next(r for r in unified_rows(self.store) if r['id'] == 'unknown')
         self.assertEqual(row['completed_at'], '')
         self.assertIn('reconciled_at', row['detail'])
+
+    def test_code_search_cannot_follow_a_file_symlink_outside_the_workspace(self):
+        from core.coding_workspace import CodingWorkspace
+        root = Path(self.folder.name) / 'project'
+        root.mkdir()
+        (root / 'safe.txt').write_text('fixture-public-marker')
+        target = Path(self.folder.name) / 'outside.txt'
+        target.write_text('fixture-private-marker')
+        try:
+            (root / 'innocent.txt').symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest('This runner does not allow symlink creation.')
+        workspace = CodingWorkspace(root)
+        self.assertNotIn('innocent.txt', workspace.list_files())
+        self.assertEqual(workspace.search('fixture-private-marker'), [])
+        self.assertTrue(workspace.search('fixture-public-marker'))
+
+    def test_code_search_rechecks_boundary_after_enumeration(self):
+        from core.coding_workspace import CodingWorkspace
+        root = Path(self.folder.name) / 'project'
+        root.mkdir()
+        workspace = CodingWorkspace(root)
+        with patch.object(workspace, 'list_files', return_value=['../outside.txt']):
+            (Path(self.folder.name) / 'outside.txt').write_text('fixture-private-marker')
+            self.assertEqual(workspace.search('fixture-private-marker'), [])

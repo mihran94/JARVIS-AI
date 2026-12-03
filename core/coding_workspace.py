@@ -187,7 +187,9 @@ class CodingWorkspace:
                     relative = path.relative_to(self.root).as_posix()
                 except ValueError:
                     continue
-                if self.is_protected(relative):
+                try:
+                    self._guard(relative)
+                except WorkspaceRefused:
                     continue
                 found.append(relative)
                 if len(found) >= MAX_LIST_ENTRIES:
@@ -205,8 +207,8 @@ class CodingWorkspace:
         results = []
         for relative in self.list_files(subpath):
             try:
-                content = (self.root / relative).read_text('utf-8', errors='replace')
-            except OSError:
+                content = self.read_text(relative)
+            except (OSError, WorkspaceRefused):
                 continue
             for number, line in enumerate(content.splitlines(), 1):
                 if expression.search(line):
