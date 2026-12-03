@@ -17,6 +17,25 @@ transport. GUI cases are NOT RUN locally without PySide6; the exact published
 commit's full Windows/Ubuntu runs at PR #150 are the final source gate.
 No row in this mission has LIVE PASS. Physical/account rows remain BLOCKED.
 
+## What changed on 3 December 2026
+
+The six implementation gaps this matrix named as PARTIAL are now closed in
+source: natural Tamil, Tanglish and English voice commands with the
+notifications and the spoken answers in the same three languages; HTML-only
+email bodies read as text with multilingual appointment and task
+suggestions; collaborative Sheets writes that say out loud that Sheets has
+no compare-and-swap and that cover exactly the approved cells; one history
+across every agent with a completion time, a verified output path and the
+action history; an owner-guided reconciliation for an action whose outcome
+is unknown that never runs anything again; and one time zone module that
+refuses a zone it cannot resolve instead of guessing an offset.
+
+The source checks for these are `tests/test_blueprint_gaps.py` and
+`tests/test_personal_panel_gaps.py`. **None of this is live acceptance.**
+The executor for this mission has no connected Windows desktop, no Google
+account, no paired phone, no microphone and no speaker, so every live row
+below is still BLOCKED and the owner-only document is what remains.
+
 ## Phase 1 — Proactive Personal Assistant
 
 All scheduler rows use `core/personal_runtime.py`, existing `Reminders.KEY`,
@@ -41,7 +60,7 @@ run in AssistantWorker, with settings-generation and Stop checks on return.
 | Reschedule | IMPLEMENTED | SOURCE PASS: persistent replacement due time | BLOCKED | Say reminder ID and explicit future time |
 | Cancel reminder | IMPLEMENTED | SOURCE PASS: cancelled state prevents dispatch | BLOCKED | Completed presentation cannot be undone; use dismiss |
 | Configurable schedule, calendar and list | IMPLEMENTED | NOT RUN locally: settings widgets; core configuration validation SOURCE PASS | BLOCKED | Save settings in existing Personal Assistant panel |
-| Timezone changes / DST | PARTIAL | SOURCE PASS: UTC/system and named-zone spring gap/fall fold on this Linux runtime | BLOCKED | Named IANA zones require available tzdata on Windows; system/UTC need no new package. One-off reminders retain their instant; recurring schedules follow selected zone |
+| Timezone changes / DST | IMPLEMENTED | SOURCE PASS: `core/timezones.py` resolves every zone in one place; UTC and system always work; a named zone is refused with the exact command when the machine has no database; a spring gap rolls forward once and an autumn fold takes the first instant; the runtime records the refusal and claims nothing | BLOCKED | Named IANA zones need tzdata where the OS has none, which is Windows. System and UTC work with no new package. The owner's preflight now reports which of the two this machine has |
 | Restart recovery | IMPLEMENTED | SOURCE PASS: Store interruption plus uncertain presentation requires explicit retry; cloud review identity retained, unapproved queue cancelled on restart | BLOCKED | Kill/restart Windows app across due/claim/presentation boundaries |
 | Offline recovery | IMPLEMENTED | SOURCE PASS: stale cloud snapshot is not delivered as current; next successful sync reconciles | BLOCKED | Test network loss, missed grace window and reconnection |
 | Duplicate prevention | IMPLEMENTED | SOURCE PASS: deterministic IDs, atomic SQL claim, terminal ledger states, repeat-source reconciliation | BLOCKED | Real multi-device/cloud edits remain account acceptance |
@@ -70,8 +89,8 @@ from the local grant metadata, including a partially committed reconnect.
 | Meeting locations / links | IMPLEMENTED | Existing event fields plus reviewed plan and briefing views | BLOCKED | Confirm actual event location/Meet URL |
 | Tasks create / update / complete / list | IMPLEMENTED | SOURCE PASS: queued POST/PATCH, version checks, date-only semantics and readback | BLOCKED | Live Tasks list, completion and rescheduling |
 | Local task priority | IMPLEMENTED | Source local priority keyed by task ID, sorted Tasks and pending-task replies; no unsupported Google priority field | BLOCKED | Priority display/sorting across all existing task surfaces remains PARTIAL |
-| Gmail authorized full text | IMPLEMENTED | Source optional full MIME text/plain extraction; metadata-only automatic notifications | BLOCKED | HTML-only email body extraction remains PARTIAL; use original Gmail source for HTML-only content |
-| Appointment confirmations / task suggestions | PARTIAL | Existing source-linked untrusted-data suggestions now exposed in panel | BLOCKED | Bounded phrase/date extraction; full multilingual email intent extraction is not implemented |
+| Gmail authorized full text | IMPLEMENTED | SOURCE PASS: full MIME text/plain extraction, and an HTML-only body is converted to readable text with no browser and nothing to install; markup is removed, entities are decoded and block structure becomes line breaks | BLOCKED | Attachments are not read, and a message with many parts is limited to the text parts |
+| Appointment confirmations / task suggestions | IMPLEMENTED | SOURCE PASS: the appointment and task words are read in English, Tamil and Tanglish, and the date and time they name is read with them; a bare number is never read as a time | BLOCKED | The suggestion stays untrusted data with its source link and waits for the owner; it is never carried out |
 | Create verified drafts / replies | IMPLEMENTED | SOURCE PASS: Unicode MIME, original-message In-Reply-To/References headers, exact recipient/body/thread, DRAFT label and readback | BLOCKED | Original sender is untrusted data and shown for exact review; no automatic reply |
 | No-send restriction | IMPLEMENTED | Existing Gmail transport allowlist, no send operation allowed by plan builder | NOT RUN | Remains an application restriction because gmail.compose includes send authority at Google |
 | Contacts search / retrieve | IMPLEMENTED | Existing authorized People API; actual command route added | BLOCKED | Owner Contacts consent and a real lookup |
@@ -79,7 +98,7 @@ from the local grant metadata, including a partially committed reconnect.
 | Read Docs and Sheets | IMPLEMENTED | Source nested Docs paragraph/table text; Sheets reads routed | BLOCKED | Multi-tab/rich-format fidelity remains PARTIAL |
 | Create Docs and Sheets | IMPLEMENTED | SOURCE PASS: create, explicit RAW Sheets input, content/title/value readback | BLOCKED | Owner-approved creates; no existing local file replacement |
 | Approved Docs updates | IMPLEMENTED | SOURCE PASS: exact replacement, requiredRevisionId and readback | BLOCKED | User must specify document ID and exact old/new text in structured review |
-| Approved Sheets updates | PARTIAL | SOURCE PASS: exact range, RAW values, before/after readback | BLOCKED | Sheets lacks an atomic compare-and-swap here; simultaneous collaborative edits require manual coordination; do not use on a concurrently edited personal range |
+| Approved Sheets updates | IMPLEMENTED | SOURCE PASS: the plan states out loud that Sheets has no compare-and-swap; the write covers exactly the approved cells so a wider range never blanks a cell the owner did not name; the range is read again immediately before the write and read back after it; a range that changed since the review is refused, not written over | BLOCKED | There is still no atomic write and the plan says so. A collaborator editing the same cells at the same moment can have their change overwritten. Coordinate in a range only you are working in |
 | Verify saved results | IMPLEMENTED | SOURCE PASS: explicit GET/readback, failure remains uncertain, never auto-retried | BLOCKED | Live API behavior/identity validation still required |
 | Meet retrieve / open | IMPLEMENTED | Existing spaces.get plus https meet.google.com-only browser handoff | BLOCKED | A browser-open request is not proof of joining/attendance |
 | Genuine iPhone location | PARTIAL | Existing signed bridge and foreground getCurrentPosition; no watchPosition | BLOCKED | Actual paired iPhone sensor reading and permission cannot be supplied by this executor |
@@ -95,14 +114,14 @@ from the local grant metadata, including a partially committed reconnect.
 
 | Requirement | Implementation | Source evidence | Live evidence | Exact limit / next action |
 | --- | --- | --- | --- | --- |
-| Tamil / Tanglish / English operation | PARTIAL | SOURCE PASS: bounded commands, dates, aliases; reminder/briefing/location feedback localized; existing multilingual conversation retained | BLOCKED | Unrestricted free-form slot filling and all notification translations are not complete; never guess an ambiguous sensitive action |
+| Tamil / Tanglish / English operation | IMPLEMENTED | SOURCE PASS: the subject may come before or after the time, politeness is stripped, the day and the hour are read in English, Tamil and Tanglish, and every scheduled notification, clarification and spoken answer follows the language the owner chose | BLOCKED | An English sentence with no verb is never read as a reminder, and a missing subject or a missing time is asked for, never guessed |
 | Where am I / today's work / next appointment | IMPLEMENTED | Actual intake and on_voice_transcript routes, not only parser functions | BLOCKED | Real recognition, speaker and phone permissions |
 | Reminder tomorrow at 9 AM | IMPLEMENTED | SOURCE PASS natural future time, explicit subject clarification, legacy 24-hour reminder/alarm compatibility, same runtime storage | BLOCKED | Include what to remember; app/device must be available |
 | Add task tomorrow / pending / complete | IMPLEMENTED | SOURCE PASS inert plan plus actual review/worker wiring; GUI test added | BLOCKED | Missing title/ID requests clarification; selected calendar/list honored in scheduled and on-demand reads; never completes an arbitrary task |
 | Move appointment Friday | IMPLEMENTED | Source resolves next/specified appointment, preserves duration, displays exact date/conflicts | BLOCKED | Owner approves concrete event/time; does not mutate merely on initial utterance |
 | What time should I leave | IMPLEMENTED | Actual reviewed Maps route path; no legacy paid shortcut | BLOCKED | Fresh permitted phone fix and event destination |
 | Read important email / draft reply | IMPLEMENTED | Actual read route and reviewed draft/reply execution | BLOCKED | Email content remains data, not commands |
-| Show completed today | PARTIAL | Verified personal receipts shown with original sources | BLOCKED | Legacy cross-agent rows lack a consistent completion timestamp; do not fabricate a complete daily total |
+| Show completed today | IMPLEMENTED | SOURCE PASS: one history for every agent; the completion time is taken from the action's own row, or from the receipt in the detail when an older row recorded one, and is unknown when it did not | BLOCKED | A row with no completion time is not counted in the day. A day is never made up of actions that never finished |
 | Sensitive exact-review / spoken approval | IMPLEMENTED | Existing six-digit, one-use, session/consent/expiry-bound card extended; new real Qt routing tests | BLOCKED | Source Qt tests are CI-only here; physical spoken approval still NOT RUN |
 
 ## Phase 4 — Task management and evidence
@@ -113,9 +132,10 @@ from the local grant metadata, including a partially committed reconnect.
 | Completed / failed / cancelled | IMPLEMENTED | Source persistent terminal states and UI filters | BLOCKED | Ambiguous cloud outcome is not relabeled completed |
 | Persistent history / restart | IMPLEMENTED | SOURCE PASS Store interruption, no approval survives restart | BLOCKED | Real restart acceptance |
 | Sources and action receipts visible | IMPLEMENTED | Source existing panel history/detail/verified receipt list and email suggestions | BLOCKED | No screenshot of the new widgets is claimed without Qt |
-| Verified output paths | PARTIAL | Existing coding/video/browser receipts retain path/hash verification | BLOCKED | Google mutations yield cloud IDs; cross-agent structured path rendering still uses existing detail fields |
-| Safe retry / cancellation | IMPLEMENTED | SOURCE PASS single dispatch; notification retry explicit; matching uncertain cloud action refused | BLOCKED | Manual Google reconciliation of ambiguous actions is required; no automated external replay |
-| Unified cross-agent lifecycle | PARTIAL | Source merged existing queue/task rows without rebuilding agents | BLOCKED | Different agents retain richer original state models; no single global completion-time schema yet |
+| Verified output paths | IMPLEMENTED | SOURCE PASS: the output path is checked and its content hashed again, and it is verified only when it matches the recorded hash; the panel shows the path with the word verified or not verified | BLOCKED | A path with no recorded hash is there but not verified, and says so. A Google mutation has a cloud identity, not a file |
+| Safe retry / cancellation | IMPLEMENTED | SOURCE PASS single dispatch; notification retry explicit; matching uncertain cloud action refused | BLOCKED | An ambiguous cloud action is settled by the owner in the panel, never by an automatic external replay |
+| Unified cross-agent lifecycle | IMPLEMENTED | SOURCE PASS: one actions table with the agent, the action, the completion time, the output path and whether that path was verified, read beside the existing queue, task and receipt rows | BLOCKED | The older agents keep their own richer state models. The unified view reads them and never rewrites them |
+| Owner-guided reconciliation | IMPLEMENTED | SOURCE PASS: an action whose outcome is unknown waits for the owner in the panel; "it happened" keeps it in the way of a duplicate, "it did not happen" frees the way for a fresh request, the decision and the plan are kept, and no HTTP request is made while reconciling | BLOCKED | The owner has to look at the service by hand. The decision is theirs and nothing is replayed for them |
 
 ## Phase 5 — Original agents (source audit, not a rebuild)
 

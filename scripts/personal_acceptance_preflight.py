@@ -11,7 +11,14 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import time
+
+# The project root, so the time zone report is the project's own and not a
+# second copy of it.
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def preflight():
@@ -27,10 +34,15 @@ def preflight():
                             version=(result.stdout or result.stderr).splitlines()[:1])
             except (OSError,subprocess.TimeoutExpired) as error:fact['error']=type(error).__name__
         tools[name]=fact
+    try:
+        from core.timezones import status as timezone_status
+        zones=timezone_status()
+    except Exception as error:
+        zones={'error':f'{type(error).__name__}: {error}'}
     return {'at':datetime.now(timezone.utc).isoformat(),'platform':platform.platform(),
             'python':platform.python_version(),'dependencies':{name:importlib.util.find_spec(name) is not None
                for name in ('pytest','PySide6','httpx','psutil','pypdf','playwright','keyring','tzdata')},
-            'tools':tools,'windows_live_acceptance':'NOT RUN','google_live_acceptance':'NOT RUN',
+            'tools':tools,'timezones':zones,'windows_live_acceptance':'NOT RUN','google_live_acceptance':'NOT RUN',
             'installation_performed':False}
 
 

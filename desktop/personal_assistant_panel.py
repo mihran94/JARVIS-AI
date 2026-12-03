@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from core.google.accounts import GoogleAccountError, GoogleService
 from core.location import LocationService, LocationSource
+from core import timezones
 
 
 class PersonalAssistantPanel(QWidget):
@@ -77,6 +78,16 @@ class PersonalAssistantPanel(QWidget):
             field = QLineEdit(str(values[key]))
             self.schedule_fields[key] = field
             settings_form.addRow(label, field)
+        self.language_combo = QComboBox()
+        self.language_combo.setAccessibleName('Notification language')
+        self.language_combo.addItem('English', 'en')
+        self.language_combo.addItem('தமிழ்', 'ta')
+        self.language_combo.addItem('Tanglish', 'tanglish')
+        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(values['language'])))
+        settings_form.addRow('Notification and answer language', self.language_combo)
+        self.timezone_note = QLabel('')
+        self.timezone_note.setWordWrap(True)
+        settings_form.addRow('', self.timezone_note)
         self.schedule_enabled.setChecked(bool(values['enabled']))
         self.category_controls = {}
         for key,label in [('wake_enabled','Wake alarms'),('briefing_enabled','Morning Google briefing'),
@@ -131,6 +142,23 @@ class PersonalAssistantPanel(QWidget):
         activity_layout.addWidget(self.receipts_label)
         layout.addWidget(activity)
         self._activity_signature = None
+
+        reconcile = QGroupBox('Reconcile an action with an unknown outcome')
+        reconcile_layout = QVBoxLayout(reconcile)
+        self.reconcile_note = QLabel('An action with an unknown outcome is never run again on its own. Look at the service, then say what happened.')
+        self.reconcile_note.setWordWrap(True)
+        reconcile_layout.addWidget(self.reconcile_note)
+        self.reconcile_list = QListWidget()
+        self.reconcile_list.setAccessibleName('Actions waiting to be reconciled')
+        self.reconcile_list.setMaximumHeight(110)
+        reconcile_layout.addWidget(self.reconcile_list)
+        reconcile_buttons = QHBoxLayout()
+        for label, determination in [('It happened', 'completed'), ('It did not happen', 'not_completed')]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, determination=determination: self.resolve_uncertain(determination))
+            reconcile_buttons.addWidget(button)
+        reconcile_layout.addLayout(reconcile_buttons)
+        layout.addWidget(reconcile)
 
         services = QGroupBox('Google services')
         services_layout = QVBoxLayout(services)
@@ -206,18 +234,47 @@ class PersonalAssistantPanel(QWidget):
             changes = {key: field.text().strip() for key, field in self.schedule_fields.items()}
             changes.update({key:control.isChecked() for key,control in self.category_controls.items()})
             changes.update(enabled=self.schedule_enabled.isChecked(), email_enabled=self.email_enabled.isChecked(),
-                           speak=self.speak_notifications.isChecked())
+                           speak=self.speak_notifications.isChecked(),
+                           language=self.language_combo.currentData())
             self.window_ref.personal_runtime.configure(changes)
             self.window_ref._personal_sync_due = 0
+            self.refresh_timezone_note()
             self.schedule_status.setText('Saved. Google sync reads connected services only; Maps is never polled automatically.')
         except Exception as error:
             self.schedule_status.setText(str(error))
 
+    def refresh_timezone_note(self):
+        """What this machine can do with the chosen time zone."""
+        try:
+            settings = self.window_ref.personal_runtime.settings()
+            status = self.window_ref.personal_runtime.timezone_status()
+        except Exception as error:
+            self.timezone_note.setText(str(error))
+            return
+        self.timezone_note.setText(
+            f'{timezones.describe(settings["timezone"])} '
+            f'{status["named_zone_count"]} named zones available on this machine; '
+            f'tzdata package: {"present" if status["tzdata_package_installed"] else "not installed"}. '
+            'Nothing is installed automatically.')
+
     def refresh_activity(self, *_):
         import json
+        from core.action_history import unified_rows
         rows = self.window_ref.queue.rows()
         seen={row['id'] for row in rows}
         rows += [dict(row,app=row.get('kind','Task')) for row in self.window_ref.store.tasks() if row['id'] not in seen]
+        # One history for every agent: the completion time, the output path
+        # and whether that path was verified are read the same way.
+        unified={row['id']:row for row in unified_rows(self.window_ref.store)}
+        for row in rows:
+            extra=unified.get(row['id'])
+            if extra:
+                row.setdefault('completed_at',extra.get('completed_at',''))
+                row.setdefault('output_path',extra.get('output_path',''))
+                row.setdefault('output_verified',bool(extra.get('output_verified')))
+        for ident,extra in unified.items():
+            if ident not in seen and ident not in {row['id'] for row in rows}:
+                rows.append(dict(extra,app=extra.get('agent') or 'Action'))
         receipts = self.window_ref.personal_assistant.receipts()
         suggestions=self.window_ref.store.get('personal:email_suggestions',[]) or []
         signature = json.dumps([rows, receipts, suggestions, self.activity_filter.currentText()], sort_keys=True)
@@ -230,7 +287,8 @@ class PersonalAssistantPanel(QWidget):
         self.activity_list.clear()
         wanted = self.activity_filter.currentText().casefold()
         groups = {'pending': ('queued','pending','reviewing'), 'uncertain': ('interrupted','outcome unknown','uncertain'),
-                  'failed': ('failed','missed'), 'cancelled': ('cancelled','dismissed')}
+                  'failed': ('failed','missed'), 'cancelled': ('cancelled','dismissed'),
+                  'completed': ('completed','succeeded','reconciled','dismissed')}
         for row in rows:
             if wanted != 'all' and row['status'] not in groups.get(wanted,(wanted,)):
                 continue
@@ -244,7 +302,15 @@ class PersonalAssistantPanel(QWidget):
 
     def show_activity_detail(self, item, *_):
         if item is not None:
-            self.activity_detail.setPlainText(str(item.data(Qt.ItemDataRole.UserRole).get('detail') or ''))
+            row = item.data(Qt.ItemDataRole.UserRole)
+            lines = []
+            if row.get('completed_at'):
+                lines.append(f'Completed at: {row["completed_at"]}')
+            if row.get('output_path'):
+                lines.append(f'Output: {row["output_path"]} '
+                             f'({"verified" if row.get("output_verified") else "not verified"})')
+            detail = str(row.get('detail') or '')
+            self.activity_detail.setPlainText('\n'.join(lines + ([detail] if detail else [])))
         else:
             self.activity_detail.clear()
 
@@ -262,6 +328,38 @@ class PersonalAssistantPanel(QWidget):
             self.refresh_activity()
         except ValueError as error:
             self.schedule_status.setText(str(error))
+
+    def refresh_reconciliation(self):
+        """The actions that are waiting for the owner to say what happened."""
+        try:
+            pending = self.window_ref.reconciler.pending()
+        except Exception as error:
+            self.reconcile_note.setText(str(error))
+            return
+        self.reconcile_list.clear()
+        for item in pending:
+            row = QListWidgetItem(f"{item['id']} · {item['kind']}")
+            row.setData(Qt.ItemDataRole.UserRole, item)
+            self.reconcile_list.addItem(row)
+        if not pending:
+            self.reconcile_note.setText('Nothing is waiting to be reconciled.')
+
+    def resolve_uncertain(self, determination):
+        """Record what the owner saw. Nothing is run again."""
+        item = self.reconcile_list.currentItem()
+        if item is None:
+            self.reconcile_note.setText('Choose an action first.')
+            return
+        row = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            result = self.window_ref.reconciler.resolve(row['id'], determination)
+        except ValueError as error:
+            self.reconcile_note.setText(str(error))
+            return
+        # The list is refreshed first, so the decision is the last thing said.
+        self.refresh_reconciliation()
+        self.reconcile_note.setText(result['message'])
+        self.refresh_activity()
 
     def submit_personal_command(self):
         text = self.personal_command.text().strip()
@@ -309,6 +407,7 @@ class PersonalAssistantPanel(QWidget):
             self.location_link.setText(f'<a href="{url}">{label}</a>')
 
         self.briefing_label.setText('Said on request, or on the daily briefing.')
+        self.refresh_timezone_note()
         self.departure_label.setText('When the route time is known.')
 
         accounts = self.accounts()
@@ -331,6 +430,7 @@ class PersonalAssistantPanel(QWidget):
             else 'No Google service is connected.')
         self.refresh_account_note()
         self.refresh_activity()
+        self.refresh_reconciliation()
 
     def _finish_refresh(self):
         self._refresh_worker = None

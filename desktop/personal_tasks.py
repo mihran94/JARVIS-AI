@@ -4,36 +4,42 @@ import json
 import re
 from core.conversation import addressed_request
 from core.personal_runtime import in_zone, wall
+from core import natural_commands, personal_language, time_words
 
 DAYS={'monday':0,'tuesday':1,'wednesday':2,'thursday':3,'friday':4,'saturday':5,'sunday':6,
       'திங்கள்':0,'செவ்வாய்':1,'புதன்':2,'வியாழன்':3,'வெள்ளி':4,'சனி':5,'ஞாயிறு':6}
 
 
+#: The clock a part of the day names when no hour was given.
+PART_CLOCK={'morning':'09:00','noon':'12:00','afternoon':'14:00','evening':'18:00','night':'21:00'}
+
+#: The words that say the owner means today, so the time is not moved.
+_TODAY_WORDS=('today','இன்று','இன்றை','innikku','indikku')
+
+
 def when(text,now,zone,default_time=None):
+    """The moment a phrase names, in the owner's own time zone.
+
+    The phrase may be English, Tamil or Tanglish, and it may name the day
+    and the hour in any order.
+    """
     text=text.strip().casefold();now=in_zone(now,zone);day=now.date()
     numbers={'one':'1','two':'2','three':'3','four':'4','five':'5','six':'6','seven':'7',
              'eight':'8','nine':'9','ten':'10','eleven':'11','twelve':'12','ஒன்பது':'9','ஏழு':'7','எட்டு':'8'}
     for word,digit in numbers.items():text=re.sub(r'(?<!\w)'+word+r'(?!\w)',digit,text)
-    if re.search(r'\b(tomorrow|naalai|naalaikku)\b|நாளை',text):day+=timedelta(days=1)
-    date=re.search(r'\b\d{4}-\d{2}-\d{2}\b',text)
-    if date:day=datetime.fromisoformat(date[0]).date()
-    for name,index in DAYS.items():
-        if re.search(r'(?<!\w)'+name+r'(?!\w)',text):
-            day+=timedelta(days=(index-now.weekday())%7 or 7);break
-    match=re.search(r'(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?!\w)',text)
-    # Don't accidentally read the year of an ISO date as a time.
-    if date:text=text.replace(date[0],'');match=re.search(r'(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?!\w)',text)
-    if match:
-        hour=int(match[1]);minute=int(match[2] or 0)
-        if match[3]:
-            if not 1<=hour<=12:raise ValueError('Use an hour from 1 to 12 with AM/PM.')
-            hour=hour%12+(12 if match[3]=='pm' else 0)
-        clock=f'{hour:02}:{minute:02}'
-    elif default_time:clock=default_time
-    else:raise ValueError('Include a time, for example tomorrow at 9 AM.')
+    found=time_words.find_when(text) or {}
+    date=found.get('date')
+    if date:day=datetime.fromisoformat(date).date()
+    elif found.get('day_offset') is not None:day+=timedelta(days=found['day_offset'])
+    elif found.get('weekday') is not None:day+=timedelta(days=(found['weekday']-now.weekday())%7 or 7)
+    clock=found.get('clock')
+    if not clock and found.get('part'):clock=PART_CLOCK[found['part']]
+    if not clock:
+        if default_time:clock=default_time
+        else:raise ValueError('Include a time, for example tomorrow at 9 AM.')
     result=wall(day,clock,zone)
     if result.timestamp()<=now.timestamp():
-        if day==now.date() and not date and not any(x in text for x in ('today','இன்று','innikku')):
+        if day==now.date() and not date and not any(x in text for x in _TODAY_WORDS):
             result=wall(day+timedelta(days=1),clock,zone)
         else:raise ValueError('Choose a future time.')
     return result
@@ -67,6 +73,9 @@ def parse_management(text,now=None,zone='system'):
         moment=' '.join(x for x in (legacy['day'],legacy['time']) if x)
         return {'mode':'local','kind':'alarm' if legacy['alarm'] else 'reminder',
                 'text':legacy['text'] or 'Wake up','due':when(moment,now,zone)}
+    # The owner's own words, in the three languages.
+    natural=_natural(raw,now,zone)
+    if natural is not None:return natural
     match=re.fullmatch(r'(?:remind me|நினைவூட்டு|nyabagam pannu)\s+(.+)',raw,re.I)
     if match:return {'mode':'clarify','message':'What should I remind you about? Say: remind me tomorrow at 9 AM to call the clinic.'}
     match=re.fullmatch(r'(?:wake me|wake me up|alarm|அலாரம்|என்னை எழுப்பு)\s+(?:at\s+)?(.+)',raw,re.I)
@@ -128,4 +137,82 @@ def parse_management(text,now=None,zone='system'):
     # panel. It is still an inert proposal, never a shell or model action.
     match=re.fullmatch(r'review google\s+(\w+)\s+(\{.+\})',raw,re.I)
     if match:return {'mode':'write','kind':match[1].lower(),'arguments':json.loads(match[2])}
+    # An email draft, with the subject and body marked the natural way.
+    match=re.fullmatch(r'(?:prepare email to|email draft to|மின்னஞ்சல் தயார்|email ready)\s+(.+)',raw,re.I)
+    if match:
+        parts=natural_commands.split_email(match[1])
+        if parts:return {'mode':'write','kind':'create_draft','arguments':parts}
     return None
+
+
+def _natural(raw,now,zone):
+    """The request in the owner's own words, when it is not a fixed form.
+
+    Only the commands the owner already has are read here. Nothing is
+    carried out, and a request without a subject is a question, not a
+    guess.
+    """
+    cleaned=natural_commands.strip_politeness(raw)
+    if not cleaned:return None
+    lowered=cleaned.casefold()
+    # Which family of command is this? The verb decides, so an English
+    # sentence without one is never read as a reminder.
+    if _names(lowered,natural_commands.WAKE_VERBS):
+        spoken=natural_commands.slots(cleaned,natural_commands.WAKE_VERBS)
+        if spoken and spoken['when'] and spoken['when'].get('clock'):
+            return {'mode':'local','kind':'alarm','text':'Wake up',
+                    'due':_due_from(spoken['when'],now,zone)}
+    if _names(lowered,natural_commands.TASK_VERBS):
+        spoken=natural_commands.slots(cleaned,natural_commands.TASK_VERBS)
+        if spoken and spoken['subject']:
+            values={'title':spoken['subject']}
+            if spoken['when']:
+                values['due']=_due_from(spoken['when'],now,zone,default_time='23:59').date().isoformat()+'T00:00:00Z'
+            return {'mode':'write','kind':'create_task','arguments':{'values':values}}
+    if _names(lowered,natural_commands.REMINDER_VERBS) or _names_tamil_day(cleaned):
+        spoken=natural_commands.slots(cleaned,natural_commands.REMINDER_VERBS)
+        if spoken and spoken['subject'] and spoken['when']:
+            try:due=_due_from(spoken['when'],now,zone)
+            except ValueError:due=None
+            if due is not None:
+                return {'mode':'local','kind':'reminder','text':spoken['subject'],'due':due}
+            return {'mode':'clarify','message':personal_language.reply('clarify_time',
+                personal_language.detect(raw),text=spoken['subject'])}
+    return None
+
+
+def _names(lowered,words):
+    """True when the utterance starts with one of the words."""
+    for word in sorted(words,key=len,reverse=True):
+        if lowered.startswith(word+' ') or lowered==word:
+            return True
+    return False
+
+
+def _names_tamil_day(text):
+    """True when the utterance names a day in Tamil or Tanglish.
+
+    That is how a Tamil reminder is spoken without the word "remind".
+    An English sentence without a verb is never read as a reminder.
+    """
+    for word in time_words.DAY_WORDS:
+        if word.isascii() and word.casefold() in ('today','todays','tomorrow','tomorrows','tonight','yesterday'):
+            continue
+        if word in text or word.casefold() in text.casefold():
+            return True
+    return False
+
+
+def _due_from(found,now,zone,default_time=None):
+    """The moment a found time names, in the owner's own time zone."""
+    text=[]
+    if found.get('date'):text.append(found['date'])
+    if found.get('day_offset') is not None:
+        text.append({0:'today',1:'tomorrow'}.get(found['day_offset'],'tomorrow'))
+    if found.get('weekday') is not None:
+        text.append(time_words.WEEKDAY_NAMES.get(found['weekday'],''))
+    if found.get('part'):text.append(found['part'])
+    if found.get('clock'):text.append(found['clock'])
+    phrase=' '.join(text)
+    if not phrase:raise ValueError('Include a time, for example tomorrow at 9 AM.')
+    return when(phrase,now,zone,default_time=default_time)

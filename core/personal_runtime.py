@@ -7,11 +7,11 @@ that a person heard it. Interrupted presentations require explicit retry.
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
-from zoneinfo import ZoneInfo
 
 from core.reminders import Reminders
 from core.google.accounts import GoogleService
 from core.google.services import redact
+from core import personal_language, timezones
 
 SETTINGS = 'personal:scheduling'
 CATEGORY_FLAGS = {'alarm':'wake_enabled','briefing':'briefing_enabled','evening':'evening_enabled',
@@ -25,17 +25,24 @@ DEFAULTS = dict(enabled=False, wake_enabled=True, briefing_enabled=True, evening
 
 
 def in_zone(moment, zone):
+    """The same instant, expressed in the owner's time zone."""
     if moment.tzinfo is None:
         moment = moment.astimezone()
-    return moment.astimezone() if zone == 'system' else moment.astimezone(timezone.utc if zone=='UTC' else ZoneInfo(zone))
+    if zone == 'system':
+        return moment.astimezone()
+    if zone == 'UTC':
+        return moment.astimezone(timezone.utc)
+    return moment.astimezone(timezones.resolve(zone))
 
 
 def wall(day, clock, zone):
-    value = datetime.combine(day, datetime.strptime(clock, '%H:%M').time())
-    # System conversion uses the OS rules for that date. Named zones use
-    # fold=0; a spring-gap wall time rolls forward, never fires twice.
-    aware = value.astimezone() if zone == 'system' else value.replace(tzinfo=timezone.utc if zone=='UTC' else ZoneInfo(zone), fold=0)
-    return in_zone(datetime.fromtimestamp(aware.timestamp(), timezone.utc), zone)
+    """The instant a wall-clock time names, with the DST gap handled.
+
+    A time inside a spring-forward gap rolls forward past the transition,
+    so it fires once and never twice. An ambiguous autumn time takes the
+    first of its two instants.
+    """
+    return in_zone(timezones.wall_moment(day, clock, zone), zone)
 
 
 def epoch(value, zone='system'):
@@ -52,12 +59,33 @@ class PersonalRuntime:
         self.now = now or (lambda: datetime.now(timezone.utc))
 
     def settings(self):
-        return {**DEFAULTS, **(self.store.get(SETTINGS, {}) or {})}
+        values = {**DEFAULTS, **(self.store.get(SETTINGS, {}) or {})}
+        values['language'] = personal_language.normalize(values.get('language'))
+        return values
+
+    def timezone_status(self):
+        """What this machine can do with time zones, in plain facts."""
+        return timezones.status()
+
+    def zone_error(self):
+        """Why the configured time zone cannot be used, or an empty string.
+
+        On Windows a named zone needs the tzdata package. When it is not
+        there the runtime says so and does nothing, instead of quietly
+        using a different clock.
+        """
+        try:
+            timezones.resolve(self.settings()['timezone'])
+        except timezones.TimezoneUnavailable as error:
+            return str(error)
+        return ''
 
     def configure(self, changes):
         values = {**self.settings(), **changes}
-        if values['timezone'] not in ('system','UTC'):
-            ZoneInfo(values['timezone'])  # no guessed offset if tzdata is missing
+        values['language'] = personal_language.normalize(values.get('language'))
+        # No guessed offset if the zone database is missing. The refusal
+        # names the exact command the owner may approve.
+        timezones.resolve(values['timezone'])
         for key in ('wake_time', 'morning_time', 'evening_time', 'deadline_time'):
             datetime.strptime(values[key], '%H:%M')
         for key, low, high in [('sync_seconds',60,3600), ('late_minutes',1,1440),
@@ -149,6 +177,11 @@ class PersonalRuntime:
     def claim_due(self, *, available=True):
         if not available:
             return []
+        if self.zone_error():
+            # The configured zone cannot be resolved here, so nothing is
+            # claimed and nothing is fired at the wrong time.
+            self.store.set('personal:last_sync_error', self.zone_error())
+            return []
         now=self.now().timestamp();settings=self.settings();ready=[]
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -236,6 +269,9 @@ class PersonalRuntime:
     def apply_snapshot(self, snapshot):
         settings=self.settings()
         if not settings['enabled']: return
+        if self.zone_error():
+            self.store.set('personal:last_sync_error', self.zone_error())
+            return
         now=in_zone(self.now(),settings['timezone']);today=now.date();expiry=now.timestamp()+max(900,settings['sync_seconds']*3)
         self.store.set('personal:last_sync',dict(at=now.isoformat(),sources={k:v.get('error','OK') for k,v in snapshot.items()}))
         events=snapshot.get('Google Calendar',{});tasks=snapshot.get('Google Tasks',{})
@@ -252,12 +288,15 @@ class PersonalRuntime:
                     if start.timestamp()<=now.timestamp(): continue
                     key=f'appointment:{event.identifier}:{event.start}'
                     if settings['appointments_enabled']:
-                        add(f'{event.title} at {start:%H:%M}. {event.location} {event.meet_link}',
+                        add(personal_language.notification('appointment', settings['language'],
+                            title=event.title, time=start.strftime('%H:%M'),
+                            location=event.location, link=event.meet_link),
                         start-timedelta(minutes=settings['appointment_minutes']),key,'appointment',event.meet_link)
                     route=self.store.get('personal:route:'+event.identifier,{})
                     if (settings['departure_enabled'] and route.get('event_start')==event.start and route.get('destination')==event.location
                             and route.get('expires',0)>now.timestamp() and route.get('seconds',0)>0):
-                        add(f'Leave for {event.title}. Authorized journey estimate: {round(route["seconds"]/60)} minutes.',
+                        add(personal_language.notification('departure', settings['language'],
+                            title=event.title, minutes=round(route["seconds"]/60)),
                             start-timedelta(seconds=route['seconds']),f'departure:{event.identifier}:{event.start}',
                             'departure',event.meet_link)
             elif source=='Google Tasks':
@@ -266,12 +305,14 @@ class PersonalRuntime:
                     try:day=datetime.fromisoformat(task.due).date()
                     except ValueError:continue
                     if day<=today and settings['tasks_enabled']:
-                        add(f'{"Overdue task" if day<today else "Task due today"}: {task.title}',
+                        add(personal_language.notification('overdue' if day<today else 'deadline',
+                            settings['language'], title=task.title),
                             wall(today,settings['deadline_time'],settings['timezone']),
                             f'task:{task.identifier}:{today}', 'deadline', task.identifier)
             else:
                 for message in data['items']:
-                    add(f'Important email: {message.get("subject", "(no subject)")} from {message.get("from", "")}',
+                    add(personal_language.notification('email', settings['language'],
+                            subject=message.get('subject', '(no subject)'), sender=message.get('from', '')),
                         now,f'email:{message["id"]}','email',message.get('source_link',message['id']))
             self.reconcile(source,keys)
         # Briefings require a successful snapshot, never call a failed sync "empty".
@@ -280,13 +321,17 @@ class PersonalRuntime:
                 if not settings[CATEGORY_FLAGS[kind]]:continue
                 day=today+timedelta(days=1) if kind=='evening' else today
                 selected=[e for e in events['items'] if e.start and in_zone(datetime.fromisoformat(e.start.replace('Z','+00:00')),settings['timezone']).date()==day]
-                lines=[f'{"Tomorrow" if kind=="evening" else "Today"}: {len(selected)} appointment(s).']
-                lines += [f'{e.title} at {in_zone(datetime.fromisoformat(e.start.replace("Z","+00:00")),settings["timezone"]):%H:%M}' for e in selected[:8]]
-                lines += [f'Tasks pending: {len(tasks["items"])}.']
+                lines=[personal_language.notification('evening' if kind=='evening' else 'briefing',
+                    settings['language'], appointments=len(selected))]
+                lines += [personal_language.notification('briefing_line', settings['language'],
+                    title=e.title,
+                    time=in_zone(datetime.fromisoformat(e.start.replace("Z","+00:00")),settings['timezone']).strftime('%H:%M'))
+                    for e in selected[:8]]
+                lines += [personal_language.notification('pending', settings['language'], count=len(tasks["items"]))]
                 if kind=='evening':
                     receipts=self.store.get('assistant:receipts',[]) or []
                     completed=sum(in_zone(datetime.fromtimestamp(r.get('at',0),timezone.utc),settings['timezone']).date()==today for r in receipts)
-                    lines.append(f'Verified personal actions recorded today: {completed}.')
+                    lines.append(personal_language.notification('verified', settings['language'], count=completed))
                 self.schedule('\n'.join(lines),wall(today,settings[time_key],settings['timezone']),
                     key=f'{key}:{today}',kind=kind,source='Daily briefing',cloud=True,expires=expiry)
         # Wake alarms are entirely local and work without Google or the internet.
@@ -297,5 +342,6 @@ class PersonalRuntime:
         if not settings['enabled'] or not settings['wake_enabled']: return
         today=in_zone(self.now(),settings['timezone']).date()
         for day in (today,today+timedelta(days=1)):
-            self.schedule('Wake up',wall(day,settings['wake_time'],settings['timezone']),
+            self.schedule(personal_language.notification('wake', settings['language']),
+                          wall(day,settings['wake_time'],settings['timezone']),
                           key=f'wake:{day}',kind='alarm',source='Wake alarm')

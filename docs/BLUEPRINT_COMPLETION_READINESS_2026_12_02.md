@@ -51,6 +51,40 @@ software installation was performed by this mission.
 - Read-only dependency preflight and owner-attested existing-process CPU/RAM
   sampler; neither launches a mission nor installs dependencies.
 
+### Closed on 3 December 2026 — the six implementation gaps
+
+- **Natural Tamil, Tanglish and English voice commands.** The subject may
+  come before or after the time, politeness is stripped, and the day and
+  the hour are read in all three languages. An English sentence with no
+  verb is never read as a reminder, and a missing subject or time is asked
+  for, never guessed. `core/time_words.py`, `core/natural_commands.py`.
+- **Notifications and spoken answers in the same three languages.** The
+  owner chooses the language once in the Personal Assistant panel; every
+  scheduled notification, clarification and answer follows it.
+  `core/personal_language.py`.
+- **HTML and multilingual email.** An HTML-only body is converted to
+  readable text with no browser and nothing to install; the appointment
+  and task words are read in English, Tamil and Tanglish. A bare number is
+  never read as a time. `core/email_understanding.py`.
+- **Collaborative Sheets without a false atomicity claim.** The plan says
+  out loud that Sheets has no compare-and-swap, the write covers exactly
+  the approved cells, the range is read again immediately before the write
+  and read back after it, and a range that changed since the review is
+  refused rather than written over.
+- **One history across every agent.** A completion time, an output path and
+  whether that path was verified, read beside the existing queue, task and
+  receipt rows. A row that never recorded a time says its time is unknown.
+  `core/action_history.py`.
+- **Owner-guided reconciliation.** An action whose outcome is unknown waits
+  for the owner in the panel. "It happened" keeps it in the way of a
+  duplicate; "it did not happen" frees the way for a fresh request. No
+  HTTP request is made while reconciling. `core/reconciliation.py`.
+- **Windows time zones.** One module resolves every zone. UTC and the
+  system zone always work; a named zone that the machine cannot resolve is
+  refused with the exact command, never a guessed offset, and the runtime
+  records the refusal and claims nothing. The owner's preflight now reports
+  which of the two the machine has. `core/timezones.py`.
+
 ## Actual validation
 
 Baseline f41438e was independently verified green on Windows, Ubuntu and
@@ -112,13 +146,25 @@ or synthetic screenshot is substituted for Windows acceptance.
 
 ## Remaining implementation gaps
 
-The master matrix names every requirement and next action. Main unresolved
-implementation work is unrestricted multilingual slot filling/notification
-translation, multilingual/HTML-only email suggestions, atomic collaborative
-Sheets updates, unified legacy completion timestamps/path schema and a guided
-owner reconciliation UI for ambiguous external writes. Replays are refused
-rather than guessed. Named IANA zones need tzdata where the OS lacks it;
-system/UTC work without adding a package.
+The six gaps this report named as unresolved are closed in source. What is
+left is not a missing feature but a boundary of the platform or of the
+executor:
+
+- **Sheets cannot be atomic.** The code says so in the plan, the review and
+  the receipt. There is no compare-and-swap in the Sheets API, so a
+  collaborator editing the same cells at the same moment can have their
+  change overwritten. The owner coordinates the range.
+- **A named time zone needs a zone database.** On Windows that is the
+  `tzdata` package, and installing it is the owner's decision. UTC and the
+  system zone work with nothing added.
+- **Priority display across every task surface** is still partial. Local
+  priority sorts Tasks and is shown in the pending-task reply; it is not a
+  Google priority field, because Google has none.
+- **Rich Sheets and multi-tab Docs fidelity** is still partial: the text
+  and the values are read, the formatting is not.
+- **Outbound email sending** stays excluded on purpose.
+- **The bridge is loopback only** and is reached over the owner's own
+  private network or private tunnel. It is not published to the internet.
 
 ## Genuine live evidence
 
@@ -127,6 +173,21 @@ real coding mission or one-hour run was performed.** No such executor/session
 is exposed here. Fixtures, source CI and this development PR do not prove those
 observations. Every row is BLOCKED/NOT RUN in the master matrix, with its exact
 blocker. The owner-only acceptance document uses the actual existing CMD paths.
+
+This was checked rather than assumed. The only connected services in this
+session are cloudflare, email, workbench, credentials, github and matrix —
+there is no remote execution tool, no desktop connector and no Windows host.
+The desktop bridge is deliberately loopback-only: `remote/server.py` does not
+bind a socket, `remote/listener.py` refuses a non-loopback address, and
+`remote/private_tunnel.py` expects the owner's own Tailscale Serve route.
+So the owner's Windows PC, the Google account, the paired phone, the
+microphone and the speaker are all owner actions, and the runbook for them
+is the owner-only acceptance document.
+
+What was run here, and is source evidence only: the new gap tests
+(`tests/test_blueprint_gaps.py`) and the new panel tests
+(`tests/test_personal_panel_gaps.py`) under a real Qt offscreen platform,
+and the full local suite.
 
 ## Owner-only actions
 

@@ -34,6 +34,7 @@ import time
 from core.google.accounts import GoogleService
 from core.google.services import GoogleServices, Receipt, redact
 from core.reminders import Reminders
+from core import email_understanding
 
 #: The key the receipts are kept under.
 RECEIPTS_KEY = 'assistant:receipts'
@@ -41,15 +42,11 @@ RECEIPTS_KEY = 'assistant:receipts'
 #: How many receipts are kept.
 MAX_RECEIPTS = 200
 
-#: The words that suggest an appointment in a message.
-APPOINTMENT_WORDS = re.compile(
-    r'\b(meeting|call|appointment|interview|conference|webinar|'
-    r'dentist|doctor|flight|reservation)\b', re.IGNORECASE)
+#: The words that suggest an appointment in a message, in three languages.
+APPOINTMENT_WORDS = email_understanding.APPOINTMENT_WORDS
 
-#: The words that suggest a task in a message.
-TASK_WORDS = re.compile(
-    r'\b(remind|todo|to-do|task|deadline|due|please\s+(?:send|reply|finish|submit))\b',
-    re.IGNORECASE)
+#: The words that suggest a task in a message, in three languages.
+TASK_WORDS = email_understanding.TASK_WORDS
 
 #: A date and a time inside a message.
 WHEN = re.compile(
@@ -274,7 +271,8 @@ class PersonalAssistant:
             return []
         subject = str(message.get('subject', '') or '')
         snippet = str(message.get('snippet', '') or '')
-        text = f'{subject}\n{snippet}'
+        body = str(message.get('body', '') or '')
+        text = f'{subject}\n{snippet}\n{body}'[:8000]
         source = str(message.get('source', 'Gmail') or 'Gmail')
         link = str(message.get('source_link', '') or '')
         found = []
@@ -292,11 +290,12 @@ class PersonalAssistant:
 
 
 def _when_in(text: str) -> str:
-    """A date and a time found in a message, as the owner would read it."""
-    match = WHEN.search(text or '')
-    if not match:
-        return ''
-    return ' '.join(part for part in match.groups() if part)[:80]
+    """A date and a time found in a message, as the owner would read it.
+
+    The message may be in any language, and a bare number is never read
+    as a time.
+    """
+    return email_understanding.when_in(text)
 
 
 __all__ = ['APPOINTMENT_WORDS', 'MAX_RECEIPTS', 'PersonalAssistant', 'RECEIPTS_KEY',

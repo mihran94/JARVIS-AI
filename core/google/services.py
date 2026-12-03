@@ -25,6 +25,7 @@ import re
 import time
 from threading import local
 
+from core import email_understanding
 from core.google.accounts import (GoogleAccountError, GoogleAccounts, GoogleService,
                                    as_transport)
 
@@ -407,14 +408,9 @@ class GoogleServices:
         headers = {item.get('name', '').casefold(): item.get('value', '')
                    for item in (payload.get('payload', {}) or {}).get('headers', []) or []
                    if isinstance(item, dict)}
-        import base64
-        def plain_text(part):
-            if part.get('mimeType')=='text/plain':
-                raw=(part.get('body') or {}).get('data','')
-                try:return base64.urlsafe_b64decode(raw+'='*(-len(raw)%4)).decode('utf-8',errors='replace')
-                except (ValueError,TypeError):return ''
-            return '\n'.join(plain_text(x) for x in part.get('parts',[]) if isinstance(x,dict))
-        content=redact(plain_text(payload.get('payload',{})))[:12000] if body else ''
+        # A plain text part is preferred; an HTML-only message is
+        # converted to text, so the owner and the suggestions can read it.
+        content=redact(email_understanding.body_text(payload.get('payload',{})))[:12000] if body else ''
         return {'body':content, 'thread_id':payload.get('threadId',''), 'id': identifier, 'from': headers.get('from', ''),
                 'subject': headers.get('subject', ''), 'date': headers.get('date', ''),
                 'message_id':headers.get('message-id',''), 'references':headers.get('references',''),

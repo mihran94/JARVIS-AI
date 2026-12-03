@@ -8,12 +8,74 @@ from contextlib import nullcontext
 from hashlib import sha256
 import base64
 import json
+import re
 from urllib.parse import quote
 from uuid import uuid4
 
 from core.google.accounts import GoogleService
 from core.google.services import (GoogleServiceError, Receipt, CALENDAR_URL, TASKS_URL,
                                  DOCS_URL, SHEETS_URL, redact)
+
+
+#: What a Sheets write can and cannot promise.
+#:
+#: The Sheets API has no compare-and-swap for a values update. There is no
+#: conditional write, no version and no ETag on a range. A collaborator
+#: editing the same cells in the same moment can have their change
+#: overwritten, and nothing in the response would say so. The plan says so
+#: out loud, the write covers exactly the approved cells, the range is read
+#: again immediately before the write and the result is read back after it.
+SHEETS_ATOMICITY = {
+    'guarantee': 'none',
+    'atomic': False,
+    'reason': ('Google Sheets has no compare-and-swap for a values update, so a write '
+               'cannot be made conditional on the range still holding what the owner '
+               'reviewed. A collaborator editing the same cells at the same moment can '
+               'have their change overwritten.'),
+    'guard': ('The exact cells are read again immediately before the write and read back '
+              'after it. A range that changed since the review is refused, not written.'),
+    'coordination': ('Do not write to a range another person is editing at the same time. '
+                     'Use a range only you are working in, and review the exact cells.'),
+}
+
+
+def cell_position(reference):
+    """The column and the row of a cell reference such as 'B12'."""
+    match = re.fullmatch(r'([A-Za-z]+)(\d+)', (reference or '').strip())
+    if not match:
+        raise ValueError('Use a range such as A1:B2.')
+    letters, row = match[1].upper(), int(match[2])
+    column = 0
+    for letter in letters:
+        column = column * 26 + (ord(letter) - 64)
+    if column < 1 or row < 1:
+        raise ValueError('Use a range such as A1:B2.')
+    return column, row
+
+
+def effective_range(area, values):
+    """The cells the approved values actually cover.
+
+    A write of one column into a two column range must not blank the
+    second column, so the range that is written and read back is the
+    range the values cover, starting at the approved cell.
+    """
+    start = re.split(r'[:!]', (area or 'A1').strip())[0]
+    column, row = cell_position(start)
+    rows = len(values or [])
+    columns = max((len(line) for line in (values or [])), default=0)
+    if rows < 1 or columns < 1:
+        raise ValueError('Provide the exact values to write.')
+    return f'{column_name(column)}{row}:{column_name(column + columns - 1)}{row + rows - 1}'
+
+
+#: The plan keys that do not change what an action does.
+IGNORED_KEYS = ('conflicts', 'effective_range', 'atomicity')
+
+
+def _comparable(arguments):
+    """The parts of a review that decide whether two actions are the same."""
+    return {k: v for k, v in (arguments or {}).items() if k not in IGNORED_KEYS}
 
 
 def canonical(value):
@@ -102,7 +164,12 @@ class GoogleOperations:
             before['revision_id']=version.get('revisionId','')
             if not before['revision_id']:raise GoogleServiceError('Docs supplied no revision for a safe update.')
         elif kind=='update_sheet':
-            before=self.services.read_spreadsheet(args['id'],range=args.get('range','A1:B2'),unformatted=True)
+            if not args.get('values'):
+                raise ValueError('Provide the exact values to write.')
+            # The write covers exactly the approved cells, so a wider range
+            # never blanks a cell the owner did not name.
+            args['effective_range']=effective_range(args.get('range','A1:B2'),args['values'])
+            before=self.services.read_spreadsheet(args['id'],range=args['effective_range'],unformatted=True)
         if kind in ('create_event','update_event'):
             values=args.get('values',{})
             def event_time(value):
@@ -120,7 +187,7 @@ class GoogleOperations:
                     and event_time(event.end)>start]
                 args['conflicts']=overlaps  # visible in exact review, never silently resolve
         with self.store.connect() as db:
-            uncertain=db.execute("SELECT detail FROM jobs WHERE app='Personal Assistant' AND status IN ('outcome unknown','interrupted')").fetchall()
+            uncertain=db.execute("SELECT status,detail FROM jobs WHERE app='Personal Assistant' AND status IN ('outcome unknown','interrupted','reconciled')").fetchall()
         for row in uncertain:
             try:previous=json.loads(row['detail'])
             except (TypeError,ValueError):
@@ -129,11 +196,15 @@ class GoogleOperations:
                 raise GoogleServiceError('An interrupted Google action has an invalid review. Inspect Google and its task history before requesting further changes.')
             previous_kind=previous.get('kind',previous.get('action'))
             previous_args=previous.get('arguments',previous.get('details',{}).get('approved'))
-            if previous_kind==kind and isinstance(previous_args,dict) and {k:v for k,v in previous_args.items() if k!='conflicts'}=={k:v for k,v in args.items() if k!='conflicts'}:
+            if previous_kind==kind and isinstance(previous_args,dict) and _comparable(previous_args)==_comparable(args):
+                if row['status']=='reconciled':
+                    raise GoogleServiceError('That action was reconciled as completed, so it will not be done again. Open the action history to see what it did.')
                 raise GoogleServiceError('An earlier matching action has an uncertain outcome. Inspect Google before requesting a fresh action; it will not be replayed.')
         if self.connection(kind)!=connection:
             raise GoogleServiceError('The Google connection changed while preparing this review. Request it again.')
         plan=dict(id=uuid4().hex,kind=kind,arguments=args,before=before,connection=connection)
+        if kind in ('update_sheet','create_sheet'):
+            plan['atomicity']=SHEETS_ATOMICITY
         encoded=canonical(plan);plan['digest']=sha256(encoded.encode()).hexdigest()
         return plan
 
@@ -273,12 +344,16 @@ class GoogleOperations:
             result=s.read_document(identifier)
             if result['text']!=before['text'].replace(a['old'],a['new']):raise GoogleServiceError('Document update readback differs.')
         elif kind=='update_sheet':
-            source='Google Sheets';area=a.get('range','A1:B2')
-            if s.read_spreadsheet(identifier,range=area,unformatted=True)!=before:raise GoogleServiceError('The sheet changed. Request a new review.')
+            source='Google Sheets';area=a.get('effective_range') or a.get('range','A1:B2')
+            # Sheets has no compare-and-swap, so the range is read again
+            # immediately before the write. A range that changed since the
+            # review is refused, not written over.
+            if s.read_spreadsheet(identifier,range=area,unformatted=True).get('values')!=before.get('values'):
+                raise GoogleServiceError('The sheet changed. Request a new review; it will not be written over.')
             check();self.request(GoogleService.SHEETS,'PUT',f'{SHEETS_URL}/spreadsheets/{segment(identifier)}/values/{segment(area)}',write=True,
                 body={'range':area,'values':a['values']},params={'valueInputOption':'RAW'})
             result=s.read_spreadsheet(identifier,range=area,unformatted=True)
-            if result.get('values')!=a['values']:raise GoogleServiceError('Sheet update readback differs.')
+            if result.get('values')!=a['values']:raise GoogleServiceError('Sheet update readback differs; inspect the sheet before asking for it again.')
         elif kind=='route':
             # This is the only paid path, and the caller must have exact approval.
             from core.google.maps import MapsController
@@ -288,5 +363,9 @@ class GoogleOperations:
                 'destination':a['destination'],'origin':a['origin'],'expires':s._now()+1800})
         else:raise ValueError('That Google operation is not supported.')
         check()
+        details={'plan_id':plan['id'],'approved':a,'verified':True}
+        if kind in ('update_sheet','create_sheet'):
+            details['atomicity']=SHEETS_ATOMICITY['guarantee']
+            details['collaboration_note']=SHEETS_ATOMICITY['coordination']
         return Receipt(action=kind,outcome='Readback verified' if kind!='route' else 'Route estimate received',
-            source=source,source_link=identifier,at=s._now(),details={'plan_id':plan['id'],'approved':a,'verified':True})
+            source=source,source_link=identifier,at=s._now(),details=details)

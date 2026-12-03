@@ -43,6 +43,19 @@ class Store:
                 CREATE TABLE IF NOT EXISTS workflows(
                     id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
                     status TEXT NOT NULL, summary TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+                -- One row per action, across every agent. This is a new
+                -- table and not a change to an existing one, so the schema
+                -- version stays where it is and an old history file still
+                -- opens without a migration.
+                CREATE TABLE IF NOT EXISTS actions(
+                    id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
+                    agent TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL DEFAULT '',
+                    completed_at TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
+                    source_link TEXT NOT NULL DEFAULT '', output_path TEXT NOT NULL DEFAULT '',
+                    output_sha256 TEXT NOT NULL DEFAULT '',
+                    output_verified INTEGER NOT NULL DEFAULT 0,
+                    detail TEXT NOT NULL DEFAULT '');
                 CREATE TABLE IF NOT EXISTS workflow_steps(
                     workflow_id TEXT NOT NULL REFERENCES workflows(id),
                     position INTEGER NOT NULL, app TEXT NOT NULL, status TEXT NOT NULL,
