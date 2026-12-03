@@ -138,7 +138,7 @@ class Store:
             row = db.execute('SELECT kind,created FROM tasks WHERE id=?', (ident,)).fetchone()
             if row:
                 # Record the observed finish now; never retrofit a timestamp on old rows.
-                stamp = datetime.now(timezone.utc).isoformat() if status in ('completed', 'succeeded') else ''
+                stamp = datetime.now(timezone.utc).isoformat() if status in ('completed', 'succeeded', 'verified') else ''
                 db.execute("INSERT INTO actions(id,agent,action,status,started_at,completed_at) "
                            "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
                            "status=excluded.status,completed_at=excluded.completed_at",

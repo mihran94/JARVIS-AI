@@ -157,7 +157,8 @@ class CodingWorkspace:
         if not resolved.is_file():
             raise WorkspaceRefused(f'{relative} is not a file in the project.')
         try:
-            content = resolved.read_text('utf-8', errors='replace')
+            with resolved.open('r', encoding='utf-8', errors='replace') as handle:
+                content = handle.read(MAX_READ_CHARACTERS + 1)
         except OSError as error:
             raise WorkspaceRefused(f'{relative} could not be read: {error}') from None
         if len(content) > MAX_READ_CHARACTERS:

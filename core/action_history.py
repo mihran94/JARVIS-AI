@@ -26,7 +26,7 @@ from pathlib import Path
 UNCERTAIN = ('outcome unknown', 'interrupted', 'uncertain')
 
 #: The statuses that mean the action finished.
-FINISHED = ('completed', 'succeeded', 'reconciled')
+FINISHED = ('completed', 'succeeded', 'verified', 'reconciled')
 
 #: The key the personal assistant keeps its receipts under.
 RECEIPTS_KEY = 'assistant:receipts'

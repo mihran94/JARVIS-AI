@@ -220,3 +220,69 @@ class IntegrationSafetyTests(unittest.TestCase):
         with patch.object(workspace, 'list_files', return_value=['../outside.txt']):
             (Path(self.folder.name) / 'outside.txt').write_text('fixture-private-marker')
             self.assertEqual(workspace.search('fixture-private-marker'), [])
+
+    def test_verified_browser_or_pc_task_records_completion_time(self):
+        ident = self.store.task('provider_request', 'fixture')
+        self.store.finish(ident, 'verified')
+        row = next(r for r in unified_rows(self.store) if r['id'] == ident)
+        self.assertTrue(row['completed_at'])
+        self.assertEqual([r['id'] for r in completed_today([row])], [ident])
+
+    def test_code_reads_are_bounded_before_allocating_the_entire_file(self):
+        from core.coding_workspace import CodingWorkspace, MAX_READ_CHARACTERS
+        from io import StringIO
+        root = Path(self.folder.name) / 'project'
+        root.mkdir()
+        (root / 'large.txt').touch()
+        class BoundedReader(StringIO):
+            def read(self, size=-1):
+                self.assert_size = size
+                if size != MAX_READ_CHARACTERS + 1:
+                    raise AssertionError('The read must be bounded')
+                return super().read(size)
+        reader = BoundedReader('x' * (MAX_READ_CHARACTERS + 10))
+        workspace = CodingWorkspace(root)
+        with patch.object(Path, 'open', return_value=reader):
+            result = workspace.read_text('large.txt')
+        self.assertIn('cut short', result)
+        self.assertLess(len(result), MAX_READ_CHARACTERS + 200)
+
+    def test_document_replacements_scope_reviewed_tabs_and_require_each_readback(self):
+        import httpx
+        from types import SimpleNamespace
+        from core.google.operations import GoogleOperations
+        from core.google.services import GoogleServices, GoogleServiceError
+        for lose_one_tab in (False, True):
+            with self.subTest(lose_one_tab=lose_one_tab):
+                values = ['Old first\n', 'Old child\n']
+                posted = []
+                grants = {'docs': {'write': True, 'consent_id': 'fixture'}}
+                accounts = SimpleNamespace(require=lambda *a, **k: 'fixture-token',
+                    account=lambda: SimpleNamespace(services=grants))
+                def document():
+                    return {'title': 'Fixture', 'revisionId': 'r1', 'tabs': [
+                        {'tabProperties': {'tabId': str(i), 'title': 'Tab ' + str(i)},
+                         'documentTab': {'body': {'content': [{'paragraph': {'elements': [
+                             {'textRun': {'content': text}}]}}]}}}
+                        for i, text in enumerate(values)]}
+                def reply(request):
+                    if request.method == 'GET':
+                        return httpx.Response(200, json=document())
+                    payload = json.loads(request.content)
+                    change = payload['requests'][0]['replaceAllText']
+                    self.assertEqual(change['tabsCriteria']['tabIds'], ['0', '1'])
+                    self.assertEqual(payload['writeControl']['requiredRevisionId'], 'r1')
+                    posted.append(True)
+                    values[0] = values[0].replace('Old', 'New')
+                    if not lose_one_tab:
+                        values[1] = values[1].replace('Old', 'New')
+                    return httpx.Response(200, json={})
+                operations = GoogleOperations(GoogleServices(accounts, transport=reply), self.store)
+                plan = operations.prepare('update_document', {'id': 'doc', 'old': 'Old', 'new': 'New'})
+                operations.enqueue(plan)
+                if lose_one_tab:
+                    with self.assertRaisesRegex(GoogleServiceError, 'readback differs'):
+                        operations.execute(plan, lambda: None)
+                else:
+                    self.assertEqual(operations.execute(plan, lambda: None).outcome, 'Readback verified')
+                self.assertEqual(posted, [True])

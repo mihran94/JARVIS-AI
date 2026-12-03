@@ -173,6 +173,7 @@ def source_suite(enabled, timeout):
         'exit_code': result.returncode,
         **counts,
         'summary': summary,
+        'reason': '' if summary or result.returncode == 0 else 'The test process exited before producing a pytest summary.',
         'duration_seconds': round(time.monotonic() - started, 1),
         'note': 'This is the source suite on this machine. It is not physical acceptance.',
     }

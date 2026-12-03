@@ -29,7 +29,7 @@ so evidence can be attached without changing the commit being tested.
   than trusting persisted flags. Repeated references are hashed once per read.
   UNC/device paths are refused to avoid automatic SMB authentication. Missing,
   modified and hashless files never acquire a verified flag.
-- Newly finished generic tasks and queued launches record observed completion
+- Newly finished generic tasks (including verified browser/PC actions) and queued launches record observed completion
   timestamps transactionally. Failed/running/cancelled rows do not count as
   completed today. Reconciliation records its own decision timestamp without
   pretending it knows when the original external action completed. Old records
@@ -49,7 +49,7 @@ so evidence can be attached without changing the commit being tested.
   Google Tasks still has no invented cloud priority field.
 - Coding-agent enumeration and search now enforce the workspace guard on every
   candidate and again when reading. A reproduced outside-file symlink leak is
-  blocked; the search remains bounded by the existing read limit.
+  blocked; reads apply the character limit before allocating an entire large file.
 - Browser worker shutdown no longer waits up to three seconds per worker on Qt's
   thread or drops live worker references. Window close retains the parent and
   polls until workers exit. Replaced workers are retained in a retired registry
@@ -84,7 +84,7 @@ functional acceptance. The full suite must be evaluated on the exact candidate.
 
 ## Actual local validation
 
-- 165 available unittest cases passed, zero skipped: protocol/read-only security,
+- 168 available unittest cases passed, zero skipped: protocol/read-only security,
   Google reviewed operations/readback, scheduler, language parsing, history,
   collector metadata privacy, duplicate admission, source import and metrics.
   Raw log: `docs/evidence/final-engineering/available-source-tests.txt`.
