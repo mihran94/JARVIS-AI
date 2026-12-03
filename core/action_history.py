@@ -96,8 +96,10 @@ def verify_output(path, expected_sha256='', *, check=lambda: True,
                     break
                 digest.update(block)
         result['note'] = 'Verification size, time or cancellation limit reached.'
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as error:
+        result.update(note='Output could not be read safely.', error_type=type(error).__name__,
+                      error_code=getattr(error, 'errno', None),
+                      windows_error=getattr(error, 'winerror', None))
     return result
 
 

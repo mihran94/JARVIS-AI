@@ -109,8 +109,12 @@ def test_unchanged_files_are_not_rehashed_on_every_refresh_but_changes_and_expir
         return next(panel.activity_list.item(i).data(256) for i in range(panel.activity_list.count())
                     if panel.activity_list.item(i).data(256)['id']=='cache-output')
     with patch('core.action_history.verify_output', wraps=verify_output) as hashing:
-        panel.refresh_activity();spin(lambda:panel._verification_worker is None)
-        assert row()['output_verified']
+        panel.refresh_activity()
+        worker=panel._verification_worker
+        spin(lambda:panel._verification_worker is None)
+        from core.action_history import output_identity
+        assert row()['output_verified'], {'cache':panel._verification_cache,
+            'identity':output_identity(path),'worker_error':worker.error if worker else 'no worker'}
         assert hashing.call_count==1
         for _ in range(10):panel.refresh_activity()
         assert hashing.call_count==1
