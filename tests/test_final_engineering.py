@@ -300,3 +300,16 @@ class IntegrationSafetyTests(unittest.TestCase):
         for key in (ident, 'job-running'):
             self.assertEqual(rows[key]['status'], 'interrupted')
             self.assertEqual(rows[key]['completed_at'], '')
+
+
+    def test_native_preflight_uses_the_same_tesseract_fallback_as_the_application(self):
+        from scripts.personal_acceptance_preflight import preflight
+        with patch('scripts.personal_acceptance_preflight.shutil.which', return_value=None), \
+             patch('core.ocr.tesseract_executable', return_value='fixture-tesseract') as fallback, \
+             patch('scripts.personal_acceptance_preflight.subprocess.run',
+                   return_value=subprocess.CompletedProcess([], 0, 'tesseract fixture-version', '')):
+            facts = preflight()['tools']
+        fallback.assert_called_once()
+        self.assertTrue(facts['tesseract']['available'])
+        self.assertEqual(facts['tesseract']['path'], 'fixture-tesseract')
+        self.assertFalse(facts['ffmpeg']['available'])

@@ -25,6 +25,13 @@ def preflight():
     tools={}
     for name in ('ffmpeg','ffprobe','tesseract'):
         executable=shutil.which(name)
+        if name == 'tesseract' and not executable:
+            # Match the application's approved Windows install-folder fallback.
+            from core.ocr import tesseract_executable, OcrUnavailable
+            try:
+                executable=tesseract_executable()
+            except OcrUnavailable:
+                executable=None
         fact={'available':False,'path':executable or ''}
         if executable:
             try:

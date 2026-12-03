@@ -26,7 +26,9 @@ so evidence can be attached without changing the commit being tested.
   receives disposable app data, a development credential namespace and pytest
   temporary directory, separate from the metadata being inspected.
 - FFmpeg/ffprobe/Tesseract executable/version results are included alongside
-  Python dependency detection and the existing named-zone capability inventory.
+  Python dependency detection (including native AEC) and the existing named-zone
+  capability inventory. Tesseract detection shares the application fallback for
+  approved Windows install folders when PATH does not include it.
 - Unified history rehashes outputs for actions, jobs, tasks and receipts rather
   than trusting persisted flags. Repeated references are hashed once per read.
   UNC/device paths are refused to avoid automatic SMB authentication. Missing,
@@ -88,7 +90,7 @@ functional acceptance. The full suite must be evaluated on the exact candidate.
 
 ## Actual local validation
 
-- 169 available unittest cases passed, zero skipped: protocol/read-only security,
+- 170 available unittest cases passed, zero skipped: protocol/read-only security,
   Google reviewed operations/readback, scheduler, language parsing, history,
   collector metadata privacy, duplicate admission, source import and metrics.
   Raw log: `docs/evidence/final-engineering/available-source-tests.txt`.

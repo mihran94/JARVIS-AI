@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT))
 #: The packages the application needs, and the one the owner approved on
 #: 3 December 2026 so that named IANA zones work on Windows.
 DEPENDENCIES = ('pytest', 'PySide6', 'httpx', 'psutil', 'pypdf', 'playwright',
-                 'keyring', 'tzdata', 'numpy', 'qrcode')
+                 'keyring', 'tzdata', 'numpy', 'qrcode', 'pywebrtc_audio')
 
 #: The backends behind the pages, checked for reachability.
 BACKENDS = ('core.mission', 'core.mission_tools', 'core.coding_mission',

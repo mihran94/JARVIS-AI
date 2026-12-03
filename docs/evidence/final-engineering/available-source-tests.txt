@@ -65,6 +65,7 @@ test_code_search_cannot_follow_a_file_symlink_outside_the_workspace (test_final_
 test_code_search_rechecks_boundary_after_enumeration (test_final_engineering.IntegrationSafetyTests.test_code_search_rechecks_boundary_after_enumeration) ... ok
 test_document_replacements_scope_reviewed_tabs_and_require_each_readback (test_final_engineering.IntegrationSafetyTests.test_document_replacements_scope_reviewed_tabs_and_require_each_readback) ... ok
 test_identical_plans_prepared_before_enqueue_cannot_both_be_admitted (test_final_engineering.IntegrationSafetyTests.test_identical_plans_prepared_before_enqueue_cannot_both_be_admitted) ... ok
+test_native_preflight_uses_the_same_tesseract_fallback_as_the_application (test_final_engineering.IntegrationSafetyTests.test_native_preflight_uses_the_same_tesseract_fallback_as_the_application) ... ok
 test_network_output_paths_do_not_trigger_file_access (test_final_engineering.IntegrationSafetyTests.test_network_output_paths_do_not_trigger_file_access) ... ok
 test_new_task_completion_has_observed_time_and_reconciliation_does_not_invent_one (test_final_engineering.IntegrationSafetyTests.test_new_task_completion_has_observed_time_and_reconciliation_does_not_invent_one) ... ok
 test_partial_google_consent_does_not_store_tokens_or_grants (test_final_engineering.IntegrationSafetyTests.test_partial_google_consent_does_not_store_tokens_or_grants) ... ok
@@ -175,7 +176,7 @@ test_rejects_tamil_extra_instructions (test_voice_commands.VoiceCommandTests.tes
 test_tamil_exact_commands (test_voice_commands.VoiceCommandTests.test_tamil_exact_commands) ... ok
 
 ----------------------------------------------------------------------
-Ran 169 tests in 0.308s
+Ran 170 tests in 0.354s
 
 OK
 DRY RUN: no files changed. Add --apply after reviewing sources and licenses.
