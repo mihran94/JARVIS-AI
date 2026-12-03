@@ -82,16 +82,18 @@ docs/evidence/blueprint-completion/local-tests-2026-12-03.txt.
 
 | Check | Run | Result |
 | --- | --- | --- |
-| Desktop and core tests, Windows | 47016536809 | **3210 passed, 39 skipped** in 21:50 |
-| Desktop and core tests, Ubuntu | 47016536809 | **3215 passed, 34 skipped** in 11:39 |
-| JARVIS Unified Protocol CI | 47016536847 | success |
-| Smoke-test the Windows CMD source launcher | 47016536809 | success: START_JARVIS_M.cmd --dev-data --smoke-test |
+| Desktop and core tests, Windows | 47020257501 | **3210 passed, 39 skipped** in 25:59, no failure |
+| Desktop and core tests, Ubuntu | 47020257501 | **3215 passed, 34 skipped** in 11:12, no failure |
+| JARVIS Unified Protocol CI | 47020257530 | success |
+| Smoke-test the Windows CMD source launcher | 47020257501 | success: START_JARVIS_M.cmd --dev-data --smoke-test |
 | Verify personal runtime and preserved HUD integration | both OS jobs | success on both |
-| Windows monorepo integration installer | 47016536774 | skipped, as it is for every source change; no installer is built |
+| Windows monorepo integration installer | 47020257498 | skipped, as it is for every source change; no installer is built |
 
-The published head adds this document and the CI results file to the tree that
-run 47016536809 measured on commit 503189a, which is green on both operating
-systems with the numbers above. The code is identical between them.
+The second run of the same commit, 47020247498, is green on both operating
+systems as well. The published head is this document and the CI results file
+on top of the tree that run 47016536809 measured on commit 503189a, which is
+green on both operating systems with the same numbers. The code is identical
+between them.
 
 Two Windows runs during this work reported one failure each, and in both cases
 the same tree passed the same job on another runner:

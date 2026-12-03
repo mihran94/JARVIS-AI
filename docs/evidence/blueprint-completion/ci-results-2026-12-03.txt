@@ -1,21 +1,31 @@
 JARVIS M-CORE continuous integration, every run pushed during this work
 Recorded 2026-12-03. The exact published commit is in the pull request body.
 
-GREEN RUNS on the published head
+GREEN RUNS ON THE PUBLISHED HEAD
+  run 47020257501
+    test (windows-latest)   3210 passed, 39 skipped in 1559.30s (0:25:59)
+    test (ubuntu-latest)    3215 passed, 34 skipped in  672.53s (0:11:12)
+    Verify personal runtime and preserved HUD integration   success on both
+    Smoke-test the Windows CMD source launcher               success
+    JARVIS Unified Protocol CI                              success
+    Windows monorepo integration installer                  skipped
+
+  run 47020247498  (the same commit, the other trigger)
+    test (windows-latest)   success
+    test (ubuntu-latest)    success
+    JARVIS Unified Protocol CI                              success
+
+GREEN RUNS ON THE SAME CODE, ONE DOCUMENT EARLIER
   run 47016536809
     test (windows-latest)   3210 passed, 39 skipped in 1310.43s (0:21:50)
     test (ubuntu-latest)    3215 passed, 34 skipped in  699.37s (0:11:39)
     Verify personal runtime and preserved HUD integration   success on both
     Smoke-test the Windows CMD source launcher               success
     JARVIS Unified Protocol CI                              success
-    Windows monorepo integration installer                  skipped
 
-  run 47012602228  (the same code, one document earlier)
+  run 47012602228
     test (windows-latest)   3210 passed, 39 skipped in 1466.42s (0:24:26)
     test (ubuntu-latest)    3215 passed, 34 skipped in  564.59s (0:09:24)
-    Verify personal runtime and preserved HUD integration   success on both
-    Smoke-test the Windows CMD source launcher               success
-    JARVIS Unified Protocol CI                              success
 
   run 47008226730
     test (windows-latest)   3210 passed, 39 skipped in 1566.26s (0:26:06)
@@ -58,5 +68,6 @@ THE COMMITS PUSHED DURING THIS WORK
   a167413   windows success, ubuntu success, protocol success
   503189a   windows success, ubuntu success, protocol success, and one
             Windows run that ran out of sockets
+  3d4337a   windows success, ubuntu success, protocol success
   The published head adds this file and the live acceptance report to the
-  tree that run 47016536809 measured. The code is identical between them.
+  tree that run 47020257501 measured. The code is identical between them.
